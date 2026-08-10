@@ -1,0 +1,49 @@
+{
+  "permissions": {
+    "allow": [
+      "WebFetch(domain:docs.livekit.io)",
+      "WebFetch(domain:registry.npmjs.org)",
+      "WebFetch(domain:raw.githubusercontent.com)",
+      "Bash(npx tsc *)",
+      "WebFetch(domain:docs.bland.ai)",
+      "WebFetch(domain:docs.vapi.ai)",
+      "WebFetch(domain:docs.retellai.com)",
+      "WebFetch(domain:elevenlabs.io)",
+      "Bash(npm run *)",
+      "Skill(deep-research)",
+      "Bash(echo \"nest pid: $!\")",
+      "Bash(echo \"next pid: $!\")",
+      "Bash(curl -s http://localhost:3001/dashboard -o /dev/null -w \"%{http_code}\")",
+      "Bash(curl -s http://localhost:3001/analytics -o /dev/null -w \"%{http_code}\")",
+      "Bash(python3 *)",
+      "Bash(pip3 install *)",
+      "Bash(pkill -f \"nest start\")",
+      "Bash(pkill -f \"next dev\")",
+      "Bash(npx next *)",
+      "Bash(curl -s http://localhost:3000/agents -w \"\\\\nbackend: %{http_code}\\\\n\")",
+      "Bash(curl -s -o /dev/null -w \"%{http_code}\" http://localhost:3001/)",
+      "Bash(curl -s -o /dev/null -w \"landing: %{http_code}\\\\n\" http://localhost:3001/)",
+      "Bash(curl -s -o /dev/null -w \"agent detail: %{http_code}\\\\n\" \"http://localhost:3001/agents/rohit-personal\")"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node \"${CLAUDE_PROJECT_DIR}/.claude/skills/impeccable/scripts/hook.mjs\"",
+            "timeout": 5,
+            "statusMessage": "Checking UI changes"
+          }
+        ]
+      }
+    ]
+  },
+  "enabledPlugins": {
+    "example-skills@anthropic-agent-skills": true,
+    "frontend-design@claude-plugins-official": true
+  },
+  "description": "Impeccable design detector: runs after Edit/Write/MultiEdit on UI files and surfaces findings as system reminders."
+}
