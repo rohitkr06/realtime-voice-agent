@@ -25,6 +25,7 @@ import { ConversationStateService } from '../orchestration/conversation-state.se
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
 import { hasContentWord } from './barge-in.util';
+import { RecordingService } from '../recording/recording.service';
 
 interface ActiveSessionContext {
   session: VoiceAgentSession;
@@ -45,7 +46,12 @@ interface ActiveSessionContext {
   turnCount: number;
 }
 
+/** Spoken when a session carries no authored greeting. */
+const DEFAULT_GREETING =
+  'Hello! I am your voice assistant. How can I help you today?';
+
 const DEFAULT_AGENT_CONFIG: AgentConfig = {
+  greeting: DEFAULT_GREETING,
   systemPrompt: 'You are a helpful voice assistant.',
   turnSilenceMs: 1200,
   language: 'en',
@@ -69,6 +75,7 @@ export class VoiceAgentService {
     private readonly orchestratorService: OrchestratorService,
     private readonly conversationStateService: ConversationStateService,
     private readonly agentToolResolver: AgentToolResolverService,
+    private readonly recordingService: RecordingService,
   ) {}
 
   async startSession(
@@ -116,6 +123,7 @@ export class VoiceAgentService {
       updatedAt: now,
     };
     const agentSnapshot: AgentSnapshot = {
+      name: config.agentName,
       llmProvider: config.llmProvider,
       ttsProvider: config.ttsProvider,
       sttProvider: config.sttProvider,
@@ -126,6 +134,7 @@ export class VoiceAgentService {
     };
 
     this.logger.log(`Session created: ${JSON.stringify(session)}`);
+    this.recordingService.startRecording(roomName, callId);
     await this.callLogsService.initCall(callId, roomName, undefined, config.agentId, agentSnapshot, metadata);
     await this.callLogsService.appendLog(callId, 'session_start', {
       roomName: roomName,
@@ -229,6 +238,7 @@ export class VoiceAgentService {
 
     const { session, sttStream } = context;
     this.clearBargeInConfirm(context);
+    this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
 
     if (sttStream) {
@@ -260,6 +270,10 @@ export class VoiceAgentService {
     session.updatedAt = Date.now();
 
     const hasErrors = Boolean(session.error);
+    const recordingUrl = await this.recordingService
+      .stopRecording(roomName)
+      .catch(() => null);
+
     await this.callLogsService.appendLog(session.callId, 'session_stop', {
       roomName: roomName,
       data: {
@@ -274,6 +288,7 @@ export class VoiceAgentService {
       turnCount,
       finalLatencyMetrics,
       finalCost,
+      recordingUrl: recordingUrl ?? undefined,
     });
 
     // Fire-and-forget post-call analysis (summary + sentiment).
@@ -353,7 +368,7 @@ export class VoiceAgentService {
     );
 
     sttStream.onEvent((event) => {
-      void this.handleSttEvent(roomName, event);
+      this.handleSttEvent(roomName, event);
     });
 
     context.sttStream = sttStream;
@@ -581,6 +596,15 @@ export class VoiceAgentService {
         return 'interrupted';
       }
 
+      // First audio of the turn reaching the room is the closest proxy we have
+      // for "the user heard something". Without it, response latency silently
+      // degrades to "synthesis finished", which overstates perceived delay.
+      this.performanceService.recordMilestone(
+        context.session.callId,
+        'agent_playback_start',
+        { firstWins: true },
+      );
+
       const result = await this.livekitRtcService.publishPcm(
         roomName,
         ttsResult.audio,
@@ -634,12 +658,11 @@ export class VoiceAgentService {
     const context = this.sessions.get(roomName);
     if (!context) return;
 
-    const greeting =
-      context.session.agentConfig.greeting ??
-      'Hello! I am your voice assistant. How can I help you today?';
+    const greeting = context.session.agentConfig.greeting ?? DEFAULT_GREETING;
 
     if (greeting === '') return;
 
+    void this.livekitRtcService.streamAssistantCaption(roomName, greeting);
     await this.speakToRoom(roomName, greeting);
 
     await this.callLogsService.appendLog(
@@ -661,10 +684,7 @@ export class VoiceAgentService {
     );
   }
 
-  private async handleSttEvent(
-    roomName: string,
-    event: SttEvent,
-  ): Promise<void> {
+  private handleSttEvent(roomName: string, event: SttEvent): void {
     const context = this.sessions.get(roomName);
     if (!context) return;
 
@@ -676,22 +696,34 @@ export class VoiceAgentService {
     const { session } = context;
     const silenceMs = session.agentConfig.turnSilenceMs ?? 700;
 
-    await this.callLogsService.appendLog(session.callId, 'stt_event', {
-      roomName: roomName,
-      participantId: session.participantId,
-      data: { event },
-    });
-
-    if (event.type === 'interim' && event.transcript) {
-      session.interimTranscript = event.transcript;
+    // Captions first — never wait on Mongo before pushing to the browser.
+    if (
+      (event.type === 'interim' || event.type === 'final') &&
+      event.transcript
+    ) {
+      if (event.type === 'interim') {
+        session.interimTranscript = event.transcript;
+      } else {
+        session.finalTranscript = event.transcript;
+        this.performanceService.recordMilestone(
+          session.callId,
+          'stt_final_transcript',
+        );
+      }
+      void this.livekitRtcService.publishLiveTranscript(roomName, {
+        role: 'user',
+        text: event.transcript,
+        isFinal: event.type === 'final',
+      });
     }
 
-    if (event.type === 'final' && event.transcript) {
-      session.finalTranscript = event.transcript;
-      this.performanceService.recordMilestone(
-        session.callId,
-        'stt_final_transcript',
-      );
+    // Skip persisting every interim (high-frequency); keep finals + speech markers.
+    if (event.type !== 'interim') {
+      void this.callLogsService.appendLog(session.callId, 'stt_event', {
+        roomName: roomName,
+        participantId: session.participantId,
+        data: { event },
+      });
     }
 
     if (event.type === 'speech_start') {
@@ -720,7 +752,7 @@ export class VoiceAgentService {
     if (turnDecision) {
       // stt_turn_signal carries low-level speech_start / speech_end markers from STT.
       // The user's full turn completing is logged as user_turn_end in onUserTurnComplete.
-      await this.callLogsService.appendLog(session.callId, 'stt_turn_signal', {
+      void this.callLogsService.appendLog(session.callId, 'stt_turn_signal', {
         roomName: roomName,
         data: { decision: turnDecision },
       });
@@ -820,6 +852,18 @@ export class VoiceAgentService {
             generationId,
           );
         },
+        onToolEvent: (event) => {
+          void this.livekitRtcService.publishLiveEvent(roomName, {
+            kind: 'tool',
+            id: event.id,
+            name: event.name,
+            status: event.status,
+            latencyMs: event.latencyMs,
+            args: event.args,
+            output: event.output,
+            error: event.error,
+          });
+        },
       },
     );
     const orchDuration = Date.now() - orchStart;
@@ -895,6 +939,11 @@ export class VoiceAgentService {
       roomName: roomName,
       data: { textLength: orchestration.speakableText.length },
     });
+
+    void this.livekitRtcService.streamAssistantCaption(
+      roomName,
+      orchestration.speakableText,
+    );
 
     const ttsStart = Date.now();
     const speakResult = await this.speakToRoom(

@@ -17,7 +17,9 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json"
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "seed": "node scripts/seed-sample-data.mjs",
+    "setup:telephony": "node scripts/setup-telephony.mjs"
   },
   "dependencies": {
     "@livekit/rtc-node": "^0.13.30",
@@ -32,6 +34,7 @@
     "mongoose": "^9.7.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.1",
+    "twilio": "^6.1.0",
     "uuid": "^14.0.1",
     "ws": "^8.21.0"
   },
