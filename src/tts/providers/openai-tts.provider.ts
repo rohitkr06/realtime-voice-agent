@@ -3,6 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
 
+const OPENAI_VALID_VOICES = new Set([
+  'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'ash', 'sage', 'coral',
+]);
+
 @Injectable()
 export class OpenAiTtsProvider implements TtsProvider {
   readonly name = 'openai';
@@ -35,7 +39,13 @@ export class OpenAiTtsProvider implements TtsProvider {
       body: JSON.stringify({
         model: 'tts-1',
         input: request.text,
-        voice: request.voiceId ?? 'alloy',
+        voice: (() => {
+          if (request.voiceId && !OPENAI_VALID_VOICES.has(request.voiceId)) {
+            this.logger.warn(`voiceId "${request.voiceId}" is not a valid OpenAI voice — falling back to alloy`);
+            return 'alloy';
+          }
+          return request.voiceId ?? 'alloy';
+        })(),
         response_format: 'pcm',
       }),
     });

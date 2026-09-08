@@ -38,6 +38,7 @@ export class AgentToolResolverService {
     return {
       ...partial,
       agentId: resolved.agentId,
+      agentName: resolved.name,
       systemPrompt: partial.systemPrompt ?? resolved.systemPrompt,
       greeting: partial.greeting ?? resolved.greeting,
       sttProvider: partial.sttProvider ?? resolved.sttProvider,

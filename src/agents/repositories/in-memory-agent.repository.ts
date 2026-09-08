@@ -27,6 +27,7 @@ export class InMemoryAgentRepository implements AgentRepository {
       defaultProviders: input.defaultProviders,
       voiceId: input.voiceId,
       language: input.language,
+      phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
     };
@@ -37,6 +38,13 @@ export class InMemoryAgentRepository implements AgentRepository {
   async findByAgentId(agentId: string): Promise<AgentRecord | null> {
     const record = this.agents.get(agentId);
     return record ? { ...record } : null;
+  }
+
+  async findByPhoneNumber(phoneNumber: string): Promise<AgentRecord | null> {
+    for (const agent of this.agents.values()) {
+      if (agent.phoneNumber === phoneNumber) return { ...agent };
+    }
+    return null;
   }
 
   async list(): Promise<AgentRecord[]> {
@@ -51,9 +59,14 @@ export class InMemoryAgentRepository implements AgentRepository {
   ): Promise<AgentRecord | null> {
     const existing = this.agents.get(agentId);
     if (!existing) return null;
+    // null phoneNumber means "clear" — store as undefined so AgentRecord stays consistent
+    const safePatch: Partial<AgentRecord> = {
+      ...patch,
+      phoneNumber: patch.phoneNumber === null ? undefined : patch.phoneNumber,
+    };
     const updated: AgentRecord = {
       ...existing,
-      ...patch,
+      ...safePatch,
       agentId: existing.agentId,
       createdAt: existing.createdAt,
       updatedAt: Date.now(),
@@ -102,5 +115,9 @@ export class InMemoryAgentRepository implements AgentRepository {
 
   async findEnabledTools(agentId: string): Promise<AgentToolAssignment[]> {
     return (await this.listTools(agentId)).filter((t) => t.enabled);
+  }
+
+  async deleteTool(agentId: string, toolName: string): Promise<boolean> {
+    return this.tools.delete(this.toolKey(agentId, toolName));
   }
 }

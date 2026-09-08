@@ -4,6 +4,7 @@ import { Model } from 'mongoose';
 import { LatencyMetrics } from '../../common/types/performance.types';
 import { CallCost } from '../../common/types/cost.types';
 import {
+  AgentSnapshot,
   CallAnalysis,
   CallEndedBy,
   CallLogEntry,
@@ -140,6 +141,8 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       turnCount: number;
       finalLatencyMetrics?: LatencyMetrics;
       finalCost?: CallCost;
+      agentSnapshot?: AgentSnapshot;
+      recordingUrl?: string;
     },
   ): Promise<void> {
     const $set: Record<string, unknown> = {
@@ -150,6 +153,10 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       turnCount: outcome.turnCount,
       updatedAt: Date.now(),
     };
+
+    if (outcome.agentSnapshot) {
+      $set.agentSnapshot = outcome.agentSnapshot;
+    }
 
     if (outcome.finalLatencyMetrics) {
       const existing = await this.callModel
@@ -165,6 +172,10 @@ export class MongoCallLogsRepository implements CallLogsRepository {
 
     if (outcome.finalCost) {
       $set.cost = outcome.finalCost;
+    }
+
+    if (outcome.recordingUrl) {
+      $set.recordingUrl = outcome.recordingUrl;
     }
 
     await this.callModel.updateOne({ callId }, { $set }).exec();
@@ -209,10 +220,41 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       turnCount: doc.turnCount ?? 0,
       analysis: doc.analysis as CallAnalysis | undefined,
       cost: doc.cost as CallCost | undefined,
+      recordingUrl: doc.recordingUrl,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
       latencyMetrics: (doc.latencyMetrics as LatencyMetrics) ?? {},
       errors: doc.callErrors ?? [],
+    }));
+  }
+
+  async listEventsForCalls(
+    callIds: string[],
+    steps: string[],
+    limit: number,
+  ): Promise<CallLogEntry[]> {
+    if (callIds.length === 0) return [];
+
+    const filter: Record<string, unknown> = { callId: { $in: callIds } };
+    if (steps.length) filter.step = { $in: steps };
+
+    const docs = await this.eventModel
+      .find(filter)
+      .sort({ timestamp: 1 })
+      .limit(limit)
+      .lean()
+      .exec();
+
+    return docs.map((doc) => ({
+      id: doc.eventId,
+      callId: doc.callId,
+      roomName: doc.roomName,
+      participantId: doc.participantId,
+      step: doc.step as CallLogStep,
+      timestamp: doc.timestamp,
+      data: doc.data,
+      error: doc.error,
+      latencyMs: doc.latencyMs,
     }));
   }
 
@@ -261,6 +303,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       turnCount?: number;
       analysis?: CallAnalysis;
       cost?: CallCost;
+      recordingUrl?: string;
       latencyMetrics?: LatencyMetrics;
       callErrors?: string[];
       createdAt: number;
@@ -292,6 +335,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       turnCount: call.turnCount ?? 0,
       analysis: call.analysis,
       cost: call.cost,
+      recordingUrl: call.recordingUrl,
       createdAt: call.createdAt,
       updatedAt: call.updatedAt,
       latencyMetrics: call.latencyMetrics ?? {},
