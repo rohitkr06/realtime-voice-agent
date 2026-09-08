@@ -38,15 +38,17 @@ export const PLATFORM_DEFAULTS = {
 } as const;
 
 /** Preset voices per TTS provider. Absent = provider takes a free-form voice ID. */
+const OPENAI_VOICES = [
+  { id: 'alloy', label: 'Alloy — neutral, balanced' },
+  { id: 'echo', label: 'Echo — warm, measured' },
+  { id: 'fable', label: 'Fable — expressive, bright' },
+  { id: 'onyx', label: 'Onyx — deep, authoritative' },
+  { id: 'nova', label: 'Nova — energetic, youthful' },
+  { id: 'shimmer', label: 'Shimmer — soft, airy' },
+];
+
 export const PRESET_VOICES: Record<string, { id: string; label: string }[]> = {
-  openai: [
-    { id: 'alloy', label: 'Alloy — neutral, balanced' },
-    { id: 'echo', label: 'Echo — warm, measured' },
-    { id: 'fable', label: 'Fable — expressive, bright' },
-    { id: 'onyx', label: 'Onyx — deep, authoritative' },
-    { id: 'nova', label: 'Nova — energetic, youthful' },
-    { id: 'shimmer', label: 'Shimmer — soft, airy' },
-  ],
+  openai: OPENAI_VOICES,
 };
 
 export const LANGUAGES: { id: string; label: string }[] = [

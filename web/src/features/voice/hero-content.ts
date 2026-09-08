@@ -18,7 +18,7 @@ export interface HeroContext {
 }
 
 export interface HeroContent {
-  /** Small uppercase line above the headline. */
+  /** Small caption line above the headline. Sentence case — never tracked out. */
   eyebrow: string;
   /** The headline, split into words for staggered entry. */
   headline: string[];
@@ -48,13 +48,19 @@ function providerName(id: string | undefined, fallback: string): string {
 export function resolveHero(ctx: HeroContext): HeroContent {
   const { phase, agent, agentCount, error } = ctx;
 
-  const providers = agent
-    ? [
-        { label: 'LLM', value: providerName(agent.defaultProviders?.llm, DEFAULTS.llm) },
-        { label: 'STT', value: providerName(agent.defaultProviders?.stt, DEFAULTS.stt) },
-        { label: 'TTS', value: providerName(agent.defaultProviders?.tts, DEFAULTS.tts) },
-      ]
-    : [];
+  const pipelineProviders = (dp?: { llm?: string; stt?: string; tts?: string }) => [
+    { label: 'LLM', value: providerName(dp?.llm, DEFAULTS.llm) },
+    { label: 'STT', value: providerName(dp?.stt, DEFAULTS.stt) },
+    { label: 'TTS', value: providerName(dp?.tts, DEFAULTS.tts) },
+  ];
+
+  let providers: HeroContent['providers'] = [];
+  if (agent) {
+    providers = pipelineProviders(agent.defaultProviders);
+  } else if (agentCount > 0) {
+    // No agent selected means the backend falls back to its own default config.
+    providers = pipelineProviders();
+  }
 
   if (phase === 'error') {
     return {

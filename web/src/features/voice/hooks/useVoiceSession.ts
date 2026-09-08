@@ -13,7 +13,7 @@ import { useVoiceStore } from '../state/voice.store';
  * no UI. Components call `start()` / `stop()` and read state from the store.
  */
 export function useVoiceSession() {
-  const { phase, connection, error, startRequest, setConnected, setError, reset } =
+  const { phase, connection, error, startRequest, setConnected, setError, signalAgentError, reset } =
     useVoiceStore();
 
   const start = useCallback(
@@ -50,5 +50,5 @@ export function useVoiceSession() {
     reset();
   }, [reset]);
 
-  return { phase, connection, error, start, stop };
+  return { phase, connection, error, start, stop, signalAgentError };
 }

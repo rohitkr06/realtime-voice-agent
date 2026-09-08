@@ -108,13 +108,18 @@ export function VoiceTab({
             </Field>
           </div>
 
-          {/* Voice preview is a future capability — stated, not faked. */}
           <div
-            className="mt-4 flex items-center gap-2.5 pt-3.5"
-            style={{ borderTop: '1px solid var(--color-border)' }}
+            className="mt-4 flex items-center gap-2 pt-4"
+            style={{ borderTop: '1px solid var(--line-hairline)' }}
           >
-            <Languages size={12} strokeWidth={2} style={{ color: 'var(--color-text-faint)' }} />
-            <p className="text-[11.5px]" style={{ color: 'var(--color-text-faint)' }}>
+            <Languages
+              size={16}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="flex-shrink-0"
+              style={{ color: 'var(--fg-muted)' }}
+            />
+            <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
               Voice preview and cloning arrive with the audio-sample endpoint. Start a voice
               session to hear the current configuration.
             </p>
@@ -151,11 +156,8 @@ function ProviderPicker({
     <Panel>
       <div className="flex flex-col gap-3">
         <div className="flex items-center gap-2">
-          <Icon size={13} strokeWidth={2} style={{ color: 'var(--color-accent)' }} />
-          <span
-            className="text-[12px] font-[550] tracking-[-0.005em]"
-            style={{ color: 'var(--color-text)' }}
-          >
+          <Icon size={16} strokeWidth={2} aria-hidden="true" style={{ color: 'var(--fg-muted)' }} />
+          <span className="text-caption font-medium" style={{ color: 'var(--fg-strong)' }}>
             {stage}
           </span>
         </div>
@@ -163,7 +165,7 @@ function ProviderPicker({
         <div
           role="radiogroup"
           aria-label={stage}
-          className="grid gap-2"
+          className="grid gap-3"
           style={{ gridTemplateColumns: `repeat(auto-fit, minmax(148px, 1fr))` }}
         >
           <ProviderCard
@@ -188,6 +190,39 @@ function ProviderPicker({
   );
 }
 
+/**
+ * Selected state on an option card is an ink border, a stepped grey fill, and an
+ * ink check badge — three monochrome signals. An accent border here is the most
+ * tempting colour-as-chrome move in the language; selection is chrome.
+ */
+const PICKER_BASE =
+  'flex cursor-pointer text-left transition-colors duration-[var(--duration-hover)] rounded-md border';
+
+function pickerStyle(selected: boolean): React.CSSProperties {
+  return {
+    borderColor: selected ? 'var(--fg-ink)' : 'var(--line-hairline)',
+    background: selected ? 'var(--surface-selected)' : 'var(--surface-card)',
+  };
+}
+
+/** 18px ink pill with an inverted glyph. Never a status colour — this is not "healthy". */
+function CheckBadge() {
+  return (
+    <span
+      aria-hidden="true"
+      className="flex flex-shrink-0 items-center justify-center rounded-full"
+      style={{
+        width: 18,
+        height: 18,
+        background: 'var(--fg-ink)',
+        color: 'var(--fg-on-ink)',
+      }}
+    >
+      <Check size={12} strokeWidth={2.4} />
+    </span>
+  );
+}
+
 function ProviderCard({
   label,
   note,
@@ -207,33 +242,18 @@ function ProviderCard({
       role="radio"
       aria-checked={selected}
       onClick={onSelect}
-      className="group relative flex cursor-pointer flex-col items-start gap-1 rounded-[9px] px-3 py-2.5 text-left transition-all duration-[160ms]"
-      style={{
-        background: selected ? 'var(--color-accent-subtle)' : 'var(--color-surface)',
-        border: `1px solid ${selected ? 'var(--color-accent-border)' : 'var(--color-border)'}`,
-      }}
-      onMouseEnter={(e) => {
-        if (!selected) e.currentTarget.style.borderColor = 'var(--color-border-strong)';
-      }}
-      onMouseLeave={(e) => {
-        if (!selected) e.currentTarget.style.borderColor = 'var(--color-border)';
-      }}
+      className={`${PICKER_BASE} flex-col items-start gap-1 px-3 py-3 ${
+        selected ? '' : 'hover:border-[var(--line-strong)]'
+      }`}
+      style={pickerStyle(selected)}
     >
       <span className="flex w-full items-center justify-between gap-2">
-        <span
-          className="text-[12.5px] font-[500]"
-          style={{ color: selected ? 'var(--color-accent)' : 'var(--color-text)' }}
-        >
+        <span className="text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
           {label}
         </span>
-        {selected && (
-          <Check size={11} strokeWidth={2.8} style={{ color: 'var(--color-accent)' }} />
-        )}
+        {selected && <CheckBadge />}
       </span>
-      <span
-        className="text-[11px] leading-[1.4]"
-        style={{ color: 'var(--color-text-faint)' }}
-      >
+      <span className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
         {note}
         {requiresKey && ' · needs key'}
       </span>
