@@ -10,6 +10,17 @@ export default () => ({
       enabled: process.env.LIVEKIT_SIP_ENABLED === 'true',
       trunkId: process.env.LIVEKIT_SIP_TRUNK_ID ?? '',
       dispatchRuleId: process.env.LIVEKIT_SIP_DISPATCH_RULE_ID ?? '',
+      // Maps an inbound SIP "called" DID (E.164) to the agentId that should
+      // answer it. Set as JSON, e.g. {"+15551234567":"support","default":"assistant"}.
+      phoneNumberMap: ((): Record<string, string> => {
+        try {
+          return JSON.parse(
+            process.env.LIVEKIT_SIP_PHONE_NUMBER_MAP ?? '{}',
+          ) as Record<string, string>;
+        } catch {
+          return {};
+        }
+      })(),
     },
   },
   providers: {
@@ -22,6 +33,11 @@ export default () => ({
   },
   openai: {
     apiKey: process.env.OPENAI_API_KEY ?? '',
+  },
+  twilio: {
+    accountSid: process.env.TWILIO_ACCOUNT_SID ?? '',
+    authToken: process.env.TWILIO_AUTH_TOKEN ?? '',
+    trunkSid: process.env.TWILIO_TRUNK_SID ?? '',
   },
   anthropic: {
     apiKey: process.env.ANTHROPIC_API_KEY ?? '',
@@ -44,6 +60,13 @@ export default () => ({
   },
   webSearch: {
     provider: process.env.WEB_SEARCH_PROVIDER ?? 'tavily',
+  },
+  customTools: {
+    /**
+     * Optional comma-separated allowlist of hostnames custom HTTP tools may call.
+     * When empty, a private/reserved-address denylist is enforced instead.
+     */
+    allowedHosts: process.env.CUSTOM_TOOL_ALLOWED_HOSTS ?? '',
   },
   tavily: {
     apiKey: process.env.TAVILY_API_KEY ?? '',

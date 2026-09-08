@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import configuration from './config/configuration';
+import { isMongoPersistence } from './persistence/persistence.config';
 import { PersistenceModule } from './persistence/persistence.module';
 import { LivekitModule } from './livekit/livekit.module';
 import { VoiceAgentModule } from './voice-agent/voice-agent.module';
@@ -11,6 +12,8 @@ import { SttModule } from './stt/stt.module';
 import { LlmModule } from './llm/llm.module';
 import { TtsModule } from './tts/tts.module';
 import { AgentsModule } from './agents/agents.module';
+import { TwilioModule } from './twilio/twilio.module';
+import { SuggestionsModule } from './suggestions/suggestions.module';
 
 @Module({
   imports: [
@@ -28,6 +31,11 @@ import { AgentsModule } from './agents/agents.module';
     VoiceAgentModule,
     LivekitModule,
     SessionModule,
+    TwilioModule,
+    // Suggestions store post-call review feedback in MongoDB; there is no
+    // in-memory equivalent, so this feature is only wired up when
+    // PERSISTENCE_PROVIDER=mongodb.
+    ...(isMongoPersistence() ? [SuggestionsModule] : []),
   ],
 })
 export class AppModule {}

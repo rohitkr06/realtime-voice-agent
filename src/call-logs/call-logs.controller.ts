@@ -7,16 +7,24 @@ import {
   Param,
   ParseIntPipe,
   Query,
+  Req,
+  Res,
 } from '@nestjs/common';
+import type { IncomingMessage, ServerResponse } from 'http';
+import { createReadStream, statSync } from 'fs';
 import { CONVERSATION_STATE_REPOSITORY } from '../orchestration/interfaces/conversation-state-repository.interface';
 import type { ConversationStateRepository } from '../orchestration/interfaces/conversation-state-repository.interface';
+import { AnalyticsService } from './analytics.service';
 import { CallLogsService } from './call-logs.service';
+import { RecordingService } from '../recording/recording.service';
 import type { CallStatus } from '../common/types/call-log.types';
 
 @Controller('call-logs')
 export class CallLogsController {
   constructor(
     private readonly callLogsService: CallLogsService,
+    private readonly analyticsService: AnalyticsService,
+    private readonly recordingService: RecordingService,
     @Inject(CONVERSATION_STATE_REPOSITORY)
     private readonly conversationStateRepository: ConversationStateRepository,
   ) {}
@@ -29,20 +37,20 @@ export class CallLogsController {
   async listCalls(
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
-    @Query('agentId') agentId?: string,
-    @Query('status') status?: string,
-    @Query('startAfter') startAfterRaw?: string,
-    @Query('startBefore') startBeforeRaw?: string,
-    @Query('sortBy') sortBy?: string,
-    @Query('order') order?: string,
+    @Query('agentId') agentId?: unknown,
+    @Query('status') status?: unknown,
+    @Query('startAfter') startAfterRaw?: unknown,
+    @Query('startBefore') startBeforeRaw?: unknown,
+    @Query('sortBy') sortBy?: unknown,
+    @Query('order') order?: unknown,
   ) {
     return this.callLogsService.listCalls({
       limit,
       offset,
-      agentId: agentId || undefined,
+      agentId: cleanAgentId(agentId),
       status: isValidStatus(status) ? status : undefined,
-      startAfter: startAfterRaw ? Number(startAfterRaw) : undefined,
-      startBefore: startBeforeRaw ? Number(startBeforeRaw) : undefined,
+      startAfter: cleanTimestamp(startAfterRaw),
+      startBefore: cleanTimestamp(startBeforeRaw),
       sortBy: isValidSortBy(sortBy) ? sortBy : undefined,
       order: order === 'asc' ? 'asc' : 'desc',
     });
@@ -55,11 +63,41 @@ export class CallLogsController {
   @Get('stats')
   async getStats(
     @Query('period', new DefaultValuePipe(7), ParseIntPipe) period: number,
-    @Query('agentId') agentId?: string,
+    @Query('agentId') agentId?: unknown,
   ) {
-    return this.callLogsService.getStats({
-      period: Math.min(Math.max(period, 1), 90),
-      agentId: agentId || undefined,
+    return this.analyticsService.getStats({
+      period: clampPeriod(period),
+      agentId: cleanAgentId(agentId),
+    });
+  }
+
+  /**
+   * Turn-level latency analytics: percentiles, stage decomposition, histogram.
+   * GET /call-logs/latency?period=7&agentId=
+   */
+  @Get('latency')
+  async getLatency(
+    @Query('period', new DefaultValuePipe(7), ParseIntPipe) period: number,
+    @Query('agentId') agentId?: unknown,
+  ) {
+    return this.analyticsService.getLatency({
+      period: clampPeriod(period),
+      agentId: cleanAgentId(agentId),
+    });
+  }
+
+  /**
+   * Tool execution analytics from tool_call / tool_result events.
+   * GET /call-logs/tools?period=7&agentId=
+   */
+  @Get('tools')
+  async getTools(
+    @Query('period', new DefaultValuePipe(7), ParseIntPipe) period: number,
+    @Query('agentId') agentId?: unknown,
+  ) {
+    return this.analyticsService.getTools({
+      period: clampPeriod(period),
+      agentId: cleanAgentId(agentId),
     });
   }
 
@@ -84,6 +122,7 @@ export class CallLogsController {
       turnCount: record.turnCount,
       analysis: record.analysis,
       cost: record.cost,
+      recordingUrl: record.recordingUrl,
       createdAt: record.createdAt,
       updatedAt: record.updatedAt,
       logs: record.logs,
@@ -103,7 +142,12 @@ export class CallLogsController {
     @Query('limit', new DefaultValuePipe(100), ParseIntPipe) limit?: number,
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset?: number,
   ) {
-    const steps = stepRaw ? stepRaw.split(',').map((s) => s.trim()).filter(Boolean) : undefined;
+    const steps = stepRaw
+      ? stepRaw
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : undefined;
     return this.callLogsService.listEvents(callId, { limit, offset, steps });
   }
 
@@ -116,8 +160,7 @@ export class CallLogsController {
    */
   @Get(':callId/transcript')
   async getTranscript(@Param('callId') callId: string) {
-    const state =
-      await this.conversationStateRepository.findByCallId(callId);
+    const state = await this.conversationStateRepository.findByCallId(callId);
     if (!state) {
       throw new NotFoundException(
         `No conversation state found for call: ${callId}`,
@@ -126,20 +169,90 @@ export class CallLogsController {
     return {
       callId,
       transcript: state.transcriptHistory,
+      // Tool executions with timestamps so the client can interleave them into
+      // the transcript at the exact point they occurred.
+      toolCalls: state.toolCallHistory,
       lastUserUtterance: state.lastUserUtterance,
       lastAgentResponse: state.lastAgentResponse,
     };
   }
+
+  /**
+   * Stream the mixed WAV recording for a completed call.
+   * Supports range requests so the browser can seek without re-downloading.
+   * GET /call-logs/:callId/recording
+   */
+  @Get(':callId/recording')
+  getRecording(
+    @Param('callId') callId: string,
+    @Req() req: IncomingMessage,
+    @Res() res: ServerResponse,
+  ): void {
+    const filePath = this.recordingService.getRecordingPath(callId);
+    if (!filePath) {
+      res.writeHead(404);
+      res.end();
+      return;
+    }
+
+    const { size } = statSync(filePath);
+    const rangeHeader = req.headers['range'];
+
+    if (rangeHeader) {
+      const [startStr, endStr] = rangeHeader.replace('bytes=', '').split('-');
+      const start = parseInt(startStr ?? '0', 10);
+      const end = endStr ? parseInt(endStr, 10) : size - 1;
+      const chunkSize = end - start + 1;
+
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${size}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': String(chunkSize),
+        'Content-Type': 'audio/wav',
+      });
+      createReadStream(filePath, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, {
+        'Content-Length': String(size),
+        'Content-Type': 'audio/wav',
+        'Accept-Ranges': 'bytes',
+      });
+      createReadStream(filePath).pipe(res);
+    }
+  }
 }
 
-function isValidStatus(s?: string): s is CallStatus {
+function isValidStatus(s: unknown): s is CallStatus {
   return s === 'in_progress' || s === 'completed' || s === 'error';
 }
 
 function isValidSortBy(
-  s?: string,
+  s: unknown,
 ): s is 'createdAt' | 'durationMs' | 'totalResponseLatencyMs' {
   return (
     s === 'createdAt' || s === 'durationMs' || s === 'totalResponseLatencyMs'
   );
+}
+
+function clampPeriod(period: number): number {
+  if (!Number.isFinite(period)) return 7;
+  return Math.min(Math.max(Math.trunc(period), 1), 90);
+}
+
+/**
+ * Query strings parsed by Express can yield arrays or objects (`?agentId[$ne]=x`),
+ * which would reach the database as a query operator. Only accept a plain,
+ * bounded string.
+ */
+function cleanAgentId(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128) return undefined;
+  return trimmed;
+}
+
+function cleanTimestamp(value: unknown): number | undefined {
+  if (typeof value !== 'string') return undefined;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : undefined;
 }

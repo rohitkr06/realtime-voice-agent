@@ -12,6 +12,7 @@ export interface CallCost {
   llmUsd: number;
   ttsUsd: number;
   sttUsd: number;
+  pricingModel?: 'pipeline';
   breakdown: {
     llm: { model?: string; promptTokens: number; completionTokens: number; usd: number };
     tts: { provider?: string; characters: number; usd: number };
@@ -38,6 +39,8 @@ export interface CallSummary {
   participantId?: string;
   agentId?: string;
   agentSnapshot?: AgentSnapshot;
+  /** Caller-supplied / SIP metadata (direction, from, to, channel, …). */
+  metadata?: Record<string, string | number | boolean>;
   status: CallStatus;
   endedBy?: CallEndedBy;
   endedAt?: number;
@@ -45,6 +48,7 @@ export interface CallSummary {
   turnCount: number;
   analysis?: CallAnalysis;
   cost?: CallCost;
+  recordingUrl?: string;
   createdAt: number;
   updatedAt: number;
   latencyMetrics: {
@@ -97,15 +101,36 @@ export interface TranscriptEntry {
   toolCallNames?: string[];
 }
 
+export interface ToolCallRecord {
+  name: string;
+  input?: unknown;
+  output?: unknown;
+  error?: string;
+  success: boolean;
+  timestamp: number;
+}
+
 export interface TranscriptResponse {
   callId: string;
   transcript: TranscriptEntry[];
+  /** Tool executions with timestamps, for inline interleaving into the transcript. */
+  toolCalls?: ToolCallRecord[];
   lastUserUtterance?: string;
   lastAgentResponse?: string;
 }
 
 export async function fetchTranscript(callId: string): Promise<TranscriptResponse> {
   const res = await fetch(`/api/calls/${encodeURIComponent(callId)}/transcript`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Failed to load transcript (${res.status})`);
+  return res.json() as Promise<TranscriptResponse>;
+}
+
+/** Soft 404 for live polling — conversation state may lag behind session start. */
+export async function fetchLiveTranscript(callId: string): Promise<TranscriptResponse> {
+  const res = await fetch(`/api/calls/${encodeURIComponent(callId)}/transcript`, { cache: 'no-store' });
+  if (res.status === 404) {
+    return { callId, transcript: [], toolCalls: [] };
+  }
   if (!res.ok) throw new Error(`Failed to load transcript (${res.status})`);
   return res.json() as Promise<TranscriptResponse>;
 }
@@ -150,7 +175,28 @@ export async function fetchCallDetail(callId: string): Promise<CallSummary & { l
   return res.json() as Promise<CallSummary & { logs: CallEvent[]; errors: string[] }>;
 }
 
+/** Conversation quality, distinct from whether the pipeline threw. */
+export type CallOutcome = 'engaged' | 'no_interaction' | 'failed' | 'in_progress';
+
+/** Change versus the equally-sized window immediately before the current one. */
+export interface StatDelta {
+  current: number;
+  previous: number;
+  absolute: number;
+  /** Null when the previous window was zero, since percent change is undefined. */
+  pct: number | null;
+}
+
+export interface MixEntry {
+  key: string;
+  count: number;
+}
+
 export interface CallStats {
+  period: number;
+  from: number;
+  to: number;
+
   totalCalls: number;
   completedCalls: number;
   errorCalls: number;
@@ -164,14 +210,165 @@ export interface CallStats {
   avgCostUsd: number | null;
   callsPerDay: { date: string; count: number }[];
   topTools: { name: string; count: number }[];
+
+  outcomeMix: { outcome: CallOutcome; count: number }[];
+  engagementRate: number;
+  avgTurnCount: number | null;
+  turnHistogram: { label: string; count: number }[];
+
+  endedByMix: MixEntry[];
+  sentimentMix: MixEntry[];
+
+  costBreakdown: {
+    llmUsd: number;
+    ttsUsd: number;
+    sttUsd: number;
+    estimatedCalls: number;
+    estimatedShare: number | null;
+  };
+  unitEconomics: {
+    perCallUsd: number | null;
+    perMinuteUsd: number | null;
+    perTurnUsd: number | null;
+  };
+  costByEngine: {
+    pipeline: { calls: number; totalUsd: number; totalMinutes: number };
+  };
+
+  topAgents: {
+    agentId: string;
+    name?: string;
+    llmModel?: string;
+    calls: number;
+    engagementRate: number;
+    avgCostUsd: number | null;
+    avgDurationMs: number | null;
+  }[];
+
+  samples: {
+    calls: number;
+    latencyTurns: number;
+    costedCalls: number;
+    analyzedCalls: number;
+    latencyReliable: boolean;
+    minLatencySample: number;
+  };
+
+  deltas: {
+    totalCalls: StatDelta | null;
+    engagementRate: StatDelta | null;
+    errorRate: StatDelta | null;
+    p50LatencyMs: StatDelta | null;
+    avgCostUsd: StatDelta | null;
+    avgDurationMs: StatDelta | null;
+  };
+
+  series: {
+    bucket: 'day' | 'week';
+    points: {
+      date: string;
+      total: number;
+      engaged: number;
+      noInteraction: number;
+      failed: number;
+      costUsd: number;
+      totalMinutes: number;
+    }[];
+  };
 }
 
-export async function fetchStats(opts?: { period?: number; agentId?: string }): Promise<CallStats> {
+export interface StageStats {
+  avg: number | null;
+  p50: number | null;
+  p95: number | null;
+  samples: number;
+}
+
+export interface LatencyAnalytics {
+  period: number;
+  from: number;
+  to: number;
+  samples: { turns: number; calls: number; reliable: boolean; minSample: number };
+  percentiles: {
+    avg: number;
+    p50: number;
+    p75: number;
+    p90: number;
+    p95: number;
+    p99: number;
+    min: number;
+    max: number;
+  } | null;
+  stages: {
+    stt: StageStats;
+    llm: StageStats;
+    tts: StageStats;
+    /** End-to-end time not attributable to STT, LLM or TTS. */
+    unaccounted: { avg: number | null; samples: number; sharePct: number | null };
+  };
+  histogram: { label: string; fromMs: number; toMs: number | null; count: number }[];
+  byTurnIndex: { turnIndex: number; p50: number; avg: number | null; samples: number }[];
+  overTime: { date: string; p50: number; p95: number; samples: number }[];
+  budget: {
+    thresholdMs: number;
+    withinCount: number;
+    breachedCount: number;
+    withinPct: number | null;
+  };
+  interruptions: { count: number; callsAffected: number; perCall: number | null };
+}
+
+export interface ToolAnalytics {
+  period: number;
+  from: number;
+  to: number;
+  samples: { calls: number; invocations: number };
+  totals: {
+    invocations: number;
+    failures: number;
+    successRate: number | null;
+    callsWithTools: number;
+    adoptionRate: number | null;
+    invocationsPerCall: number | null;
+  };
+  tools: {
+    name: string;
+    invocations: number;
+    successes: number;
+    failures: number;
+    successRate: number | null;
+    avgLatencyMs: number | null;
+    p95LatencyMs: number | null;
+  }[];
+}
+
+interface WindowOpts {
+  period?: number;
+  agentId?: string;
+}
+
+function windowQuery(opts?: WindowOpts): string {
   const params = new URLSearchParams();
-  if (opts?.period  != null) params.set('period',  String(opts.period));
-  if (opts?.agentId)         params.set('agentId', opts.agentId);
+  if (opts?.period != null) params.set('period', String(opts.period));
+  if (opts?.agentId) params.set('agentId', opts.agentId);
   const qs = params.toString();
-  const res = await fetch(`/api/calls/stats${qs ? `?${qs}` : ''}`, { cache: 'no-store' });
+  return qs ? `?${qs}` : '';
+}
+
+export async function fetchStats(opts?: WindowOpts): Promise<CallStats> {
+  const res = await fetch(`/api/calls/stats${windowQuery(opts)}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Failed to load stats (${res.status})`);
   return res.json() as Promise<CallStats>;
+}
+
+export async function fetchLatencyAnalytics(opts?: WindowOpts): Promise<LatencyAnalytics> {
+  const res = await fetch(`/api/calls/latency${windowQuery(opts)}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Failed to load latency analytics (${res.status})`);
+  return res.json() as Promise<LatencyAnalytics>;
+}
+
+export async function fetchToolAnalytics(opts?: WindowOpts): Promise<ToolAnalytics> {
+  const res = await fetch(`/api/calls/tools${windowQuery(opts)}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error(`Failed to load tool analytics (${res.status})`);
+  return res.json() as Promise<ToolAnalytics>;
 }

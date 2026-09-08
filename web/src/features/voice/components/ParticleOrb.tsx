@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useRef, useCallback, forwardRef, useImperativeHandle } from 'react';
+import { useEffect, useRef, useCallback, forwardRef, useImperativeHandle, useState } from 'react';
 import * as THREE from 'three';
 import type { VoiceState } from '../types';
+import type { AudioFrame } from '../hooks/useAudioLevel';
 import {
-  ORB_STATES,
   ORB_NUMERIC_KEYS,
   DEFAULT_ENTER_RATE,
+  resolveOrbRamp,
+  resolveOrbState,
   type OrbNumericKey,
+  type OrbRampKey,
 } from '../orb-states';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
@@ -15,11 +18,42 @@ const POINT_SIZE    = 13;
 const LOOP_DURATION = 14;
 const SPHERE_RADIUS = 2;
 
+/**
+ * How much room the camera leaves around the shell (see syncCamera). The
+ * particle sphere therefore spans 1/SPHERE_FRAME of the shorter box edge, and
+ * the DOM layers that have to sit *on* the shell inset by the remainder. Change
+ * the framing and both follow.
+ */
+const SPHERE_FRAME = 1.75;
+
+/** Inset that lands a DOM layer on the shell, plus an optional nudge inward. */
+const shellInset = (extraPercent = 0) =>
+  `${(((1 - 1 / SPHERE_FRAME) / 2) * 100 + extraPercent).toFixed(2)}%`;
+
+const SHELL_INSET = shellInset();
+
+/* Fractal noise. On the orb this is the reference's tactile grain; it is
+   deliberately not mounted over the UI, where it reads as film stock. */
+const NOISE_TEXTURE =
+  `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`;
+
+/* Annulus mask — the sweep is only visible in the band just inside the shell,
+   which is what keeps it reading as a rotation of the surface rather than a
+   pinwheel laid over the middle. The stops are mask alpha, not paint. */
+const SWEEP_MASK =
+  'radial-gradient(circle, transparent 50%, black 62%, black 88%, transparent 100%)';
+
+const SWEEP_GRADIENT =
+  'conic-gradient(from 0deg, transparent 0deg, var(--accent-veil) 78deg, var(--accent-veil-soft) 150deg, transparent 236deg)';
+
+const SWEEP_ANIMATION = 'orbSpin 26s linear infinite';
+
 // ─── Vertex Shader ───────────────────────────────────────────────────────────
 const VERT = /* glsl */ `
   uniform float uTime, uLoopDuration, uNoiseAmp, uSize, uPixelRatio;
   uniform float uRotSpeed, uBreathAmp, uBreathSpeed, uAmpPulse;
   uniform float uConverge, uRipple, uAudio, uRotPhase;
+  uniform float uBass, uMid, uTreble;
   attribute float aLayer, aTint, aSize;
   varying float vDepth, vDensity, vTint, vSize;
 
@@ -64,27 +98,48 @@ const VERT = /* glsl */ `
     vec3 noiseIn=position*.6;
     float pulse=sin(uTime)*0.65+sin(uTime*1.7+1.3)*0.35;
     float amp=uNoiseAmp*(1.+uAmpPulse*pulse);
+    // Base surface texture (idle/thinking turbulence — NOT audio-scaled).
     vec3 disp=curlNoise(noiseIn)*amp;
-    vec3 p=position+disp;
 
-    // Radial converge/expand — particles pull toward (or push off) the shell.
+    vec3 nrm=normalize(position);
+
+    // ── Audio → localized surface energy only ──────────────────────────────
+    // Every term is a small displacement of individual particles; none scales
+    // the whole radius. The sum is hard-clamped to a few % of the base radius
+    // so loud input ripples the surface but never inflates the silhouette.
+    vec3 aud=vec3(0.0);
+    // Fine curl detail: mid formants + treble sibilance rippling the shell.
+    float surf=uMid*0.6+uTreble*0.4;
+    aud+=curlNoise(noiseIn*1.8+uTime*0.55)*surf*0.42;
+    // Travelling latitude wave along the normal, from level + mids.
+    float wave=sin(nrm.y*7.0-uTime*4.2)*0.5+sin(nrm.y*11.0-uTime*2.7)*0.5;
+    aud+=nrm*wave*(uAudio*0.40+uMid*0.45);
+    // Slow bass swell — a gentle pulse through the surface (still local).
+    aud+=nrm*uBass*0.22*sin(uTime*2.0);
+    // High-frequency shimmer.
+    aud+=nrm*sin(nrm.x*38.0+uTime*8.5)*uTreble*0.12;
+    // Hard clamp: audio can move a particle at most 14% of the base radius —
+    // clearly visible surface energy, but the silhouette still holds.
+    float baseLen=length(position);
+    float al=length(aud);
+    float maxAud=baseLen*0.14;
+    if(al>maxAud) aud*=maxAud/al;
+
+    vec3 p=position+disp+aud;
+
+    // Radial converge/expand — state-driven only (connecting), never audio.
     p*=1.-uConverge;
 
-    // Surface ripple: concentric wave along the normal, driven by live audio.
-    // Latitude-banded so it reads as a wave crossing the sphere, not uniform scale.
-    vec3 nrm=normalize(position);
-    float wave=sin(nrm.y*7.0-uTime*4.2)*0.5+sin(nrm.y*11.0-uTime*2.7)*0.5;
-    p+=nrm*wave*uRipple*uAudio;
-
-    // Breath, amplified by live audio level.
-    float breath=uBreathAmp*(1.+uAudio*0.55)*sin(uTime*uBreathSpeed);
+    // Breath: base breathing is part of the resting identity; audio nudges it a
+    // little so a speaking orb visibly pulses without inflating.
+    float breath=uBreathAmp*(1.+uAudio*0.18)*sin(uTime*uBreathSpeed);
     p*=1.+breath;
 
     p=rotY(uRotPhase)*p;
     vec4 mv=modelViewMatrix*vec4(p,1.);
     gl_Position=projectionMatrix*mv;
     gl_PointSize=uSize*uPixelRatio*aSize*(1./-mv.z);
-    vDepth=-mv.z; vDensity=length(disp); vTint=aTint; vSize=aSize;
+    vDepth=-mv.z; vDensity=length(disp+aud); vTint=aTint; vSize=aSize;
   }
 `;
 
@@ -146,6 +201,38 @@ function buildGeometry(n: number) {
   return { pos, aTint, aSize, aLayer };
 }
 
+/**
+ * A resolved `color-mix()` serialises as `color(srgb r g b)`, which THREE's
+ * parser does not accept — it warns once and leaves the colour at white. Most of
+ * the ramp is a mix, so without this branch the whole orb renders white.
+ */
+const SRGB_TUPLE = /^color\(srgb\s+([\d.eE+-]+)\s+([\d.eE+-]+)\s+([\d.eE+-]+)/;
+
+function toThreeColor(value: string): THREE.Color {
+  const srgb = SRGB_TUPLE.exec(value);
+  if (!srgb) return new THREE.Color(value);
+  return new THREE.Color().setRGB(
+    Number(srgb[1]),
+    Number(srgb[2]),
+    Number(srgb[3]),
+    THREE.SRGBColorSpace,
+  );
+}
+
+/**
+ * The accent ramp as THREE colours, keyed by ramp slot, so the render loop reads
+ * a lookup rather than the DOM on every frame. Rebuilt on a theme flip, which is
+ * the only thing that moves the ramp underneath us.
+ */
+function buildRampColors(): Record<OrbRampKey, THREE.Color> {
+  const resolved = resolveOrbRamp();
+  const out = {} as Record<OrbRampKey, THREE.Color>;
+  for (const key of Object.keys(resolved) as OrbRampKey[]) {
+    out[key] = toThreeColor(resolved[key]);
+  }
+  return out;
+}
+
 // ─── Public handle ───────────────────────────────────────────────────────────
 export interface ParticleOrbHandle {
   /** Drive the visual state imperatively (bypasses React re-render). */
@@ -164,25 +251,59 @@ interface ParticleOrbProps {
   state?: VoiceState;
   /** Live audio level 0..1. Only consumed by audio-reactive states. */
   audioLevel?: number;
+  /**
+   * Per-frame spectral audio data (level + bass/mid/treble). Read imperatively
+   * every frame so speaking/listening motion follows the real voice. Takes
+   * precedence over `audioLevel` when present.
+   */
+  audioData?: React.RefObject<AudioFrame | null>;
   className?: string;
 }
 
 export const ParticleOrb = forwardRef<ParticleOrbHandle, ParticleOrbProps>(
-function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '' }, ref) {
+function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, audioData, className = '' }, ref) {
   const containerRef = useRef<HTMLDivElement>(null);
   const ringRef      = useRef<HTMLDivElement>(null);
+  const sweepRef     = useRef<HTMLDivElement>(null);
   const stateRef     = useRef<VoiceState>(state);
   const audioRef     = useRef(audioLevel);
+  const audioDataRef = useRef<React.RefObject<AudioFrame | null> | undefined>(audioData);
   const rafRef       = useRef<number>(0);
+  // Force remount when html data-theme flips (source of truth for light/dark).
+  const [themeTick, setThemeTick] = useState(0);
 
   // Keep props in sync with the imperative refs the render loop reads.
   useEffect(() => { stateRef.current = state; }, [state]);
   useEffect(() => { audioRef.current = audioLevel; }, [audioLevel]);
+  useEffect(() => { audioDataRef.current = audioData; }, [audioData]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const obs = new MutationObserver(() => {
+      // Chrome will not repaint a *composited animated* element when only a
+      // custom property feeding its gradient changes, and the sweep spins — so
+      // a new --product-accent lands in the used value but never reaches the
+      // screen. Restarting the animation forces the repaint. Flat colours are
+      // unaffected, which is why nothing else here needs nudging.
+      const sweep = sweepRef.current;
+      if (sweep) {
+        sweep.style.animationName = 'none';
+        void sweep.offsetWidth;
+        sweep.style.animationName = 'orbSpin';
+      }
+      setThemeTick((n) => n + 1);
+    });
+    obs.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+    return () => obs.disconnect();
+  }, []);
 
   const setState = useCallback((v: VoiceState) => { stateRef.current = v; }, []);
   const setAudioLevel = useCallback((v: number) => { audioRef.current = v; }, []);
 
   useImperativeHandle(ref, () => ({ setState, setAudioLevel }), [setState, setAudioLevel]);
+
+  const htmlTheme = (): 'light' | 'dark' =>
+    document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
 
   useEffect(() => {
     const container = containerRef.current;
@@ -191,6 +312,8 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const PARTICLE_COUNT = window.matchMedia('(min-width:768px)').matches ? 90_000 : 35_000;
     const pr = Math.min(window.devicePixelRatio || 1, 2);
+    const theme = htmlTheme();
+    const lightTheme = theme === 'light';
 
     // ── Renderer ──────────────────────────────────────────────────────────
     const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -215,7 +338,7 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
       camera.aspect = w / h;
       const fovV = (35 * Math.PI) / 180;
       const fovH = 2 * Math.atan(Math.tan(fovV / 2) * camera.aspect);
-      camZ = (SPHERE_RADIUS * 1.75) / Math.tan(Math.min(fovV, fovH) / 2);
+      camZ = (SPHERE_RADIUS * SPHERE_FRAME) / Math.tan(Math.min(fovV, fovH) / 2);
       camera.near = Math.max(0.1, camZ - SPHERE_RADIUS * 3);
       camera.far  = camZ + SPHERE_RADIUS * 3;
       camera.updateProjectionMatrix();
@@ -232,7 +355,10 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
     geo.setAttribute('aSize',    new THREE.BufferAttribute(aSize,  1));
 
     // ── Uniforms ──────────────────────────────────────────────────────────
-    const initial = ORB_STATES[stateRef.current] ?? ORB_STATES.idle;
+    // The palette is read out of the accent ramp, not written here, so the whole
+    // particle field follows --product-accent and the theme it resolves under.
+    let ramp = buildRampColors();
+    const initial = resolveOrbState(stateRef.current, theme);
     const uniforms = {
       uTime:         { value: 0 },
       uRotPhase:     { value: 0 },
@@ -247,13 +373,18 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
       uConverge:     { value: initial.converge },
       uRipple:       { value: initial.ripple },
       uAudio:        { value: 0 },
-      uColorBase:    { value: new THREE.Color(initial.colorBase) },
-      uColorAccent:  { value: new THREE.Color(initial.colorAccent) },
+      uBass:         { value: 0 },
+      uMid:          { value: 0 },
+      uTreble:       { value: 0 },
+      uColorBase:    { value: ramp[initial.colorBase].clone() },
+      uColorAccent:  { value: ramp[initial.colorAccent].clone() },
       uOpacity:      { value: 0 },  // fades in from 0
       uNear:         { value: 0.1 },
       uFar:          { value: 100 },
     };
 
+    // Additive glow works on dark; black particles on light need normal blending
+    // or they disappear (additive black contributes nothing).
     const mat = new THREE.ShaderMaterial({
       uniforms,
       vertexShader:   VERT,
@@ -261,7 +392,7 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
       transparent:    true,
       depthTest:      false,
       depthWrite:     false,
-      blending:       THREE.AdditiveBlending,
+      blending:       lightTheme ? THREE.NormalBlending : THREE.AdditiveBlending,
     });
 
     scene.add(new THREE.Points(geo, mat));
@@ -283,8 +414,6 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
     if (!reduceMotion) window.addEventListener('mousemove', onMouse);
 
     // ── Animated scalar bank ──────────────────────────────────────────────
-    // Every numeric field in OrbVisualState is lerped generically, so a new
-    // state entry animates correctly with no loop changes.
     const current: Record<OrbNumericKey, number> = {
       noiseAmp:      initial.noiseAmp,
       rotSpeed:      initial.rotSpeed,
@@ -298,13 +427,26 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
       ring:          initial.ring,
     };
 
-    const colBase   = new THREE.Color(initial.colorBase);
-    const colAccent = new THREE.Color(initial.colorAccent);
-    const tgtBase   = new THREE.Color();
-    const tgtAccent = new THREE.Color();
+    // Snap to the resolved ramp immediately, so the first frame is already the
+    // right colour rather than lerping in from whatever the last state left.
+    const colBase   = ramp[initial.colorBase].clone();
+    const colAccent = ramp[initial.colorAccent].clone();
+    const tgtBase   = ramp[initial.colorBase].clone();
+    const tgtAccent = ramp[initial.colorAccent].clone();
 
     let smoothedAudio = 0;
+    let sBass = 0, sMid = 0, sTreble = 0;
     let ringPainted = -1;
+    let activeTheme = theme;
+
+    // Heavy smoothing so reactions read as fluid surface energy, not twitch:
+    // gentle attack, slow release.
+    const band = (cur: number, raw: number) =>
+      cur + (raw - cur) * (raw > cur ? 0.28 : 0.08);
+
+    // Soft-knee compression: keeps normal speech clearly visible while loud
+    // input saturates, so a shout only pushes a bit past a normal voice.
+    const compress = (x: number) => x / (1 + x * 0.8);
 
     // ── Render loop ───────────────────────────────────────────────────────
     const FADE_DURATION = 1000;
@@ -317,53 +459,67 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
       const dt  = Math.min((now - prevNow) / 1000, 0.05);
       prevNow   = now;
 
-      const target = ORB_STATES[stateRef.current] ?? ORB_STATES.idle;
+      const nextTheme = htmlTheme();
+      if (nextTheme !== activeTheme) {
+        activeTheme = nextTheme;
+        mat.blending = nextTheme === 'light' ? THREE.NormalBlending : THREE.AdditiveBlending;
+        mat.needsUpdate = true;
+        ramp = buildRampColors();
+      }
+
+      const target = resolveOrbState(stateRef.current, activeTheme);
       const rate = Math.min((target.enterRate ?? DEFAULT_ENTER_RATE) * (dt * 60), 1);
 
-      // Lerp every numeric field toward the active state.
       for (const key of ORB_NUMERIC_KEYS) {
         current[key] += (target[key] - current[key]) * rate;
       }
 
-      // Lerp colors in the same pass.
-      tgtBase.set(target.colorBase);
-      tgtAccent.set(target.colorAccent);
+      tgtBase.copy(ramp[target.colorBase]);
+      tgtAccent.copy(ramp[target.colorAccent]);
       colBase.lerp(tgtBase, rate);
       colAccent.lerp(tgtAccent, rate);
 
-      // Smooth the incoming audio level, then gate it by the state's reactivity.
-      const rawAudio = Math.min(Math.max(audioRef.current, 0), 1);
-      smoothedAudio += (rawAudio - smoothedAudio) * (rawAudio > smoothedAudio ? 0.35 : 0.12);
+// Live audio: prefer the per-frame spectral ref, fall back to the scalar
+      // prop. Smooth level + each band, then gate everything by the state's
+      // reactivity (thinking/idle/etc. read as 0 → purely autonomous motion).
+      const frame = audioDataRef.current?.current;
+      const rawAudio = Math.min(Math.max(frame ? frame.level : audioRef.current, 0), 1);
+      smoothedAudio += (rawAudio - smoothedAudio) * (rawAudio > smoothedAudio ? 0.28 : 0.08);
+      sBass   = band(sBass,   frame ? frame.bass   : 0);
+      sMid    = band(sMid,    frame ? frame.mid    : 0);
+      sTreble = band(sTreble, frame ? frame.treble : 0);
 
+      // Compress after smoothing, then gate by the state's reactivity.
+      const react = current.audioReactive;
       uniforms.uNoiseAmp.value    = current.noiseAmp;
       uniforms.uBreathAmp.value   = current.breathAmp;
       uniforms.uBreathSpeed.value = current.breathSpeed;
       uniforms.uAmpPulse.value    = current.ampPulse;
       uniforms.uConverge.value    = current.converge;
       uniforms.uRipple.value      = current.ripple;
-      uniforms.uAudio.value       = smoothedAudio * current.audioReactive;
-      uniforms.uColorBase.value   = colBase;
-      uniforms.uColorAccent.value = colAccent;
+uniforms.uAudio.value       = compress(smoothedAudio) * react;
+      uniforms.uBass.value        = compress(sBass) * react;
+      uniforms.uMid.value         = compress(sMid) * react;
+      uniforms.uTreble.value      = compress(sTreble) * react;
+      uniforms.uColorBase.value.copy(colBase);
+      uniforms.uColorAccent.value.copy(colAccent);
 
-      // Rotation is phase-accumulated so speed changes never snap the angle.
       uniforms.uRotSpeed.value = current.rotSpeed;
       uniforms.uRotPhase.value += current.rotSpeed * dt * 60 * (reduceMotion ? 0.25 : 1);
 
-      // Fade in, then respect the state's target opacity.
       const fadeIn = Math.min((now - mountTime) / FADE_DURATION, 1);
       uniforms.uOpacity.value = fadeIn * current.opacity;
 
       uniforms.uTime.value += reduceMotion ? dt * 0.35 : dt;
 
-      // Outer energy ring — a DOM layer, repainted only when it visibly moves.
-      const ringIntensity = current.ring * (1 + smoothedAudio * current.audioReactive * 0.7);
+// Outer energy ring — a DOM layer, repainted only when it visibly moves.
+      const ringIntensity = current.ring * (1 + compress(smoothedAudio) * current.audioReactive * 0.4);
       if (ringRef.current && Math.abs(ringIntensity - ringPainted) > 0.004) {
         ringPainted = ringIntensity;
         ringRef.current.style.opacity = String(Math.min(ringIntensity, 1));
         ringRef.current.style.transform = `scale(${1 + ringIntensity * 0.06})`;
       }
 
-      // Camera parallax
       curPX += (tgtPX - curPX) * 0.05;
       curPY += (tgtPY - curPY) * 0.05;
       camera.position.set(-curPX * 0.22, curPY * 0.22, camZ);
@@ -373,7 +529,6 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
     };
     tick();
 
-    // ── Cleanup ───────────────────────────────────────────────────────────
     return () => {
       cancelAnimationFrame(rafRef.current);
       window.removeEventListener('mousemove', onMouse);
@@ -383,9 +538,7 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
       mat.dispose();
       if (container.contains(canvas)) container.removeChild(canvas);
     };
-  }, [size]);
-
-  const activeColor = (ORB_STATES[state] ?? ORB_STATES.idle).colorBase;
+  }, [size, themeTick]);
 
   return (
     <div
@@ -396,39 +549,108 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, className = '
         // WebGL viewport in sync with the real box.
         width: `clamp(150px, 100%, ${size}px)`,
         aspectRatio: '1 / 1',
+        // The grain layer blends, and without a stacking context of its own it
+        // would read the page as its backdrop instead of the orb's layers.
+        isolation: 'isolate',
       }}
     >
-      {/* Outer energy ring — opacity/transform driven by the render loop */}
+      {/* Stage wash. Belongs to the orb, not the page: the canvas stays flat and
+          this travels with the visual wherever it is mounted. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: '-16%',
+          borderRadius: 'var(--radius-pill)',
+          background:
+            'radial-gradient(circle, var(--accent-wash) 0%, var(--accent-wash-soft) 44%, transparent 68%)',
+        }}
+      />
+
+      {/* Halo — opacity/transform driven by the render loop, so it breathes with
+          live audio rather than on a timer. */}
       <div
         ref={ringRef}
         aria-hidden
-        className="pointer-events-none absolute rounded-full"
+        className="pointer-events-none absolute"
         style={{
           inset: '-6%',
+          borderRadius: 'var(--radius-pill)',
           opacity: 0,
-          background: `radial-gradient(circle, transparent 58%, ${activeColor}22 74%, transparent 82%)`,
-          transition: 'background 700ms var(--ease-fluid)',
+          background:
+            'radial-gradient(circle, transparent 58%, var(--accent-veil) 74%, var(--accent-veil-soft) 81%, transparent 87%)',
           willChange: 'opacity, transform',
         }}
       />
-      <div ref={containerRef} style={{ width: '100%', height: '100%' }} />
+
+      {/* The bloom and the shadowed lower hemisphere. The orb and the composer
+          are the only two things in this language that cast anything. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: SHELL_INSET,
+          borderRadius: 'var(--radius-pill)',
+          boxShadow: 'var(--shadow-orb)',
+        }}
+      />
+
+      <div
+        ref={sweepRef}
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: SHELL_INSET,
+          borderRadius: 'var(--radius-pill)',
+          backgroundImage: SWEEP_GRADIENT,
+          maskImage: SWEEP_MASK,
+          WebkitMaskImage: SWEEP_MASK,
+          animation: SWEEP_ANIMATION,
+        }}
+      />
+
+      {/* Off-centre highlight. A light source up and to the left is the whole
+          reason a flat disc reads as a sphere. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: SHELL_INSET,
+          borderRadius: 'var(--radius-pill)',
+          background:
+            'radial-gradient(circle at 36% 28%, var(--accent-tint-1) 0%, transparent 44%)',
+          opacity: 0.2,
+        }}
+      />
+
+      <div ref={containerRef} className="relative" style={{ width: '100%', height: '100%' }} />
+
+      {/* Hairline inner ring, drawn over the field so it reads as the shell's own
+          edge rather than a plate behind it. */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: shellInset(3),
+          borderRadius: 'var(--radius-pill)',
+          border: '1px solid var(--orb-ring)',
+        }}
+      />
+
+      <div
+        aria-hidden
+        className="pointer-events-none absolute"
+        style={{
+          inset: SHELL_INSET,
+          borderRadius: 'var(--radius-pill)',
+          opacity: 0.09,
+          mixBlendMode: 'overlay',
+          backgroundImage: NOISE_TEXTURE,
+          backgroundRepeat: 'repeat',
+        }}
+      />
     </div>
   );
 });
 
 ParticleOrb.displayName = 'ParticleOrb';
-
-// ─── Film Grain ──────────────────────────────────────────────────────────────
-export function FilmGrain() {
-  return (
-    <div
-      aria-hidden
-      style={{
-        position: 'fixed', inset: 0, zIndex: 9999,
-        pointerEvents: 'none', opacity: 0.045, mixBlendMode: 'overlay',
-        backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E")`,
-        backgroundRepeat: 'repeat',
-      }}
-    />
-  );
-}
