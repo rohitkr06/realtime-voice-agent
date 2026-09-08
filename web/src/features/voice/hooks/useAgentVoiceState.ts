@@ -13,16 +13,17 @@ import type { VoiceState } from '../types';
  *
  * Precedence:
  *   1. Local room connection → connecting / disconnected.
- *   2. Agent attribute state (lk.agent.state via useVoiceAssistant) when the
- *      room is already Connected.
- *
- * Note: our Nest rtc-node agent is not always detected as a LiveKit "Agent"
- * participant, so useVoiceAssistant can linger on connecting/initializing.
- * Once the room is Connected, treat those as listening so the UI is usable.
+ *   2. Raw `lk.agent.state` participant attribute read directly from the
+ *      participant object — avoids useParticipantAttribute which requires a
+ *      ParticipantContext and throws when agent is null on mount.
  */
 export function useAgentVoiceState(): VoiceState {
   const connectionState = useConnectionState();
-  const { state: agentState } = useVoiceAssistant();
+  const { agent } = useVoiceAssistant();
+
+  // Read the raw string attribute directly — covers 'error' which the SDK's
+  // typed AgentState enum does not include.
+  const rawState = agent?.attributes?.['lk.agent.state'];
 
   return useMemo<VoiceState>(() => {
     if (
@@ -36,18 +37,17 @@ export function useAgentVoiceState(): VoiceState {
       return 'disconnected';
     }
 
-    // Room is Connected — map agent states; don't stay stuck on connecting.
-    switch (agentState) {
+    switch (rawState) {
       case 'thinking':
         return 'thinking';
       case 'speaking':
         return 'speaking';
       case 'listening':
         return 'listening';
-      case 'connecting':
-      case 'initializing':
+      case 'error':
+        return 'error';
       default:
         return 'listening';
     }
-  }, [connectionState, agentState]);
+  }, [connectionState, rawState]);
 }

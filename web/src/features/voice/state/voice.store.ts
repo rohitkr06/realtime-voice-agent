@@ -16,6 +16,9 @@ interface VoiceStore {
   startRequest: () => void;
   setConnected: (connection: SessionConnection) => void;
   setError: (message: string) => void;
+  /** Mark an agent-side error mid-call so reset() after LiveKit disconnect
+   *  lands on the error phase instead of idle. */
+  signalAgentError: () => void;
   reset: () => void;
 }
 
@@ -27,5 +30,8 @@ export const useVoiceStore = create<VoiceStore>((set) => ({
   startRequest: () => set({ phase: 'requesting', error: null }),
   setConnected: (connection) => set({ phase: 'connected', connection }),
   setError: (message) => set({ phase: 'error', error: message }),
-  reset: () => set({ phase: 'idle', connection: null, error: null }),
+  signalAgentError: () => set({ phase: 'error', error: 'The agent encountered an error and ended the session.' }),
+  reset: () => set((s) => s.phase === 'error'
+    ? s  // preserve error — LiveKit disconnect must not wipe it
+    : { phase: 'idle', connection: null, error: null }),
 }));
