@@ -32,7 +32,7 @@ export default function SignupPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center p-6">
+    <div className="relative z-10 flex min-h-screen items-center justify-center p-6">
       <GlassPanel variant="elevated" className="w-full max-w-[380px] p-8">
         <h1 className="mb-1 text-[20px] font-medium" style={{ color: 'var(--fg-ink)' }}>
           Create your {APP_NAME} account
