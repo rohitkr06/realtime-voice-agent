@@ -81,6 +81,7 @@ export class VoiceAgentService {
   async startSession(
     roomName: string,
     callId: string,
+    ownerId: string,
     agentConfig?: AgentConfig,
     metadata?: Record<string, string | number | boolean>,
   ): Promise<VoiceAgentSession> {
@@ -91,7 +92,7 @@ export class VoiceAgentService {
     }
     this.logger.log(`Starting voice agent session: room=${roomName} call=${callId}`);
 
-    const resolved = await this.agentToolResolver.resolve(agentConfig);
+    const resolved = await this.agentToolResolver.resolve(agentConfig, ownerId);
     const config: AgentConfig = {
       ...DEFAULT_AGENT_CONFIG,
       sttProvider:
@@ -135,7 +136,7 @@ export class VoiceAgentService {
 
     this.logger.log(`Session created: ${JSON.stringify(session)}`);
     this.recordingService.startRecording(roomName, callId);
-    await this.callLogsService.initCall(callId, roomName, undefined, config.agentId, agentSnapshot, metadata);
+    await this.callLogsService.initCall(callId, roomName, ownerId, undefined, config.agentId, agentSnapshot, metadata);
     await this.callLogsService.appendLog(callId, 'session_start', {
       roomName: roomName,
       data: { agentConfig: config },
@@ -215,9 +216,12 @@ export class VoiceAgentService {
     return { ...context.session };
   }
 
-  async getSessionWithLogs(roomName: string) {
+  async getSessionWithLogs(roomName: string, ownerId: string) {
     const session = this.getSession(roomName);
-    const callRecord = await this.callLogsService.getByCallId(session.callId);
+    const callRecord = await this.callLogsService.getByCallId(
+      session.callId,
+      ownerId,
+    );
     const performance = this.performanceService.getRecord(session.callId);
 
     return {

@@ -33,6 +33,7 @@ export class CallLogsService {
   async initCall(
     callId: string,
     roomName: string,
+    ownerId: string,
     participantId?: string,
     agentId?: string,
     agentSnapshot?: AgentSnapshot,
@@ -41,15 +42,18 @@ export class CallLogsService {
     const existing = await this.repository.findByCallId(callId);
     if (existing) return existing;
 
-    const record = createCallRecord(callId, roomName, participantId, agentId, agentSnapshot, metadata);
+    const record = createCallRecord(callId, roomName, ownerId, participantId, agentId, agentSnapshot, metadata);
     await this.repository.create(record);
     this.logger.log(`Initialized call log: ${callId} (room: ${roomName})`);
     return record;
   }
 
-  async getByCallId(callId: string): Promise<CallRecord> {
+  /** Owner-scoped read for display (controller / session-with-logs). 404s for a
+   * call that exists but belongs to a different owner — same "don't leak
+   * existence" behavior as agents. */
+  async getByCallId(callId: string, ownerId: string): Promise<CallRecord> {
     const record = await this.repository.findByCallId(callId);
-    if (!record) {
+    if (!record || record.ownerId !== ownerId) {
       throw new NotFoundException(`Call log not found: ${callId}`);
     }
     return record;
@@ -70,7 +74,12 @@ export class CallLogsService {
       latencyMs?: number;
     },
   ): Promise<CallLogEntry> {
-    const record = await this.getByCallId(callId);
+    // Internal, keyed by callId alone — no owner context available (or needed)
+    // mid-session; append is never exposed as a client-facing read.
+    const record = await this.repository.findByCallId(callId);
+    if (!record) {
+      throw new NotFoundException(`Call log not found: ${callId}`);
+    }
     const entry = createLogEntry({
       callId,
       roomName: data?.roomName ?? record.roomName,
@@ -151,6 +160,7 @@ export class CallLogsService {
   async listCalls(opts: {
     limit?: number;
     offset?: number;
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
@@ -161,6 +171,7 @@ export class CallLogsService {
     const limit = Math.min(opts.limit ?? 50, 200);
     const offset = opts.offset ?? 0;
     const filters = {
+      ownerId: opts.ownerId,
       agentId: opts.agentId,
       status: opts.status,
       startAfter: opts.startAfter,
@@ -178,12 +189,10 @@ export class CallLogsService {
    */
   async listEvents(
     callId: string,
+    ownerId: string,
     opts: { limit?: number; offset?: number; steps?: string[] },
   ): Promise<{ total: number; events: CallLogEntry[] }> {
-    const record = await this.repository.findByCallId(callId);
-    if (!record) {
-      throw new NotFoundException(`Call log not found: ${callId}`);
-    }
+    const record = await this.getByCallId(callId, ownerId);
     const limit = Math.min(opts.limit ?? 100, 500);
     const offset = opts.offset ?? 0;
     let logs = record.logs;

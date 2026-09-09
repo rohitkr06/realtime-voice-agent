@@ -116,6 +116,7 @@ export interface AgentSnapshot {
 
 export interface CallRecord {
   callId: string;
+  ownerId: string;
   roomName: string;
   participantId?: string;
   /** agentId from AgentConfig, if a named agent was used for the session. */

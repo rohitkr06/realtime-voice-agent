@@ -6,6 +6,7 @@ export interface AgentDefaultProviders {
 
 export interface AgentRecord {
   agentId: string;
+  ownerId: string;
   name: string;
   systemPrompt?: string;
   greeting?: string;
@@ -29,6 +30,7 @@ export interface AgentToolAssignment {
 
 export interface CreateAgentInput {
   agentId: string;
+  ownerId: string;
   name: string;
   systemPrompt?: string;
   greeting?: string;

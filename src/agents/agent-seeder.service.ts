@@ -14,39 +14,13 @@ export class AgentSeederService implements OnApplicationBootstrap {
   constructor(private readonly agentsService: AgentsService) {}
 
   async onApplicationBootstrap(): Promise<void> {
-    try {
-      const existing = await this.agentsService.list();
-      if (existing.length > 0) return;
-
-      this.logger.log('No agents found — seeding sample agent "assistant"');
-
-      await this.agentsService.create({
-        agentId: 'assistant',
-        name: 'Sample Assistant',
-        systemPrompt:
-          'You are a helpful voice assistant for a demo of this voice agent platform. ' +
-          'Keep answers short and natural for speech — one or two sentences. ' +
-          'You can check the weather, tell the current date and time, and search the web. ' +
-          'Use those tools instead of guessing. When the caller says goodbye, end the call.',
-        greeting:
-          'Hi! I’m the sample assistant. Ask me about the weather, the time, or anything you’d like me to look up.',
-      });
-
-      // Enable a few safe, key-free-friendly tools out of the box so the sample
-      // agent can actually take actions in the demo.
-      await this.agentsService.upsertTools('assistant', [
-        { toolName: 'get_current_datetime', enabled: true },
-        { toolName: 'get_weather', enabled: true },
-        { toolName: 'web_search', enabled: true },
-        { toolName: 'end_call', enabled: true },
-      ]);
-
-      this.logger.log('Sample agent "assistant" seeded with 4 tools');
-    } catch (err) {
-      // Seeding must never block startup — log and move on.
-      this.logger.warn(
-        `Sample agent seeding skipped: ${(err as Error).message}`,
-      );
-    }
+    // ponytail: agents are now owner-scoped and there's no "default owner" concept
+    // at bootstrap time (no request context, no user yet on a fresh clone), so the
+    // sample agent can no longer be seeded unconditionally. Skipping seeding rather
+    // than guessing an owner. Revisit with a real "first user" or "system" owner
+    // concept if the empty-state demo experience is wanted back.
+    this.logger.log(
+      'Sample agent seeding is disabled: agents are owner-scoped and no default owner exists at bootstrap',
+    );
   }
 }

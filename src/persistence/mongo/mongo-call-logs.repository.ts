@@ -34,6 +34,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
   async create(record: CallRecord): Promise<CallRecord> {
     await this.callModel.create({
       callId: record.callId,
+      ownerId: record.ownerId,
       roomName: record.roomName,
       participantId: record.participantId,
       agentId: record.agentId,
@@ -184,6 +185,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
   async listSummaries(opts: {
     limit: number;
     offset: number;
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
@@ -258,13 +260,14 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     }));
   }
 
-  async countAll(filters?: {
+  async countAll(filters: {
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
     startBefore?: number;
   }): Promise<number> {
-    const filter = filters ? buildFilter(filters) : {};
+    const filter = buildFilter(filters);
     return this.callModel.countDocuments(filter).exec();
   }
 
@@ -291,6 +294,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
   private toCallRecord(
     call: {
       callId: string;
+      ownerId: string;
       roomName: string;
       participantId?: string;
       agentId?: string;
@@ -323,6 +327,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
   ): CallRecord {
     return {
       callId: call.callId,
+      ownerId: call.ownerId,
       roomName: call.roomName,
       participantId: call.participantId,
       agentId: call.agentId,
@@ -356,12 +361,13 @@ export class MongoCallLogsRepository implements CallLogsRepository {
 }
 
 function buildFilter(opts: {
+  ownerId: string;
   agentId?: string;
   status?: CallStatus;
   startAfter?: number;
   startBefore?: number;
 }): Record<string, unknown> {
-  const filter: Record<string, unknown> = {};
+  const filter: Record<string, unknown> = { ownerId: opts.ownerId };
   if (opts.agentId) filter.agentId = opts.agentId;
   if (opts.status) filter.status = opts.status;
   if (opts.startAfter !== undefined || opts.startBefore !== undefined) {

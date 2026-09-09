@@ -8,6 +8,7 @@ import {
 export function createCallRecord(
   callId: string,
   roomName: string,
+  ownerId: string,
   participantId?: string,
   agentId?: string,
   agentSnapshot?: AgentSnapshot,
@@ -16,6 +17,7 @@ export function createCallRecord(
   const now = Date.now();
   return {
     callId,
+    ownerId,
     roomName,
     participantId,
     agentId,

@@ -8,6 +8,12 @@ export type AgentDocument = HydratedDocument<AgentEntity>;
   timestamps: false,
 })
 export class AgentEntity {
+  @Prop({ required: true, index: true })
+  ownerId!: string;
+
+  // ponytail: agentId is globally unique across owners, not per-owner — fine until
+  // two users want the same slug; switch to a compound (ownerId, agentId) key if
+  // that becomes a real complaint
   @Prop({ required: true, unique: true, index: true })
   agentId!: string;
 
