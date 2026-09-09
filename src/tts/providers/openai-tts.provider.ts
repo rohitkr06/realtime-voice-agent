@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
+import { readBodyChunks } from '../../common/utils/read-body-chunks';
 
 const OPENAI_VALID_VOICES = new Set([
   'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'ash', 'sage', 'coral',
@@ -19,6 +20,7 @@ export class OpenAiTtsProvider implements TtsProvider {
     request: TtsRequest,
     apiKey?: string,
     signal?: AbortSignal,
+    onChunk?: (chunk: Buffer) => void,
   ): Promise<TtsResult> {
     const key = apiKey ?? this.configService.get<string>('openai.apiKey');
     const sampleRate = request.sampleRate ?? 24000;
@@ -64,8 +66,9 @@ export class OpenAiTtsProvider implements TtsProvider {
       throw new Error(`OpenAI TTS error (${response.status}): ${errorText}`);
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    const audio = Buffer.from(arrayBuffer);
+    const audio = response.body
+      ? await readBodyChunks(response.body, onChunk)
+      : Buffer.from(await response.arrayBuffer());
     const durationMs = Math.floor((audio.length / 2 / sampleRate) * 1000);
 
     return {

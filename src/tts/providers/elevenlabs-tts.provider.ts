@@ -3,9 +3,12 @@ import { ConfigService } from '@nestjs/config';
 import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
+import { readBodyChunks } from '../../common/utils/read-body-chunks';
 
 const ELEVENLABS_DEFAULT_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'; // Rachel
 const ELEVENLABS_TTS_URL = 'https://api.elevenlabs.io/v1/text-to-speech';
+// ElevenLabs only accepts these exact PCM output rates.
+const SUPPORTED_PCM_RATES = [8000, 16000, 22050, 24000, 44100];
 
 @Injectable()
 export class ElevenLabsTtsProvider implements TtsProvider {
@@ -18,6 +21,7 @@ export class ElevenLabsTtsProvider implements TtsProvider {
     request: TtsRequest,
     apiKey?: string,
     signal?: AbortSignal,
+    onChunk?: (chunk: Buffer) => void,
   ): Promise<TtsResult> {
     const key = apiKey ?? this.configService.get<string>('elevenlabs.apiKey');
     if (!key) {
@@ -26,7 +30,11 @@ export class ElevenLabsTtsProvider implements TtsProvider {
     }
 
     const voiceId = request.voiceId ?? ELEVENLABS_DEFAULT_VOICE_ID;
-    const url = `${ELEVENLABS_TTS_URL}/${voiceId}`;
+    const sampleRate = this.nearestSupportedRate(request.sampleRate ?? 24000);
+    // The /stream endpoint with a raw pcm_* output_format returns headerless
+    // 16-bit PCM directly — no MP3 decode step needed at all, which is what
+    // used to require shelling out to ffmpeg via temp files (removed below).
+    const url = `${ELEVENLABS_TTS_URL}/${voiceId}/stream?output_format=pcm_${sampleRate}`;
 
     const response = await fetchWithRetry(
       url,
@@ -35,12 +43,11 @@ export class ElevenLabsTtsProvider implements TtsProvider {
         headers: {
           'xi-api-key': key,
           'Content-Type': 'application/json',
-          Accept: 'audio/mpeg',
+          Accept: 'audio/pcm',
         },
         body: JSON.stringify({
           text: request.text,
           model_id: 'eleven_turbo_v2',
-          output_format: 'mp3_44100_128',
           voice_settings: {
             stability: 0.5,
             similarity_boost: 0.75,
@@ -55,52 +62,23 @@ export class ElevenLabsTtsProvider implements TtsProvider {
       throw new Error(`ElevenLabs TTS error (${response.status}): ${body}`);
     }
 
-    // ElevenLabs returns MP3; we convert to raw PCM using a simple decode.
-    const mp3Buffer = Buffer.from(await response.arrayBuffer());
-    const pcm = await this.mp3ToPcm(mp3Buffer, request.sampleRate ?? 24000);
+    const audio = response.body
+      ? await readBodyChunks(response.body, onChunk)
+      : Buffer.from(await response.arrayBuffer());
 
     return {
-      audio: pcm,
+      audio,
       format: 'pcm',
-      sampleRate: request.sampleRate ?? 24000,
-      durationMs: Math.floor((pcm.length / 2 / (request.sampleRate ?? 24000)) * 1000),
+      sampleRate,
+      durationMs: Math.floor((audio.length / 2 / sampleRate) * 1000),
     };
   }
 
-  /**
-   * Decode MP3 to 16-bit little-endian PCM at the target sample rate.
-   * Uses Node.js child_process + ffmpeg when available; falls back to raw
-   * passthrough (which VoiceAgentService resamples if needed).
-   */
-  private async mp3ToPcm(mp3: Buffer, targetSampleRate: number): Promise<Buffer> {
-    try {
-      const { execFile } = await import('child_process');
-      const { promisify } = await import('util');
-      const execFileAsync = promisify(execFile);
-
-      // Write mp3 to a temp file, convert to PCM via ffmpeg
-      const { tmpdir } = await import('os');
-      const { join } = await import('path');
-      const { writeFile, readFile, unlink } = await import('fs/promises');
-      const id = Math.random().toString(36).slice(2);
-      const inPath = join(tmpdir(), `el_in_${id}.mp3`);
-      const outPath = join(tmpdir(), `el_out_${id}.raw`);
-
-      await writeFile(inPath, mp3);
-      await execFileAsync('ffmpeg', [
-        '-y', '-i', inPath,
-        '-f', 's16le',
-        '-ar', String(targetSampleRate),
-        '-ac', '1',
-        outPath,
-      ]);
-      const pcm = await readFile(outPath);
-      await Promise.all([unlink(inPath).catch(() => {}), unlink(outPath).catch(() => {})]);
-      return pcm;
-    } catch {
-      this.logger.warn('ffmpeg not available — returning MP3 bytes as PCM (may distort)');
-      return mp3;
-    }
+  private nearestSupportedRate(requested: number): number {
+    if (SUPPORTED_PCM_RATES.includes(requested)) return requested;
+    return SUPPORTED_PCM_RATES.reduce((closest, rate) =>
+      Math.abs(rate - requested) < Math.abs(closest - requested) ? rate : closest,
+    );
   }
 
   private silentBuffer(request: TtsRequest): TtsResult {

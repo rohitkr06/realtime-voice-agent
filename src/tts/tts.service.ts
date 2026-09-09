@@ -43,11 +43,12 @@ export class TtsService {
     providerName?: string,
     apiKey?: string,
     signal?: AbortSignal,
+    onChunk?: (chunk: Buffer) => void,
   ): Promise<TtsResult> {
     const provider = this.getProvider(providerName);
     this.logger.log(
       `Synthesizing speech (${request.text.length} chars) with provider: ${provider.name}`,
     );
-    return provider.synthesizeSpeech(request, apiKey, signal);
+    return provider.synthesizeSpeech(request, apiKey, signal, onChunk);
   }
 }

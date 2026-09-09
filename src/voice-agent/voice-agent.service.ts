@@ -644,16 +644,35 @@ export class VoiceAgentService {
       // through here, so this one call site captures all TTS characters billed.
       this.costService.addTtsUsage(context.session.callId, text.length, ttsProvider);
 
+      const sampleRate = 24000;
+      let chunksStreamed = false;
       const ttsResult = await this.ttsService.synthesizeSpeech(
         {
           text,
           voiceId: context.session.agentConfig.voiceId,
           format: 'pcm',
-          sampleRate: 24000,
+          sampleRate,
         },
         ttsProvider,
         context.providerKeys[ttsProvider ?? ''],
         context.currentTurnAbort?.signal,
+        (chunk) => {
+          if (gen !== context.responseGenerationId) return;
+          if (!chunksStreamed) {
+            chunksStreamed = true;
+            // First audio of the turn reaching the room is the closest proxy
+            // we have for "the user heard something". Recorded here (the
+            // real first chunk) rather than after the whole synthesis
+            // finishes, now that a provider can stream chunks as it
+            // synthesizes instead of returning one complete buffer.
+            this.performanceService.recordMilestone(
+              context.session.callId,
+              'agent_playback_start',
+              { firstWins: true },
+            );
+          }
+          void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
+        },
       );
 
       if (gen !== context.responseGenerationId) {
@@ -661,6 +680,13 @@ export class VoiceAgentService {
           `[${context.session.callId}] Skipping publish — interrupted during TTS synth`,
         );
         return 'interrupted';
+      }
+
+      // A provider without chunk-streaming support (or a silent-fallback
+      // response with no key configured) never called the onChunk callback
+      // above — fall back to the original single-buffer publish path.
+      if (chunksStreamed) {
+        return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
       // First audio of the turn reaching the room is the closest proxy we have
