@@ -8,6 +8,23 @@ import {
 } from '../../common/types/llm.types';
 import { LlmProvider } from '../interfaces/llm-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
+import { readSseLines } from '../../common/utils/read-sse-lines';
+
+interface OpenAiStreamChunk {
+  model?: string;
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        index?: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+      }>;
+    };
+    finish_reason?: string | null;
+  }>;
+  usage?: { prompt_tokens: number; completion_tokens: number };
+}
 
 interface OpenAiChatMessage {
   role: string;
@@ -32,6 +49,7 @@ export class OpenAiLlmProvider implements LlmProvider {
     request: LlmRequest,
     apiKey?: string,
     signal?: AbortSignal,
+    onToken?: (delta: string) => void,
   ): Promise<LlmResponse> {
     const key = apiKey ?? this.configService.get<string>('openai.apiKey');
     if (!key) {
@@ -67,6 +85,11 @@ export class OpenAiLlmProvider implements LlmProvider {
       body.tool_choice = 'auto';
     }
 
+    if (onToken) {
+      body.stream = true;
+      body.stream_options = { include_usage: true };
+    }
+
     const response = await fetchWithRetry(
       'https://api.openai.com/v1/chat/completions',
       {
@@ -83,6 +106,10 @@ export class OpenAiLlmProvider implements LlmProvider {
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`OpenAI API error (${response.status}): ${errorText}`);
+    }
+
+    if (onToken && response.body) {
+      return this.consumeStream(response.body, onToken);
     }
 
     const data = (await response.json()) as {
@@ -126,6 +153,104 @@ export class OpenAiLlmProvider implements LlmProvider {
           }
         : undefined,
     };
+  }
+
+  /**
+   * Consumes an OpenAI chat-completion SSE stream. Plain-text deltas are
+   * forwarded via `onToken` as they arrive; a detected tool call switches
+   * this response to buffer-only for the remainder (tool-call JSON streams
+   * incrementally too, but parsing partial fragments correctly isn't worth
+   * the complexity here — the full call is available in the final result
+   * either way, same as the non-streaming path).
+   */
+  private async consumeStream(
+    body: ReadableStream<Uint8Array>,
+    onToken: (delta: string) => void,
+  ): Promise<LlmResponse> {
+    let text = '';
+    let model: string | undefined;
+    let finishReason: LlmResponse['finishReason'] = 'stop';
+    let usage: LlmResponse['usage'];
+    let toolCallDetected = false;
+    const toolCallsByIndex = new Map<
+      number,
+      { id?: string; name?: string; args: string }
+    >();
+
+    for await (const line of readSseLines(body)) {
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+      if (payload === '[DONE]') break;
+
+      let chunk: OpenAiStreamChunk;
+      try {
+        chunk = JSON.parse(payload) as OpenAiStreamChunk;
+      } catch {
+        continue;
+      }
+
+      if (chunk.model) model = chunk.model;
+      if (chunk.usage) {
+        usage = {
+          promptTokens: chunk.usage.prompt_tokens,
+          completionTokens: chunk.usage.completion_tokens,
+        };
+      }
+
+      const choice = chunk.choices?.[0];
+      if (!choice) continue;
+      const delta = choice.delta ?? {};
+
+      if (delta.tool_calls?.length) {
+        toolCallDetected = true;
+        for (const tc of delta.tool_calls) {
+          const idx = tc.index ?? 0;
+          const existing = toolCallsByIndex.get(idx) ?? { args: '' };
+          if (tc.id) existing.id = tc.id;
+          if (tc.function?.name) existing.name = tc.function.name;
+          if (tc.function?.arguments) existing.args += tc.function.arguments;
+          toolCallsByIndex.set(idx, existing);
+        }
+      } else if (delta.content && !toolCallDetected) {
+        text += delta.content;
+        onToken(delta.content);
+      }
+
+      if (choice.finish_reason === 'tool_calls') finishReason = 'tool_calls';
+    }
+
+    const toolCalls = this.finalizeStreamedToolCalls(toolCallsByIndex);
+    if (toolCalls.length > 0) finishReason = 'tool_calls';
+
+    return {
+      text:
+        text.trim() ||
+        (toolCalls.length > 0 ? '' : 'Sorry, I could not generate a response.'),
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason,
+      model: model ?? 'gpt-4.1-nano',
+      usage,
+    };
+  }
+
+  private finalizeStreamedToolCalls(
+    byIndex: Map<number, { id?: string; name?: string; args: string }>,
+  ): LlmToolCall[] {
+    const calls: LlmToolCall[] = [];
+    for (const tc of byIndex.values()) {
+      if (!tc.name) continue;
+      let args: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(tc.args || '{}') as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          args = parsed as Record<string, unknown>;
+        }
+      } catch {
+        this.logger.warn(`Failed to parse streamed tool arguments for ${tc.name}`);
+      }
+      calls.push({ id: tc.id, name: tc.name, arguments: args });
+    }
+    return calls;
   }
 
   private buildOpenAiMessages(request: LlmRequest): OpenAiChatMessage[] {

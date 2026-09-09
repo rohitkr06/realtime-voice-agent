@@ -9,6 +9,21 @@ import {
 } from '../../common/types/llm.types';
 import { LlmProvider } from '../interfaces/llm-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
+import { readSseLines } from '../../common/utils/read-sse-lines';
+
+interface AnthropicStreamEvent {
+  type: string;
+  index?: number;
+  message?: { model?: string; usage?: { input_tokens: number } };
+  content_block?: { type: string; id?: string; name?: string };
+  delta?: {
+    type?: string;
+    text?: string;
+    partial_json?: string;
+    stop_reason?: string;
+  };
+  usage?: { output_tokens: number };
+}
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
@@ -56,6 +71,7 @@ export class ClaudeLlmProvider implements LlmProvider {
     request: LlmRequest,
     apiKey?: string,
     signal?: AbortSignal,
+    onToken?: (delta: string) => void,
   ): Promise<LlmResponse> {
     const key = apiKey ?? this.configService.get<string>('anthropic.apiKey');
     if (!key) {
@@ -80,6 +96,10 @@ export class ClaudeLlmProvider implements LlmProvider {
       body.tools = request.tools.map((t) => this.toAnthropicTool(t));
     }
 
+    if (onToken) {
+      body.stream = true;
+    }
+
     const response = await fetchWithRetry(
       ANTHROPIC_API_URL,
       {
@@ -97,6 +117,10 @@ export class ClaudeLlmProvider implements LlmProvider {
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`Anthropic API error (${response.status}): ${errorText}`);
+    }
+
+    if (onToken && response.body) {
+      return this.consumeStream(response.body, onToken);
     }
 
     const data = (await response.json()) as AnthropicResponse;
@@ -129,6 +153,108 @@ export class ClaudeLlmProvider implements LlmProvider {
         completionTokens: data.usage.output_tokens,
       },
     };
+  }
+
+  /**
+   * Consumes an Anthropic messages SSE stream. Each `data:` payload carries
+   * its own `type` field, so events don't need to be paired with a preceding
+   * `event:` line. Plain text_delta content is forwarded via `onToken`; a
+   * tool_use content block switches this response to buffer-only for the
+   * remainder, same rationale as the OpenAI provider.
+   */
+  private async consumeStream(
+    body: ReadableStream<Uint8Array>,
+    onToken: (delta: string) => void,
+  ): Promise<LlmResponse> {
+    let text = '';
+    let model: string | undefined;
+    let finishReason: LlmResponse['finishReason'] = 'stop';
+    let promptTokens = 0;
+    let usage: LlmResponse['usage'];
+    let toolCallDetected = false;
+    const toolBlocks = new Map<
+      number,
+      { id?: string; name?: string; inputJson: string }
+    >();
+
+    for await (const line of readSseLines(body)) {
+      if (!line.startsWith('data:')) continue;
+      const payload = line.slice(5).trim();
+
+      let event: AnthropicStreamEvent;
+      try {
+        event = JSON.parse(payload) as AnthropicStreamEvent;
+      } catch {
+        continue;
+      }
+
+      switch (event.type) {
+        case 'message_start':
+          model = event.message?.model;
+          promptTokens = event.message?.usage?.input_tokens ?? 0;
+          break;
+        case 'content_block_start':
+          if (event.content_block?.type === 'tool_use' && event.index !== undefined) {
+            toolCallDetected = true;
+            toolBlocks.set(event.index, {
+              id: event.content_block.id,
+              name: event.content_block.name,
+              inputJson: '',
+            });
+          }
+          break;
+        case 'content_block_delta':
+          if (event.delta?.type === 'text_delta' && event.delta.text && !toolCallDetected) {
+            text += event.delta.text;
+            onToken(event.delta.text);
+          } else if (event.delta?.type === 'input_json_delta' && event.index !== undefined) {
+            const block = toolBlocks.get(event.index);
+            if (block) block.inputJson += event.delta.partial_json ?? '';
+          }
+          break;
+        case 'message_delta':
+          if (event.delta?.stop_reason === 'tool_use') finishReason = 'tool_calls';
+          if (event.usage?.output_tokens !== undefined) {
+            usage = { promptTokens, completionTokens: event.usage.output_tokens };
+          }
+          break;
+        default:
+          break;
+      }
+    }
+
+    const toolCalls = this.finalizeStreamedToolCalls(toolBlocks);
+    if (toolCalls.length > 0) finishReason = 'tool_calls';
+
+    return {
+      text:
+        text.trim() ||
+        (toolCalls.length > 0 ? '' : 'Sorry, I could not generate a response.'),
+      toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
+      finishReason,
+      model: model ?? DEFAULT_MODEL,
+      usage,
+    };
+  }
+
+  private finalizeStreamedToolCalls(
+    byIndex: Map<number, { id?: string; name?: string; inputJson: string }>,
+  ): LlmToolCall[] {
+    const calls: LlmToolCall[] = [];
+    for (const block of byIndex.values()) {
+      if (!block.name) continue;
+      let args: Record<string, unknown> = {};
+      try {
+        const parsed = JSON.parse(block.inputJson || '{}') as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          args = parsed as Record<string, unknown>;
+        }
+      } catch {
+        this.logger.warn(`Failed to parse streamed tool arguments for ${block.name}`);
+      }
+      calls.push({ id: block.id, name: block.name, arguments: args });
+    }
+    return calls;
   }
 
   private buildMessages(request: LlmRequest): {

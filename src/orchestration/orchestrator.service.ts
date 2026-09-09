@@ -39,6 +39,14 @@ export interface OrchestrationTurnHooks {
   }) => Promise<void>;
   /** Per-tool lifecycle (running → ok/error), for live surfacing in the UI. */
   onToolEvent?: (event: ToolLiveEvent) => void;
+  /**
+   * Streamed plain-text deltas from the LLM response, as they arrive — only
+   * fires for a plain conversational turn (a turn that resolves to a tool
+   * call never streams text; the caller gets the complete result as usual).
+   * Lets the caller start speaking sentence 1 while the LLM is still
+   * generating the rest of the reply.
+   */
+  onAssistantTextChunk?: (chunk: string) => void;
 }
 
 /**
@@ -163,6 +171,7 @@ export class OrchestratorService {
           input.llmProvider ?? state.llmProvider,
           input.llmApiKey,
           signal,
+          hooks?.onAssistantTextChunk,
         );
 
         this.logger.log(

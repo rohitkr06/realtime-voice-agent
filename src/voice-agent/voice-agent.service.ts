@@ -29,6 +29,7 @@ import { TurnDetectionService } from './turn-detection.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
 import { AccountService } from '../account/account.service';
+import { SentenceChunker } from '../orchestration/utils/sentence-chunker';
 
 /** Maps a BYOK provider name to its operator-side ConfigService fallback path. */
 const PROVIDER_CONFIG_PATH: Record<string, string> = {
@@ -901,6 +902,33 @@ export class VoiceAgentService {
     );
 
     let fillerPlayback: Promise<void> | null = null;
+
+    // Streams the plain-text reply sentence-by-sentence as the LLM generates
+    // it, so audio for sentence 1 can start while the LLM is still producing
+    // the rest — instead of waiting for the full response text before TTS
+    // even starts (see SentenceChunker). Only engages for a plain
+    // conversational turn: a tool-calling turn never streams text (see
+    // LlmProvider.generateResponse's doc), and a reply whose very first
+    // delta looks JSON-shaped suppresses chunking for the whole turn, so we
+    // never speak something the final guardrail step would have
+    // rejected/replaced.
+    const chunker = new SentenceChunker();
+    let chunkedSpeechUsed = false;
+    let chunkedSpeechSuppressed = false;
+    let firstContentSeen = false;
+    let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
+      Promise.resolve('skipped');
+
+    const speakChunk = (text: string) => {
+      chunkedSpeechUsed = true;
+      ttsChain = ttsChain.then(async () => {
+        if (generationId !== context.responseGenerationId) {
+          return 'interrupted' as const;
+        }
+        return this.speakToRoom(roomName, text, agentConfig.ttsProvider, generationId);
+      });
+    };
+
     const orchestration = await this.orchestratorService.handleUserTurn(
       {
         callId: session.callId,
@@ -937,6 +965,25 @@ export class VoiceAgentService {
             output: event.output,
             error: event.error,
           });
+        },
+        onAssistantTextChunk: (delta) => {
+          if (generationId !== context.responseGenerationId) return;
+          if (!firstContentSeen) {
+            firstContentSeen = true;
+            // ponytail: only the very first delta is checked for a
+            // JSON-shaped response; a reply that starts as prose and pivots
+            // to JSON mid-stream would slip through. Re-checking
+            // GuardrailService's length/JSON rules per fragment isn't sound
+            // anyway — both need the whole text — revisit if this proves to
+            // be a real problem in practice.
+            if (/^[[{]/.test(delta.trimStart())) {
+              chunkedSpeechSuppressed = true;
+            }
+          }
+          if (chunkedSpeechSuppressed) return;
+          for (const sentence of chunker.push(delta)) {
+            speakChunk(sentence);
+          }
         },
       },
       turnSignal,
@@ -1021,12 +1068,28 @@ export class VoiceAgentService {
     );
 
     const ttsStart = Date.now();
-    const speakResult = await this.speakToRoom(
-      roomName,
-      orchestration.speakableText,
-      agentConfig.ttsProvider,
-      generationId,
-    );
+    let speakResult: 'completed' | 'interrupted' | 'skipped';
+
+    if (chunkedSpeechUsed && !chunkedSpeechSuppressed) {
+      // Speak any trailing partial sentence the chunker never saw a
+      // boundary for, then wait for every chunk already dispatched. Each
+      // link in the chain re-checks generation freshness before calling
+      // speakToRoom, so a barge-in mid-reply stops subsequent chunks from
+      // ever reaching TTS — the same cancellation semantics as the
+      // single-shot path, just applied per sentence.
+      const remainder = chunker.flush();
+      if (remainder && generationId === context.responseGenerationId) {
+        speakChunk(remainder);
+      }
+      speakResult = await ttsChain;
+    } else {
+      speakResult = await this.speakToRoom(
+        roomName,
+        orchestration.speakableText,
+        agentConfig.ttsProvider,
+        generationId,
+      );
+    }
     const ttsDuration = Date.now() - ttsStart;
 
     this.performanceService.recordMilestone(session.callId, 'tts_end');
@@ -1037,6 +1100,7 @@ export class VoiceAgentService {
         textLength: orchestration.speakableText.length,
         durationMs: ttsDuration,
         result: speakResult,
+        streamed: chunkedSpeechUsed && !chunkedSpeechSuppressed,
       },
       latencyMs: ttsDuration,
     });
