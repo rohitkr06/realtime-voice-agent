@@ -59,7 +59,10 @@ export class AgentsService {
     if (!input.name?.trim()) {
       throw new BadRequestException('name is required');
     }
-    const existing = await this.agentRepository.findByAgentId(input.agentId);
+    const existing = await this.agentRepository.findByAgentId(
+      input.agentId,
+      input.ownerId,
+    );
     if (existing) {
       throw new BadRequestException(
         `Agent "${input.agentId}" already exists`,
@@ -72,28 +75,32 @@ export class AgentsService {
     });
   }
 
-  async list(): Promise<AgentRecord[]> {
-    return this.agentRepository.list();
+  async list(ownerId: string): Promise<AgentRecord[]> {
+    return this.agentRepository.list(ownerId);
   }
 
-  async get(agentId: string): Promise<AgentRecord> {
-    const agent = await this.agentRepository.findByAgentId(agentId);
+  async get(agentId: string, ownerId: string): Promise<AgentRecord> {
+    const agent = await this.agentRepository.findByAgentId(agentId, ownerId);
     if (!agent) {
       throw new NotFoundException(`Agent "${agentId}" not found`);
     }
     return agent;
   }
 
-  async update(agentId: string, patch: UpdateAgentInput): Promise<AgentRecord> {
-    const updated = await this.agentRepository.update(agentId, patch);
+  async update(
+    agentId: string,
+    ownerId: string,
+    patch: UpdateAgentInput,
+  ): Promise<AgentRecord> {
+    const updated = await this.agentRepository.update(agentId, ownerId, patch);
     if (!updated) {
       throw new NotFoundException(`Agent "${agentId}" not found`);
     }
     return updated;
   }
 
-  async delete(agentId: string): Promise<void> {
-    const deleted = await this.agentRepository.delete(agentId);
+  async delete(agentId: string, ownerId: string): Promise<void> {
+    const deleted = await this.agentRepository.delete(agentId, ownerId);
     if (!deleted) {
       throw new NotFoundException(`Agent "${agentId}" not found`);
     }
@@ -104,9 +111,12 @@ export class AgentsService {
   }
 
   /** Assignments for the UI — custom-tool secret headers are masked. */
-  async listTools(agentId: string): Promise<AgentToolAssignment[]> {
-    await this.get(agentId);
-    const tools = await this.agentRepository.listTools(agentId);
+  async listTools(
+    agentId: string,
+    ownerId: string,
+  ): Promise<AgentToolAssignment[]> {
+    await this.get(agentId, ownerId);
+    const tools = await this.agentRepository.listTools(agentId, ownerId);
     return tools.map((t) =>
       isCustomHttpDefinition(t.config)
         ? {
@@ -122,15 +132,16 @@ export class AgentsService {
 
   async upsertTools(
     agentId: string,
+    ownerId: string,
     tools: UpsertAgentToolInput[],
   ): Promise<AgentToolAssignment[]> {
-    await this.get(agentId);
+    await this.get(agentId, ownerId);
     if (!Array.isArray(tools)) {
       throw new BadRequestException('tools must be an array');
     }
 
     // Existing raw assignments — used to restore masked secrets on update.
-    const existing = await this.agentRepository.listTools(agentId);
+    const existing = await this.agentRepository.listTools(agentId, ownerId);
     const existingByName = new Map(existing.map((t) => [t.toolName, t]));
 
     const normalized: UpsertAgentToolInput[] = tools.map((tool) => {
@@ -168,7 +179,7 @@ export class AgentsService {
       };
     });
 
-    return this.agentRepository.upsertTools(agentId, normalized);
+    return this.agentRepository.upsertTools(agentId, ownerId, normalized);
   }
 
   /**
@@ -233,10 +244,13 @@ export class AgentsService {
    */
   async resolveForSession(
     agentId: string,
+    ownerId: string,
   ): Promise<ResolvedAgentSessionConfig> {
-    const agent = await this.get(agentId);
-    const enabledAssignments =
-      await this.agentRepository.findEnabledTools(agentId);
+    const agent = await this.get(agentId, ownerId);
+    const enabledAssignments = await this.agentRepository.findEnabledTools(
+      agentId,
+      ownerId,
+    );
 
     const enabledTools: string[] = [];
     const toolConfigs: Record<string, Record<string, unknown>> = {};
@@ -277,9 +291,13 @@ export class AgentsService {
     };
   }
 
-  async deleteTool(agentId: string, toolName: string): Promise<boolean> {
-    await this.get(agentId);
-    return this.agentRepository.deleteTool(agentId, toolName);
+  async deleteTool(
+    agentId: string,
+    ownerId: string,
+    toolName: string,
+  ): Promise<boolean> {
+    await this.get(agentId, ownerId);
+    return this.agentRepository.deleteTool(agentId, ownerId, toolName);
   }
 
   /**
@@ -288,9 +306,13 @@ export class AgentsService {
    */
   async getEnabledToolConfig(
     agentId: string,
+    ownerId: string,
     toolName: string,
   ): Promise<{ config: Record<string, unknown>; isCustom: boolean } | null> {
-    const enabled = await this.agentRepository.findEnabledTools(agentId);
+    const enabled = await this.agentRepository.findEnabledTools(
+      agentId,
+      ownerId,
+    );
     const assignment = enabled.find((a) => a.toolName === toolName);
     if (!assignment) return null;
     if (isCustomHttpDefinition(assignment.config)) {

@@ -12,17 +12,19 @@ export class AgentToolResolverService {
   constructor(private readonly agentsService: AgentsService) {}
 
   async resolve(
-    partial?: AgentConfig,
+    partial: AgentConfig | undefined,
+    ownerId: string,
   ): Promise<AgentConfig & { toolConfigs?: Record<string, Record<string, unknown>> }> {
     if (!partial?.agentId) {
       // Legacy / ad-hoc sessions without an agent profile:
       // - explicit enabledTools (including []) are honored
       // - omitted enabledTools keeps undefined (registry may list all for POC)
+      // ownerId is unused on this path — no agent lookup happens.
       return { ...partial };
     }
 
     const resolved: ResolvedAgentSessionConfig =
-      await this.agentsService.resolveForSession(partial.agentId);
+      await this.agentsService.resolveForSession(partial.agentId, ownerId);
 
     let enabledTools = [...resolved.enabledTools];
     if (partial.enabledTools !== undefined) {

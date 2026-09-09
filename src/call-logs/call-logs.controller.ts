@@ -18,6 +18,9 @@ import { AnalyticsService } from './analytics.service';
 import { CallLogsService } from './call-logs.service';
 import { RecordingService } from '../recording/recording.service';
 import type { CallStatus } from '../common/types/call-log.types';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+
+type AuthUser = { userId: string; email: string };
 
 @Controller('call-logs')
 export class CallLogsController {
@@ -35,6 +38,7 @@ export class CallLogsController {
    */
   @Get()
   async listCalls(
+    @CurrentUser() user: AuthUser,
     @Query('limit', new DefaultValuePipe(50), ParseIntPipe) limit: number,
     @Query('offset', new DefaultValuePipe(0), ParseIntPipe) offset: number,
     @Query('agentId') agentId?: unknown,
@@ -47,6 +51,7 @@ export class CallLogsController {
     return this.callLogsService.listCalls({
       limit,
       offset,
+      ownerId: user.userId,
       agentId: cleanAgentId(agentId),
       status: isValidStatus(status) ? status : undefined,
       startAfter: cleanTimestamp(startAfterRaw),
@@ -62,11 +67,13 @@ export class CallLogsController {
    */
   @Get('stats')
   async getStats(
+    @CurrentUser() user: AuthUser,
     @Query('period', new DefaultValuePipe(7), ParseIntPipe) period: number,
     @Query('agentId') agentId?: unknown,
   ) {
     return this.analyticsService.getStats({
       period: clampPeriod(period),
+      ownerId: user.userId,
       agentId: cleanAgentId(agentId),
     });
   }
@@ -77,11 +84,13 @@ export class CallLogsController {
    */
   @Get('latency')
   async getLatency(
+    @CurrentUser() user: AuthUser,
     @Query('period', new DefaultValuePipe(7), ParseIntPipe) period: number,
     @Query('agentId') agentId?: unknown,
   ) {
     return this.analyticsService.getLatency({
       period: clampPeriod(period),
+      ownerId: user.userId,
       agentId: cleanAgentId(agentId),
     });
   }
@@ -92,11 +101,13 @@ export class CallLogsController {
    */
   @Get('tools')
   async getTools(
+    @CurrentUser() user: AuthUser,
     @Query('period', new DefaultValuePipe(7), ParseIntPipe) period: number,
     @Query('agentId') agentId?: unknown,
   ) {
     return this.analyticsService.getTools({
       period: clampPeriod(period),
+      ownerId: user.userId,
       agentId: cleanAgentId(agentId),
     });
   }
@@ -106,8 +117,11 @@ export class CallLogsController {
    * GET /call-logs/:callId
    */
   @Get(':callId')
-  async getCallLogs(@Param('callId') callId: string) {
-    const record = await this.callLogsService.getByCallId(callId);
+  async getCallLogs(
+    @CurrentUser() user: AuthUser,
+    @Param('callId') callId: string,
+  ) {
+    const record = await this.callLogsService.getByCallId(callId, user.userId);
     return {
       callId: record.callId,
       roomName: record.roomName,
@@ -137,6 +151,7 @@ export class CallLogsController {
    */
   @Get(':callId/events')
   async getCallEvents(
+    @CurrentUser() user: AuthUser,
     @Param('callId') callId: string,
     @Query('step') stepRaw?: string,
     @Query('limit', new DefaultValuePipe(100), ParseIntPipe) limit?: number,
@@ -148,7 +163,11 @@ export class CallLogsController {
           .map((s) => s.trim())
           .filter(Boolean)
       : undefined;
-    return this.callLogsService.listEvents(callId, { limit, offset, steps });
+    return this.callLogsService.listEvents(callId, user.userId, {
+      limit,
+      offset,
+      steps,
+    });
   }
 
   /**
@@ -159,7 +178,12 @@ export class CallLogsController {
    * readable transcript, not raw STT events.
    */
   @Get(':callId/transcript')
-  async getTranscript(@Param('callId') callId: string) {
+  async getTranscript(
+    @CurrentUser() user: AuthUser,
+    @Param('callId') callId: string,
+  ) {
+    // Ownership check — throws 404 if this call isn't the caller's.
+    await this.callLogsService.getByCallId(callId, user.userId);
     const state = await this.conversationStateRepository.findByCallId(callId);
     if (!state) {
       throw new NotFoundException(
@@ -183,11 +207,14 @@ export class CallLogsController {
    * GET /call-logs/:callId/recording
    */
   @Get(':callId/recording')
-  getRecording(
+  async getRecording(
+    @CurrentUser() user: AuthUser,
     @Param('callId') callId: string,
     @Req() req: IncomingMessage,
     @Res() res: ServerResponse,
-  ): void {
+  ): Promise<void> {
+    // Ownership check — throws 404 if this call isn't the caller's.
+    await this.callLogsService.getByCallId(callId, user.userId);
     const filePath = this.recordingService.getRecordingPath(callId);
     if (!filePath) {
       res.writeHead(404);

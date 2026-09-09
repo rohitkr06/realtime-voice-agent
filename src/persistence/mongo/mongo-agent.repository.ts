@@ -28,6 +28,7 @@ export class MongoAgentRepository implements AgentRepository {
     const now = Date.now();
     const doc = await this.agentModel.create({
       agentId: input.agentId,
+      ownerId: input.ownerId,
       name: input.name,
       systemPrompt: input.systemPrompt,
       greeting: input.greeting,
@@ -41,8 +42,14 @@ export class MongoAgentRepository implements AgentRepository {
     return this.toAgent(doc.toObject());
   }
 
-  async findByAgentId(agentId: string): Promise<AgentRecord | null> {
-    const doc = await this.agentModel.findOne({ agentId }).lean().exec();
+  async findByAgentId(
+    agentId: string,
+    ownerId: string,
+  ): Promise<AgentRecord | null> {
+    const doc = await this.agentModel
+      .findOne({ agentId, ownerId })
+      .lean()
+      .exec();
     return doc ? this.toAgent(doc) : null;
   }
 
@@ -51,9 +58,9 @@ export class MongoAgentRepository implements AgentRepository {
     return doc ? this.toAgent(doc) : null;
   }
 
-  async list(): Promise<AgentRecord[]> {
+  async list(ownerId: string): Promise<AgentRecord[]> {
     const docs = await this.agentModel
-      .find()
+      .find({ ownerId })
       .sort({ updatedAt: -1 })
       .lean()
       .exec();
@@ -62,6 +69,7 @@ export class MongoAgentRepository implements AgentRepository {
 
   async update(
     agentId: string,
+    ownerId: string,
     patch: UpdateAgentInput,
   ): Promise<AgentRecord | null> {
     // null phoneNumber means "clear" — use $unset so the sparse unique index is freed.
@@ -75,19 +83,25 @@ export class MongoAgentRepository implements AgentRepository {
       (updateOp.$set as Record<string, unknown>).phoneNumber = phoneNumber;
     }
     const updated = await this.agentModel
-      .findOneAndUpdate({ agentId }, updateOp, { new: true })
+      .findOneAndUpdate({ agentId, ownerId }, updateOp, { new: true })
       .lean()
       .exec();
     return updated ? this.toAgent(updated) : null;
   }
 
-  async delete(agentId: string): Promise<boolean> {
-    const result = await this.agentModel.deleteOne({ agentId }).exec();
+  async delete(agentId: string, ownerId: string): Promise<boolean> {
+    const result = await this.agentModel.deleteOne({ agentId, ownerId }).exec();
     await this.agentToolModel.deleteMany({ agentId }).exec();
     return result.deletedCount > 0;
   }
 
-  async listTools(agentId: string): Promise<AgentToolAssignment[]> {
+  // ownerId accepted for interface parity but not filtered here — the caller
+  // (AgentsService) has already verified agent ownership via findByAgentId before
+  // calling any tool method, and AgentToolEntity docs are only ever looked up by agentId.
+  async listTools(
+    agentId: string,
+    _ownerId: string,
+  ): Promise<AgentToolAssignment[]> {
     const docs = await this.agentToolModel
       .find({ agentId })
       .sort({ toolName: 1 })
@@ -98,6 +112,7 @@ export class MongoAgentRepository implements AgentRepository {
 
   async upsertTools(
     agentId: string,
+    _ownerId: string,
     tools: UpsertAgentToolInput[],
   ): Promise<AgentToolAssignment[]> {
     const now = Date.now();
@@ -126,10 +141,13 @@ export class MongoAgentRepository implements AgentRepository {
         )
         .exec();
     }
-    return this.listTools(agentId);
+    return this.listTools(agentId, _ownerId);
   }
 
-  async findEnabledTools(agentId: string): Promise<AgentToolAssignment[]> {
+  async findEnabledTools(
+    agentId: string,
+    _ownerId: string,
+  ): Promise<AgentToolAssignment[]> {
     const docs = await this.agentToolModel
       .find({ agentId, enabled: true })
       .sort({ toolName: 1 })
@@ -138,7 +156,11 @@ export class MongoAgentRepository implements AgentRepository {
     return docs.map((d) => this.toTool(d));
   }
 
-  async deleteTool(agentId: string, toolName: string): Promise<boolean> {
+  async deleteTool(
+    agentId: string,
+    _ownerId: string,
+    toolName: string,
+  ): Promise<boolean> {
     const res = await this.agentToolModel
       .deleteOne({ agentId, toolName })
       .exec();
@@ -147,6 +169,7 @@ export class MongoAgentRepository implements AgentRepository {
 
   private toAgent(doc: {
     agentId: string;
+    ownerId: string;
     name: string;
     systemPrompt?: string;
     greeting?: string;
@@ -159,6 +182,7 @@ export class MongoAgentRepository implements AgentRepository {
   }): AgentRecord {
     return {
       agentId: doc.agentId,
+      ownerId: doc.ownerId,
       name: doc.name,
       systemPrompt: doc.systemPrompt,
       greeting: doc.greeting,

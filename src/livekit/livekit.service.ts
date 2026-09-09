@@ -189,27 +189,30 @@ export class LivekitService {
   }
 
   /**
-   * Returns the agentId to use for an inbound SIP call to the given Twilio DID.
-   * Resolution order: DB-backed phone-number assignment (AgentsService) →
-   * env phoneNumberMap → "assistant".
+   * Resolves the owner-scoped agent to use for an inbound SIP call to the given
+   * Twilio DID, via the DB-backed phone-number assignment (AgentsService).
+   *
+   * ponytail: agents are now owner-scoped, and env/map-configured fallback
+   * agentIds (`livekit.sip.phoneNumberMap`) have no owner to scope against —
+   * there's no "system" owner concept. So the map fallback is dropped: SIP
+   * calls to a number with no DB agent assignment fall back to the default
+   * (no-agent) session config instead of guessing an owner. Add a real system
+   * owner if map-based routing is needed again.
    */
-  private async resolveAgentIdForDid(calledNumber: string): Promise<string> {
+  private async resolveAgentForDid(
+    calledNumber: string,
+  ): Promise<{ agentId?: string; ownerId?: string }> {
     if (calledNumber) {
       try {
         const agent = await this.agentsService.findByPhoneNumber(calledNumber);
-        if (agent) return agent.agentId;
+        if (agent) return { agentId: agent.agentId, ownerId: agent.ownerId };
       } catch (error) {
         this.logger.warn(
           `Phone-number agent lookup failed for "${calledNumber}": ${(error as Error).message}`,
         );
       }
     }
-
-    const map =
-      this.configService.get<Record<string, string>>(
-        'livekit.sip.phoneNumberMap',
-      ) ?? {};
-    return map[calledNumber] ?? map['default'] ?? 'assistant';
+    return {};
   }
 
   /**
@@ -222,7 +225,13 @@ export class LivekitService {
     calledNumber: string,
   ): Promise<void> {
     const callId = uuidv4();
-    const agentId = await this.resolveAgentIdForDid(calledNumber);
+    const { agentId, ownerId } = await this.resolveAgentForDid(calledNumber);
+    if (!ownerId) {
+      this.logger.warn(
+        `SIP inbound call: room=${roomName} from=${callerNumber} to=${calledNumber} — no agent assigned to this number, dropping (agents are owner-scoped, there is no unowned default session)`,
+      );
+      return;
+    }
     this.logger.log(
       `SIP inbound call: room=${roomName} from=${callerNumber} to=${calledNumber} → agent=${agentId}`,
     );
@@ -230,6 +239,7 @@ export class LivekitService {
       .startSession(
         roomName,
         callId,
+        ownerId,
         { agentId },
         {
           direction: 'inbound',

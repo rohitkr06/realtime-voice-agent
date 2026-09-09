@@ -14,6 +14,8 @@ import { TtsModule } from './tts/tts.module';
 import { AgentsModule } from './agents/agents.module';
 import { TwilioModule } from './twilio/twilio.module';
 import { SuggestionsModule } from './suggestions/suggestions.module';
+import { AuthModule } from './auth/auth.module';
+import { AccountModule } from './account/account.module';
 
 @Module({
   imports: [
@@ -32,6 +34,11 @@ import { SuggestionsModule } from './suggestions/suggestions.module';
     LivekitModule,
     SessionModule,
     TwilioModule,
+    // Auth (accounts, per-user scoping, BYOK provider keys) stores everything
+    // in MongoDB; there is no in-memory equivalent, so it's only wired up —
+    // and the app is only guarded — when PERSISTENCE_PROVIDER=mongodb. In
+    // memory mode the app stays fully open, single-tenant, local dev only.
+    ...(isMongoPersistence() ? [AuthModule, AccountModule] : []),
     // Suggestions store post-call review feedback in MongoDB; there is no
     // in-memory equivalent, so this feature is only wired up when
     // PERSISTENCE_PROVIDER=mongodb.

@@ -42,6 +42,7 @@ interface LatencyTurn {
 
 interface WindowQuery {
   period: number;
+  ownerId: string;
   agentId?: string;
 }
 
@@ -66,15 +67,15 @@ export class AnalyticsService {
    * retained alongside the grouped additions so existing clients keep working.
    */
   async getStats(query: WindowQuery) {
-    const { period, agentId } = query;
+    const { period, agentId, ownerId } = query;
     const to = Date.now();
     const from = to - period * DAY_MS;
     const prevFrom = from - period * DAY_MS;
 
     const [calls, total, prevCalls] = await Promise.all([
-      this.listWindow(from, agentId),
-      this.repository.countAll({ agentId, startAfter: from }),
-      this.listWindow(prevFrom, agentId, from),
+      this.listWindow(from, ownerId, agentId),
+      this.repository.countAll({ ownerId, agentId, startAfter: from }),
+      this.listWindow(prevFrom, ownerId, agentId, from),
     ]);
 
     const turns = await this.loadLatencyTurns(calls);
@@ -170,11 +171,11 @@ export class AnalyticsService {
    * per-call medians, which is what makes p50/p95 mean what they claim to.
    */
   async getLatency(query: WindowQuery) {
-    const { period, agentId } = query;
+    const { period, agentId, ownerId } = query;
     const to = Date.now();
     const from = to - period * DAY_MS;
 
-    const calls = await this.listWindow(from, agentId);
+    const calls = await this.listWindow(from, ownerId, agentId);
     const turns = await this.loadLatencyTurns(calls);
     const interruptions = await this.loadEvents(calls, ['agent_interrupted']);
 
@@ -312,11 +313,11 @@ export class AnalyticsService {
    * and are never surfaced through an aggregate endpoint.
    */
   async getTools(query: WindowQuery) {
-    const { period, agentId } = query;
+    const { period, agentId, ownerId } = query;
     const to = Date.now();
     const from = to - period * DAY_MS;
 
-    const calls = await this.listWindow(from, agentId);
+    const calls = await this.listWindow(from, ownerId, agentId);
     const events = await this.loadEvents(calls, ['tool_call', 'tool_result']);
 
     const perTool = new Map<
@@ -400,12 +401,14 @@ export class AnalyticsService {
 
   private async listWindow(
     startAfter: number,
+    ownerId: string,
     agentId?: string,
     startBefore?: number,
   ): Promise<CallSummary[]> {
     return this.repository.listSummaries({
       limit: MAX_CALLS_PER_WINDOW,
       offset: 0,
+      ownerId,
       agentId,
       startAfter,
       startBefore,

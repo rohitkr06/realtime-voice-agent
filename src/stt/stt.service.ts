@@ -34,11 +34,12 @@ export class SttService {
   transcribeStream(
     options: SttStreamOptions,
     providerName?: string,
+    apiKey?: string,
   ): SttStreamHandle {
     const provider = this.getProvider(providerName);
     this.logger.log(
       `Starting STT stream [${options.callId}] with provider: ${provider.name}`,
     );
-    return provider.transcribeStream(options);
+    return provider.transcribeStream(options, apiKey);
   }
 }
