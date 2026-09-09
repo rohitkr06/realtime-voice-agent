@@ -17,6 +17,7 @@ export class OpenAiTtsProvider implements TtsProvider {
   async synthesizeSpeech(
     request: TtsRequest,
     apiKey?: string,
+    signal?: AbortSignal,
   ): Promise<TtsResult> {
     const key = apiKey ?? this.configService.get<string>('openai.apiKey');
     const sampleRate = request.sampleRate ?? 24000;
@@ -51,6 +52,7 @@ export class OpenAiTtsProvider implements TtsProvider {
         })(),
         response_format: 'pcm',
       }),
+      signal,
     });
 
     if (!response.ok) {

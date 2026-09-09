@@ -58,6 +58,14 @@ interface ActiveSessionContext {
   pendingBargeInConfirm: ReturnType<typeof setTimeout> | null;
   /** Number of completed (non-interrupted) agent response turns. */
   turnCount: number;
+  /**
+   * Aborts the in-flight LLM/TTS/tool network calls for the current turn.
+   * Created fresh per turn, aborted on barge-in or when a new turn supersedes
+   * one still in flight — real cancellation, distinct from the generation-id
+   * checks (which only gate whether a result gets *applied*, not whether the
+   * underlying work is still running).
+   */
+  currentTurnAbort: AbortController | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -189,6 +197,7 @@ export class VoiceAgentService {
       bargeInUntilMs: 0,
       pendingBargeInConfirm: null,
       turnCount: 0,
+      currentTurnAbort: null,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -266,6 +275,7 @@ export class VoiceAgentService {
     if (!context) return;
 
     const { session, sttStream } = context;
+    context.currentTurnAbort?.abort();
     this.clearBargeInConfirm(context);
     this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
@@ -535,6 +545,7 @@ export class VoiceAgentService {
 
     const interruptedGeneration = context.responseGenerationId;
     context.responseGenerationId += 1;
+    context.currentTurnAbort?.abort();
     context.bargeInUntilMs = Date.now() + this.getBargeInBackoffMs();
 
     this.logger.log(
@@ -641,6 +652,7 @@ export class VoiceAgentService {
         },
         ttsProvider,
         context.providerKeys[ttsProvider ?? ''],
+        context.currentTurnAbort?.signal,
       );
 
       if (gen !== context.responseGenerationId) {
@@ -827,6 +839,7 @@ export class VoiceAgentService {
         `[${context.session.callId}] New user turn while processing — bumping generation to supersede`,
       );
       context.responseGenerationId += 1;
+      context.currentTurnAbort?.abort();
     }
 
     const utterance = decision.transcript?.trim();
@@ -869,6 +882,12 @@ export class VoiceAgentService {
     if (!context) return;
 
     const generationId = ++context.responseGenerationId;
+    // A prior turn's abort (if any) was already fired wherever this one was
+    // triggered from (onUserTurnComplete's supersede branch or barge-in) —
+    // create the fresh controller for *this* turn here.
+    context.currentTurnAbort?.abort();
+    context.currentTurnAbort = new AbortController();
+    const turnSignal = context.currentTurnAbort.signal;
     const { session } = context;
     const { agentConfig } = session;
 
@@ -920,6 +939,7 @@ export class VoiceAgentService {
           });
         },
       },
+      turnSignal,
     );
     const orchDuration = Date.now() - orchStart;
     this.logger.log(

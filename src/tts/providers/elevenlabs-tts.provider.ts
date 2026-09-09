@@ -16,6 +16,7 @@ export class ElevenLabsTtsProvider implements TtsProvider {
   async synthesizeSpeech(
     request: TtsRequest,
     apiKey?: string,
+    signal?: AbortSignal,
   ): Promise<TtsResult> {
     const key = apiKey ?? this.configService.get<string>('elevenlabs.apiKey');
     if (!key) {
@@ -42,6 +43,7 @@ export class ElevenLabsTtsProvider implements TtsProvider {
           similarity_boost: 0.75,
         },
       }),
+      signal,
     });
 
     if (!response.ok) {

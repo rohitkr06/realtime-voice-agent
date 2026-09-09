@@ -4,7 +4,11 @@ export const TTS_PROVIDER = Symbol('TTS_PROVIDER');
 
 export interface TtsProvider {
   readonly name: string;
-  synthesizeSpeech(request: TtsRequest, apiKey?: string): Promise<TtsResult>;
+  synthesizeSpeech(
+    request: TtsRequest,
+    apiKey?: string,
+    signal?: AbortSignal,
+  ): Promise<TtsResult>;
 }
 
 export interface TtsProviderFactory {

@@ -17,6 +17,7 @@ export class CartesiaTtsProvider implements TtsProvider {
   async synthesizeSpeech(
     request: TtsRequest,
     apiKey?: string,
+    signal?: AbortSignal,
   ): Promise<TtsResult> {
     const key = apiKey ?? this.configService.get<string>('cartesia.apiKey');
     if (!key) {
@@ -47,6 +48,7 @@ export class CartesiaTtsProvider implements TtsProvider {
           sample_rate: sampleRate,
         },
       }),
+      signal,
     });
 
     if (!response.ok) {

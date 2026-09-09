@@ -67,6 +67,7 @@ export class OrchestratorService {
   async handleUserTurn(
     input: OrchestrationTurnInput,
     hooks?: OrchestrationTurnHooks,
+    signal?: AbortSignal,
   ): Promise<OrchestrationTurnResult> {
     const startedAt = Date.now();
     const fallback =
@@ -161,6 +162,7 @@ export class OrchestratorService {
           },
           input.llmProvider ?? state.llmProvider,
           input.llmApiKey,
+          signal,
         );
 
         this.logger.log(
@@ -236,6 +238,7 @@ export class OrchestratorService {
           state,
           input,
           hooks,
+          signal,
         );
         toolResults = [...toolResults, ...roundResults];
 
@@ -367,6 +370,7 @@ export class OrchestratorService {
     state: ConversationState,
     input: OrchestrationTurnInput,
     hooks?: OrchestrationTurnHooks,
+    signal?: AbortSignal,
   ): Promise<ToolExecutionResult[]> {
     const context: ToolExecutionContext = {
       callId: input.callId,
@@ -415,7 +419,7 @@ export class OrchestratorService {
 
       hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'running', args });
       const startedAt = Date.now();
-      const result = await this.toolExecution.execute(call.name, args, context);
+      const result = await this.toolExecution.execute(call.name, args, context, signal);
       const latencyMs = Date.now() - startedAt;
       hooks?.onToolEvent?.({
         id: liveId,

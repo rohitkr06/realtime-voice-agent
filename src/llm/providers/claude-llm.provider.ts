@@ -54,6 +54,7 @@ export class ClaudeLlmProvider implements LlmProvider {
   async generateResponse(
     request: LlmRequest,
     apiKey?: string,
+    signal?: AbortSignal,
   ): Promise<LlmResponse> {
     const key = apiKey ?? this.configService.get<string>('anthropic.apiKey');
     if (!key) {
@@ -86,6 +87,7 @@ export class ClaudeLlmProvider implements LlmProvider {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),
+      signal,
     });
 
     if (!response.ok) {

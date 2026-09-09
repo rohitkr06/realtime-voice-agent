@@ -22,6 +22,7 @@ export class ToolExecutionService {
     toolName: string,
     args: Record<string, unknown>,
     context: ToolExecutionContext,
+    callerSignal?: AbortSignal,
   ): Promise<ToolExecutionResult> {
     // Dispatch is generic: a registered built-in AgentTool, otherwise a
     // user-defined HTTP tool whose definition lives in the per-agent
@@ -61,8 +62,14 @@ export class ToolExecutionService {
             customDef as Parameters<CustomHttpToolService['execute']>[0],
             args,
             context,
+            callerSignal,
           )
-        : await this.withTimeout(builtin!.execute(args, context), timeoutMs, toolName);
+        : await this.withTimeout(
+            (signal) => builtin!.execute(args, context, signal),
+            timeoutMs,
+            toolName,
+            callerSignal,
+          );
       const latencyMs = Date.now() - toolStart;
 
       await this.eventLogger.log(context.callId, 'tool_result', {
@@ -88,17 +95,31 @@ export class ToolExecutionService {
     }
   }
 
+  /**
+   * Runs `execute` under a hard timeout. The timeout both rejects this
+   * wrapper promise AND aborts a composed signal passed into `execute` —
+   * a tool implementation that honors the signal gets its underlying work
+   * (e.g. a fetch) actually cancelled, not just abandoned; one that doesn't
+   * still gets treated as timed-out by the caller either way.
+   */
   private withTimeout<T>(
-    promise: Promise<T>,
+    execute: (signal: AbortSignal) => Promise<T>,
     ms: number,
     toolName: string,
+    callerSignal?: AbortSignal,
   ): Promise<T> {
+    const timeoutController = new AbortController();
+    const signal = callerSignal
+      ? AbortSignal.any([timeoutController.signal, callerSignal])
+      : timeoutController.signal;
+
     return new Promise<T>((resolve, reject) => {
       const timer = setTimeout(() => {
+        timeoutController.abort();
         reject(new Error(`Tool "${toolName}" timed out after ${ms}ms`));
       }, ms);
 
-      promise
+      execute(signal)
         .then((value) => {
           clearTimeout(timer);
           resolve(value);
