@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'motion/react';
@@ -101,6 +102,42 @@ function NavItem({
         )}
       </Link>
     </motion.div>
+  );
+}
+
+/** Same row geometry as NavItem, but a <button> (it ends the session, it
+    doesn't navigate) and a danger-red hover tint instead of accent. */
+function LogoutRow({ rail }: { rail: boolean }) {
+  const [hover, setHover] = useState(false);
+
+  return (
+    <button
+      type="button"
+      onClick={() => {
+        void logout().then(() => {
+          window.location.href = '/login';
+        });
+      }}
+      title="Log out"
+      onMouseEnter={() => setHover(true)}
+      onMouseLeave={() => setHover(false)}
+      className={`group relative flex w-full items-center gap-3 rounded-[8px] py-[7px] transition-colors duration-[140ms] ${
+        rail ? 'justify-center px-0' : 'px-3 max-lg:justify-center max-lg:px-0'
+      }`}
+      style={{ background: hover ? 'var(--status-error-wash)' : 'transparent' }}
+    >
+      <span className="flex-shrink-0" style={{ color: hover ? 'var(--status-error)' : 'var(--color-text-muted)' }}>
+        <LogOut size={15} strokeWidth={hover ? 2.2 : 1.75} />
+      </span>
+      {!rail && (
+        <span
+          className="text-[13px] font-[450] leading-none tracking-[-0.01em] max-lg:hidden"
+          style={{ color: hover ? 'var(--status-error)' : 'var(--color-text-muted)' }}
+        >
+          Log out
+        </span>
+      )}
+    </button>
   );
 }
 
@@ -248,39 +285,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <NavItem href="/analytics" icon={BarChart3} label="Analytics" index={5} rail={callRail} />
         </nav>
 
-        {/* Settings — pinned outside the nav so overflow-y-auto never clips it.
-            height + box-sizing keeps the border-top on the same Y as the pagination footer. */}
+        {/* Settings + logout — pinned outside the nav so overflow-y-auto never
+            clips them. Logout gets its own full row (icon + label), matching
+            every other destination here, rather than a bare icon crammed next
+            to Settings — and its hover tint is danger-red, not accent, since
+            it ends the session rather than navigating. */}
         <div
-          className={`flex-shrink-0 flex items-center ${callRail ? 'px-1.5' : 'px-2 max-lg:px-1.5'}`}
-          style={{
-            height: 48,
-            boxSizing: 'border-box',
-            borderTop: '1px solid var(--color-border)',
-          }}
+          className={`flex-shrink-0 flex flex-col gap-0.5 py-1.5 ${callRail ? 'px-1.5' : 'px-2 max-lg:px-1.5'}`}
+          style={{ borderTop: '1px solid var(--color-border)' }}
         >
           <NavItem href="/settings" icon={Settings} label="Settings" index={7} rail={callRail} />
-          <button
-            type="button"
-            onClick={() => {
-              void logout().then(() => {
-                window.location.href = '/login';
-              });
-            }}
-            title="Log out"
-            aria-label="Log out"
-            className="flex-shrink-0 flex items-center justify-center rounded-[7px] transition-colors duration-[140ms]"
-            style={{ width: 26, height: 26, color: 'var(--color-text-faint)' }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--color-surface-raised)';
-              e.currentTarget.style.color = 'var(--color-text-muted)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent';
-              e.currentTarget.style.color = 'var(--color-text-faint)';
-            }}
-          >
-            <LogOut size={13} strokeWidth={1.75} />
-          </button>
+          <LogoutRow rail={callRail} />
         </div>
 
       </motion.aside>

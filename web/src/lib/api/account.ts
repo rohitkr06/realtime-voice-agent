@@ -11,10 +11,18 @@ export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
 export const PROVIDER_LABELS: Record<ProviderName, string> = {
   openai: 'OpenAI',
-  claude: 'Anthropic (Claude)',
+  claude: 'Anthropic',
   elevenlabs: 'ElevenLabs',
   cartesia: 'Cartesia',
   deepgram: 'Deepgram',
+};
+
+export const PROVIDER_ROLES: Record<ProviderName, string> = {
+  openai: 'LLM · TTS',
+  claude: 'LLM',
+  elevenlabs: 'TTS',
+  cartesia: 'TTS',
+  deepgram: 'STT',
 };
 
 const keyStatusSchema = z.object({

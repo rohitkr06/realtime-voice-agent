@@ -17,3 +17,6 @@ dist/
 
 # Test
 coverage/
+
+# Local call recordings written by RecordingService in dev
+recordings/
