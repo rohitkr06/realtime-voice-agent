@@ -39,6 +39,14 @@ export interface OrchestrationTurnHooks {
   }) => Promise<void>;
   /** Per-tool lifecycle (running → ok/error), for live surfacing in the UI. */
   onToolEvent?: (event: ToolLiveEvent) => void;
+  /**
+   * Streamed plain-text deltas from the LLM response, as they arrive — only
+   * fires for a plain conversational turn (a turn that resolves to a tool
+   * call never streams text; the caller gets the complete result as usual).
+   * Lets the caller start speaking sentence 1 while the LLM is still
+   * generating the rest of the reply.
+   */
+  onAssistantTextChunk?: (chunk: string) => void;
 }
 
 /**
@@ -67,6 +75,7 @@ export class OrchestratorService {
   async handleUserTurn(
     input: OrchestrationTurnInput,
     hooks?: OrchestrationTurnHooks,
+    signal?: AbortSignal,
   ): Promise<OrchestrationTurnResult> {
     const startedAt = Date.now();
     const fallback =
@@ -161,6 +170,8 @@ export class OrchestratorService {
           },
           input.llmProvider ?? state.llmProvider,
           input.llmApiKey,
+          signal,
+          hooks?.onAssistantTextChunk,
         );
 
         this.logger.log(
@@ -197,8 +208,10 @@ export class OrchestratorService {
           `[${input.callId}] Executing ${llmResponse.toolCalls.length} tool call(s): ${llmResponse.toolCalls.map((c) => c.name).join(', ')}`,
         );
 
+        // Not persisted separately — this step transition has no crash-
+        // recovery reader today, and the round's actual results get one
+        // combined save below instead of two round trips per tool round.
         state.currentStep = 'tool_running';
-        await this.conversationState.save(state);
 
         const toolNames = llmResponse.toolCalls.map((c) => c.name);
         const filler = resolveExecutionFiller(
@@ -236,6 +249,7 @@ export class OrchestratorService {
           state,
           input,
           hooks,
+          signal,
         );
         toolResults = [...toolResults, ...roundResults];
 
@@ -367,6 +381,7 @@ export class OrchestratorService {
     state: ConversationState,
     input: OrchestrationTurnInput,
     hooks?: OrchestrationTurnHooks,
+    signal?: AbortSignal,
   ): Promise<ToolExecutionResult[]> {
     const context: ToolExecutionContext = {
       callId: input.callId,
@@ -378,66 +393,73 @@ export class OrchestratorService {
       toolConfigs: input.toolConfigs ?? state.toolConfigs,
     };
 
-    const results: ToolExecutionResult[] = [];
+    // Independent tool calls from the same LLM turn run concurrently —
+    // Promise.all preserves the input-index-to-output-index correspondence
+    // the caller relies on (it zips roundResults[i] with toolCalls[i]),
+    // regardless of which call finishes first. No tool implementation here
+    // throws past ToolExecutionService.execute (it catches internally and
+    // returns a {success:false, error} shape), so a plain Promise.all is
+    // sufficient — no individual failure can reject the whole batch.
+    const results = await Promise.all(
+      toolCalls.map(async (call, i): Promise<ToolExecutionResult> => {
+        const liveId = call.id ?? `${call.name}-${Date.now()}-${i}`;
+        const args = call.arguments ?? {};
 
-    let toolIndex = 0;
-    for (const call of toolCalls) {
-      const liveId = call.id ?? `${call.name}-${Date.now()}-${toolIndex++}`;
-      const args = call.arguments ?? {};
-
-      const validationError = this.toolRegistry.validateToolCall(
-        call.name,
-        args,
-        state.enabledTools,
-        state.toolConfigs,
-      );
-
-      if (validationError) {
-        this.logger.warn(
-          `[${input.callId}] Tool validation failed for ${call.name}: ${validationError}`,
+        const validationError = this.toolRegistry.validateToolCall(
+          call.name,
+          args,
+          state.enabledTools,
+          state.toolConfigs,
         );
-        hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'error', error: validationError });
-        const failed: ToolExecutionResult = {
-          success: false,
-          toolName: call.name,
-          error: validationError,
-        };
-        results.push(failed);
+
+        if (validationError) {
+          this.logger.warn(
+            `[${input.callId}] Tool validation failed for ${call.name}: ${validationError}`,
+          );
+          hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'error', error: validationError });
+          const failed: ToolExecutionResult = {
+            success: false,
+            toolName: call.name,
+            error: validationError,
+          };
+          state.toolCallHistory.push({
+            name: call.name,
+            input: call.arguments,
+            error: validationError,
+            success: false,
+            timestamp: Date.now(),
+          });
+          return failed;
+        }
+
+        hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'running', args });
+        const startedAt = Date.now();
+        const result = await this.toolExecution.execute(call.name, args, context, signal);
+        const latencyMs = Date.now() - startedAt;
+        hooks?.onToolEvent?.({
+          id: liveId,
+          name: call.name,
+          status: result.success ? 'ok' : 'error',
+          latencyMs,
+          args,
+          output: result.output,
+          error: result.error,
+        });
         state.toolCallHistory.push({
           name: call.name,
           input: call.arguments,
-          error: validationError,
-          success: false,
+          output: result.output,
+          error: result.error,
+          success: result.success,
           timestamp: Date.now(),
         });
-        continue;
-      }
+        return result;
+      }),
+    );
 
-      hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'running', args });
-      const startedAt = Date.now();
-      const result = await this.toolExecution.execute(call.name, args, context);
-      const latencyMs = Date.now() - startedAt;
-      hooks?.onToolEvent?.({
-        id: liveId,
-        name: call.name,
-        status: result.success ? 'ok' : 'error',
-        latencyMs,
-        args,
-        output: result.output,
-        error: result.error,
-      });
-      results.push(result);
-      state.toolCallHistory.push({
-        name: call.name,
-        input: call.arguments,
-        output: result.output,
-        error: result.error,
-        success: result.success,
-        timestamp: Date.now(),
-      });
-    }
-
-    await this.conversationState.save(state);
+    // Not saved here — the caller (handleUserTurn) does one combined save
+    // after appending the tool-result messages this batch produced, instead
+    // of two round trips per tool round.
     return results;
   }
 

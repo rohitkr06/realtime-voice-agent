@@ -5,5 +5,9 @@ export interface AgentTool<TInput = Record<string, unknown>, TOutput = unknown> 
   description: string;
   /** JSON Schema for LLM function parameters */
   schema: Record<string, unknown>;
-  execute(input: TInput, context: ToolExecutionContext): Promise<TOutput>;
+  execute(
+    input: TInput,
+    context: ToolExecutionContext,
+    signal?: AbortSignal,
+  ): Promise<TOutput>;
 }

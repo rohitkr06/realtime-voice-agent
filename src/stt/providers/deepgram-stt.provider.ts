@@ -32,6 +32,7 @@ export class DeepgramSttProvider implements SttProvider {
     apiKey: string,
   ): SttStreamHandle {
     let callback: ((event: SttEvent) => void) | null = null;
+    let fatalCallback: ((err: Error) => void) | null = null;
     let ws: WebSocket | null = null;
     let speechActive = false;
     let closedByUs = false;
@@ -176,9 +177,9 @@ export class DeepgramSttProvider implements SttProvider {
 
         // Auto-reconnect so idle/agent-speaking gaps don't kill the call.
         if (reconnectAttempts >= 5) {
-          this.logger.error(
-            `[${options.callId}] Deepgram reconnect gave up after ${reconnectAttempts} attempts`,
-          );
+          const message = `Deepgram reconnect gave up after ${reconnectAttempts} attempts`;
+          this.logger.error(`[${options.callId}] ${message}`);
+          fatalCallback?.(new Error(message));
           return;
         }
 
@@ -200,7 +201,15 @@ export class DeepgramSttProvider implements SttProvider {
         if (!ws) connect();
       },
 
+      onFatalError: (cb) => {
+        fatalCallback = cb;
+      },
+
       writeAudio: (chunk: Buffer) => {
+        // ponytail: audio written while ws is reconnecting (not yet OPEN) is
+        // silently dropped, not buffered. A short reconnect gap mid-call
+        // loses whatever the caller said during it. Add a small ring buffer
+        // flushed on reconnect if this proves to be a real problem.
         if (ws?.readyState === WebSocket.OPEN) {
           ws.send(chunk);
         }

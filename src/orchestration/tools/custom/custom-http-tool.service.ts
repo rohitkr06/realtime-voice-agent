@@ -48,6 +48,7 @@ export class CustomHttpToolService {
     def: CustomHttpToolDefinition,
     args: Record<string, unknown>,
     context: ToolExecutionContext,
+    callerSignal?: AbortSignal,
   ): Promise<Record<string, unknown>> {
     CustomHttpToolService.validateDefinition(def);
 
@@ -73,13 +74,18 @@ export class CustomHttpToolService {
 
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
+    // Compose the tool's own timeout with the caller's turn-level abort (e.g.
+    // barge-in) — whichever fires first cancels the request.
+    const signal = callerSignal
+      ? AbortSignal.any([controller.signal, callerSignal])
+      : controller.signal;
     let response: Response;
     try {
       response = await fetch(url, {
         method: def.method,
         headers,
         body,
-        signal: controller.signal,
+        signal,
       });
     } catch (err) {
       const aborted = (err as Error).name === 'AbortError';

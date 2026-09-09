@@ -39,9 +39,11 @@ export class LlmService {
     request: LlmRequest,
     providerName?: string,
     apiKey?: string,
+    signal?: AbortSignal,
+    onToken?: (delta: string) => void,
   ): Promise<LlmResponse> {
     const provider = this.getProvider(providerName);
     this.logger.log(`Generating LLM response with provider: ${provider.name}`);
-    return provider.generateResponse(request, apiKey);
+    return provider.generateResponse(request, apiKey, signal, onToken);
   }
 }
