@@ -14,6 +14,9 @@ export class CallEntity {
   callId!: string;
 
   @Prop({ required: true, index: true })
+  ownerId!: string;
+
+  @Prop({ required: true, index: true })
   roomName!: string;
 
   @Prop()
@@ -75,3 +78,4 @@ export const CallSchema = SchemaFactory.createForClass(CallEntity);
 CallSchema.index({ createdAt: -1 });
 CallSchema.index({ status: 1, createdAt: -1 });
 CallSchema.index({ agentId: 1, createdAt: -1 });
+CallSchema.index({ ownerId: 1, createdAt: -1 });

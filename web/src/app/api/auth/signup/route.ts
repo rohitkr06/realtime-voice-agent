@@ -1,0 +1,42 @@
+import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
+import { getBackendUrl } from '@/lib/env';
+import { SESSION_COOKIE } from '@/lib/api/backend';
+
+const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30;
+
+export async function POST(request: Request) {
+  const body = await request.json().catch(() => ({}));
+
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${getBackendUrl()}/auth/signup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      cache: 'no-store',
+    });
+  } catch {
+    return NextResponse.json(
+      { error: 'Unable to reach the backend.' },
+      { status: 502 },
+    );
+  }
+
+  const data = await upstream.json().catch(() => ({}));
+  if (!upstream.ok) {
+    return NextResponse.json(
+      { error: data?.message ?? 'Signup failed.' },
+      { status: upstream.status },
+    );
+  }
+
+  (await cookies()).set(SESSION_COOKIE, data.token, {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: THIRTY_DAYS_SECONDS,
+    path: '/',
+  });
+  return NextResponse.json({ user: data.user });
+}

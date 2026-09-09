@@ -9,7 +9,7 @@ export const STT_PROVIDER = Symbol('STT_PROVIDER');
 
 export interface SttProvider {
   readonly name: string;
-  transcribeStream(options: SttStreamOptions): SttStreamHandle;
+  transcribeStream(options: SttStreamOptions, apiKey?: string): SttStreamHandle;
 }
 
 export type SttEventCallback = (event: SttEvent) => void;

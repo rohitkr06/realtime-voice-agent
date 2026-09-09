@@ -41,11 +41,12 @@ export class TtsService {
   async synthesizeSpeech(
     request: TtsRequest,
     providerName?: string,
+    apiKey?: string,
   ): Promise<TtsResult> {
     const provider = this.getProvider(providerName);
     this.logger.log(
       `Synthesizing speech (${request.text.length} chars) with provider: ${provider.name}`,
     );
-    return provider.synthesizeSpeech(request);
+    return provider.synthesizeSpeech(request, apiKey);
   }
 }

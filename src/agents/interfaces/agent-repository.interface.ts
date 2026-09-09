@@ -10,18 +10,26 @@ export const AGENT_REPOSITORY = Symbol('AGENT_REPOSITORY');
 
 export interface AgentRepository {
   create(input: CreateAgentInput): Promise<AgentRecord>;
-  findByAgentId(agentId: string): Promise<AgentRecord | null>;
+  findByAgentId(agentId: string, ownerId: string): Promise<AgentRecord | null>;
   findByPhoneNumber(phoneNumber: string): Promise<AgentRecord | null>;
-  list(): Promise<AgentRecord[]>;
-  update(agentId: string, patch: UpdateAgentInput): Promise<AgentRecord | null>;
-  delete(agentId: string): Promise<boolean>;
+  list(ownerId: string): Promise<AgentRecord[]>;
+  update(
+    agentId: string,
+    ownerId: string,
+    patch: UpdateAgentInput,
+  ): Promise<AgentRecord | null>;
+  delete(agentId: string, ownerId: string): Promise<boolean>;
 
-  listTools(agentId: string): Promise<AgentToolAssignment[]>;
+  listTools(agentId: string, ownerId: string): Promise<AgentToolAssignment[]>;
   upsertTools(
     agentId: string,
+    ownerId: string,
     tools: UpsertAgentToolInput[],
   ): Promise<AgentToolAssignment[]>;
-  findEnabledTools(agentId: string): Promise<AgentToolAssignment[]>;
+  findEnabledTools(
+    agentId: string,
+    ownerId: string,
+  ): Promise<AgentToolAssignment[]>;
   /** Remove a single tool assignment. Returns true if one was deleted. */
-  deleteTool(agentId: string, toolName: string): Promise<boolean>;
+  deleteTool(agentId: string, ownerId: string, toolName: string): Promise<boolean>;
 }

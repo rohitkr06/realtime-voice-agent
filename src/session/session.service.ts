@@ -25,6 +25,7 @@ export class SessionService {
   ) {}
 
   async startSession(
+    ownerId: string,
     agentConfig?: AgentConfig,
     metadata?: Record<string, string | number | boolean>,
   ): Promise<StartSessionResponse> {
@@ -47,7 +48,7 @@ export class SessionService {
     // Fire-and-forget the agent bring-up. It internally waits for the browser
     // to subscribe before greeting, so we must NOT await it here.
     void this.voiceAgentService
-      .startSession(roomName, callId, agentConfig, metadata)
+      .startSession(roomName, callId, ownerId, agentConfig, metadata)
       .catch((error: Error) => {
         this.logger.error(
           `Agent bring-up failed for room "${roomName}": ${error.message}`,

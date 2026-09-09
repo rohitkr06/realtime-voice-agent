@@ -27,9 +27,12 @@ export class OpenAiLlmProvider implements LlmProvider {
 
   constructor(private readonly configService: ConfigService) {}
 
-  async generateResponse(request: LlmRequest): Promise<LlmResponse> {
-    const apiKey = this.configService.get<string>('openai.apiKey');
-    if (!apiKey) {
+  async generateResponse(
+    request: LlmRequest,
+    apiKey?: string,
+  ): Promise<LlmResponse> {
+    const key = apiKey ?? this.configService.get<string>('openai.apiKey');
+    if (!key) {
       this.logger.warn(
         'OPENAI_API_KEY not set — returning simulated LLM response',
       );
@@ -65,7 +68,7 @@ export class OpenAiLlmProvider implements LlmProvider {
     const response = await fetch('https://api.openai.com/v1/chat/completions', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${key}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(body),

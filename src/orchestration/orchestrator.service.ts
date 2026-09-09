@@ -160,6 +160,7 @@ export class OrchestratorService {
             tools,
           },
           input.llmProvider ?? state.llmProvider,
+          input.llmApiKey,
         );
 
         this.logger.log(

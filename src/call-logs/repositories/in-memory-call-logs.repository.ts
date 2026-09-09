@@ -135,6 +135,7 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
   async listSummaries(opts: {
     limit: number;
     offset: number;
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
@@ -142,7 +143,9 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     sortBy?: 'createdAt' | 'durationMs' | 'totalResponseLatencyMs';
     order?: 'asc' | 'desc';
   }): Promise<CallSummary[]> {
-    let all = Array.from(this.byCallId.values());
+    let all = Array.from(this.byCallId.values()).filter(
+      (r) => r.ownerId === opts.ownerId,
+    );
 
     if (opts.agentId) all = all.filter((r) => r.agentId === opts.agentId);
     if (opts.status) all = all.filter((r) => r.status === opts.status);
@@ -169,14 +172,16 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     return all.slice(opts.offset, opts.offset + opts.limit).map(toSummary);
   }
 
-  async countAll(filters?: {
+  async countAll(filters: {
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
     startBefore?: number;
   }): Promise<number> {
-    if (!filters) return this.byCallId.size;
-    let all = Array.from(this.byCallId.values());
+    let all = Array.from(this.byCallId.values()).filter(
+      (r) => r.ownerId === filters.ownerId,
+    );
     if (filters.agentId) all = all.filter((r) => r.agentId === filters.agentId);
     if (filters.status) all = all.filter((r) => r.status === filters.status);
     if (filters.startAfter !== undefined) all = all.filter((r) => r.createdAt > filters.startAfter!);

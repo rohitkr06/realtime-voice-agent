@@ -11,6 +11,8 @@ import { LivekitRtcModule } from '../livekit/livekit-rtc.module';
 import { OrchestrationModule } from '../orchestration/orchestration.module';
 import { AgentsModule } from '../agents/agents.module';
 import { RecordingModule } from '../recording/recording.module';
+import { isMongoPersistence } from '../persistence/persistence.config';
+import { AccountModule } from '../account/account.module';
 
 @Module({
   imports: [
@@ -23,6 +25,8 @@ import { RecordingModule } from '../recording/recording.module';
     OrchestrationModule,
     AgentsModule,
     RecordingModule,
+    // BYOK account keys only exist in Mongo-backed accounts mode (see AccountModule).
+    ...(isMongoPersistence() ? [AccountModule] : []),
   ],
   controllers: [VoiceAgentController],
   providers: [VoiceAgentService, TurnDetectionService],

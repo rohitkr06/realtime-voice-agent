@@ -22,6 +22,9 @@ import {
   UpdateAgentDto,
   UpsertAgentToolsDto,
 } from './dto/agents.dto';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+
+type AuthUser = { userId: string; email: string };
 
 @Controller()
 export class AgentsController {
@@ -39,64 +42,79 @@ export class AgentsController {
   }
 
   @Get('agents')
-  listAgents() {
-    return this.agentsService.list();
+  listAgents(@CurrentUser() user: AuthUser) {
+    return this.agentsService.list(user.userId);
   }
 
   @Post('agents')
-  createAgent(@Body() dto: CreateAgentDto) {
-    return this.agentsService.create(dto);
+  createAgent(@CurrentUser() user: AuthUser, @Body() dto: CreateAgentDto) {
+    return this.agentsService.create({ ...dto, ownerId: user.userId });
   }
 
   @Get('agents/:agentId')
-  getAgent(@Param('agentId') agentId: string) {
-    return this.agentsService.get(agentId);
+  getAgent(@CurrentUser() user: AuthUser, @Param('agentId') agentId: string) {
+    return this.agentsService.get(agentId, user.userId);
   }
 
   @Put('agents/:agentId')
   updateAgent(
+    @CurrentUser() user: AuthUser,
     @Param('agentId') agentId: string,
     @Body() dto: UpdateAgentDto,
   ) {
-    return this.agentsService.update(agentId, dto);
+    return this.agentsService.update(agentId, user.userId, dto);
   }
 
   @Delete('agents/:agentId')
-  async deleteAgent(@Param('agentId') agentId: string) {
-    await this.agentsService.delete(agentId);
+  async deleteAgent(
+    @CurrentUser() user: AuthUser,
+    @Param('agentId') agentId: string,
+  ) {
+    await this.agentsService.delete(agentId, user.userId);
     return { ok: true };
   }
 
   @Get('agents/:agentId/tools')
-  listTools(@Param('agentId') agentId: string) {
-    return this.agentsService.listTools(agentId);
+  listTools(
+    @CurrentUser() user: AuthUser,
+    @Param('agentId') agentId: string,
+  ) {
+    return this.agentsService.listTools(agentId, user.userId);
   }
 
   @Put('agents/:agentId/tools')
   upsertTools(
+    @CurrentUser() user: AuthUser,
     @Param('agentId') agentId: string,
     @Body() dto: UpsertAgentToolsDto,
   ) {
-    return this.agentsService.upsertTools(agentId, dto.tools);
+    return this.agentsService.upsertTools(agentId, user.userId, dto.tools);
   }
 
   @Delete('agents/:agentId/tools/:toolName')
   async deleteTool(
+    @CurrentUser() user: AuthUser,
     @Param('agentId') agentId: string,
     @Param('toolName') toolName: string,
   ) {
-    const ok = await this.agentsService.deleteTool(agentId, toolName);
+    const ok = await this.agentsService.deleteTool(
+      agentId,
+      user.userId,
+      toolName,
+    );
     return { ok };
   }
 
   @Post('agents/:agentId/tools/:toolName/test')
   async testTool(
+    @CurrentUser() user: AuthUser,
     @Param('agentId') agentId: string,
     @Param('toolName') toolName: string,
     @Body() dto: TestAgentToolDto,
   ) {
     const resolved = await this.agentsService.getEnabledToolConfig(
       agentId,
+      user.userId,
       toolName,
     );
     if (!resolved) {

@@ -74,6 +74,12 @@ export default () => ({
   braveSearch: {
     apiKey: process.env.BRAVE_SEARCH_API_KEY ?? '',
   },
+  auth: {
+    jwtSecret: process.env.JWT_SECRET ?? '',
+  },
+  encryption: {
+    key: process.env.ENCRYPTION_KEY ?? '',
+  },
   persistence: {
     /** `memory` (default) or `mongodb` */
     provider: process.env.PERSISTENCE_PROVIDER ?? 'memory',

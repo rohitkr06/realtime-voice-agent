@@ -13,9 +13,12 @@ export class ElevenLabsTtsProvider implements TtsProvider {
 
   constructor(private readonly configService: ConfigService) {}
 
-  async synthesizeSpeech(request: TtsRequest): Promise<TtsResult> {
-    const apiKey = this.configService.get<string>('elevenlabs.apiKey');
-    if (!apiKey) {
+  async synthesizeSpeech(
+    request: TtsRequest,
+    apiKey?: string,
+  ): Promise<TtsResult> {
+    const key = apiKey ?? this.configService.get<string>('elevenlabs.apiKey');
+    if (!key) {
       this.logger.warn('ELEVENLABS_API_KEY not set — returning silent audio');
       return this.silentBuffer(request);
     }
@@ -26,7 +29,7 @@ export class ElevenLabsTtsProvider implements TtsProvider {
     const response = await fetch(url, {
       method: 'POST',
       headers: {
-        'xi-api-key': apiKey,
+        'xi-api-key': key,
         'Content-Type': 'application/json',
         Accept: 'audio/mpeg',
       },

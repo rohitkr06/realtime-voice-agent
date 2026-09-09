@@ -1,8 +1,10 @@
 import {
+  BadRequestException,
   ConflictException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SttEvent, SttStreamHandle } from '../common/types/stt.types';
@@ -26,9 +28,21 @@ import { AgentToolResolverService } from '../agents/agent-tool-resolver.service'
 import { TurnDetectionService } from './turn-detection.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
+import { AccountService } from '../account/account.service';
+
+/** Maps a BYOK provider name to its operator-side ConfigService fallback path. */
+const PROVIDER_CONFIG_PATH: Record<string, string> = {
+  openai: 'openai.apiKey',
+  claude: 'anthropic.apiKey',
+  elevenlabs: 'elevenlabs.apiKey',
+  cartesia: 'cartesia.apiKey',
+  deepgram: 'deepgram.apiKey',
+};
 
 interface ActiveSessionContext {
   session: VoiceAgentSession;
+  /** Caller's decrypted BYOK provider keys, keyed by provider name. Never logged or persisted. */
+  providerKeys: Record<string, string>;
   sttStream: SttStreamHandle | null;
   isProcessingTurn: boolean;
   isAgentSpeaking: boolean;
@@ -76,11 +90,15 @@ export class VoiceAgentService {
     private readonly conversationStateService: ConversationStateService,
     private readonly agentToolResolver: AgentToolResolverService,
     private readonly recordingService: RecordingService,
+    // Only wired when PERSISTENCE_PROVIDER=mongodb (see VoiceAgentModule) —
+    // memory-mode has no accounts, so BYOK keys are simply unavailable there.
+    @Optional() private readonly accountService?: AccountService,
   ) {}
 
   async startSession(
     roomName: string,
     callId: string,
+    ownerId: string,
     agentConfig?: AgentConfig,
     metadata?: Record<string, string | number | boolean>,
   ): Promise<VoiceAgentSession> {
@@ -91,7 +109,7 @@ export class VoiceAgentService {
     }
     this.logger.log(`Starting voice agent session: room=${roomName} call=${callId}`);
 
-    const resolved = await this.agentToolResolver.resolve(agentConfig);
+    const resolved = await this.agentToolResolver.resolve(agentConfig, ownerId);
     const config: AgentConfig = {
       ...DEFAULT_AGENT_CONFIG,
       sttProvider:
@@ -103,6 +121,11 @@ export class VoiceAgentService {
       ttsProvider: this.resolveTtsProvider(resolved.ttsProvider),
       ...resolved,
     };
+
+    const providerKeys = this.accountService
+      ? await this.accountService.getDecryptedKeys(ownerId)
+      : {};
+    this.assertProvidersConfigured(providerKeys, config);
 
     // Register the STT provider so streaming audio can be priced at finalize
     // (Deepgram reports no per-request usage — we bill the call duration).
@@ -135,7 +158,7 @@ export class VoiceAgentService {
 
     this.logger.log(`Session created: ${JSON.stringify(session)}`);
     this.recordingService.startRecording(roomName, callId);
-    await this.callLogsService.initCall(callId, roomName, undefined, config.agentId, agentSnapshot, metadata);
+    await this.callLogsService.initCall(callId, roomName, ownerId, undefined, config.agentId, agentSnapshot, metadata);
     await this.callLogsService.appendLog(callId, 'session_start', {
       roomName: roomName,
       data: { agentConfig: config },
@@ -155,6 +178,7 @@ export class VoiceAgentService {
 
     const context: ActiveSessionContext = {
       session,
+      providerKeys,
       sttStream: null,
       isProcessingTurn: false,
       isAgentSpeaking: false,
@@ -167,7 +191,9 @@ export class VoiceAgentService {
       turnCount: 0,
     };
     this.sessions.set(roomName, context);
-    this.logger.log(`Session context created: ${JSON.stringify(context)}`);
+    this.logger.log(
+      `Session context created: room=${roomName} sttProvider=${config.sttProvider} llmProvider=${config.llmProvider} ttsProvider=${config.ttsProvider}`,
+    );
     await this.connectAgentToRoom(roomName, callId, config);
 
     this.setStatus(context, 'listening');
@@ -215,9 +241,12 @@ export class VoiceAgentService {
     return { ...context.session };
   }
 
-  async getSessionWithLogs(roomName: string) {
+  async getSessionWithLogs(roomName: string, ownerId: string) {
     const session = this.getSession(roomName);
-    const callRecord = await this.callLogsService.getByCallId(session.callId);
+    const callRecord = await this.callLogsService.getByCallId(
+      session.callId,
+      ownerId,
+    );
     const performance = this.performanceService.getRecord(session.callId);
 
     return {
@@ -333,6 +362,29 @@ export class VoiceAgentService {
     );
   }
 
+  /**
+   * Fail fast, before any session/recording/call-log side effects, when a
+   * required provider has neither a caller BYOK key nor an operator env key.
+   */
+  private assertProvidersConfigured(
+    providerKeys: Record<string, string>,
+    config: AgentConfig,
+  ): void {
+    const required = [config.sttProvider, config.llmProvider, config.ttsProvider];
+    for (const provider of required) {
+      if (!provider) continue;
+      const configPath = PROVIDER_CONFIG_PATH[provider];
+      if (!configPath) continue; // Unknown provider — let downstream resolution handle it.
+      const hasUserKey = Boolean(providerKeys[provider]);
+      const hasOperatorKey = Boolean(this.configService.get<string>(configPath));
+      if (!hasUserKey && !hasOperatorKey) {
+        throw new BadRequestException(
+          `Connect your ${provider} API key in Settings before starting a call.`,
+        );
+      }
+    }
+  }
+
   private resolveTtsProvider(requested?: string): string {
     if (requested) return requested;
 
@@ -365,6 +417,7 @@ export class VoiceAgentService {
         sampleRate: 16000,
       },
       config.sttProvider,
+      context.providerKeys[config.sttProvider ?? ''],
     );
 
     sttStream.onEvent((event) => {
@@ -587,6 +640,7 @@ export class VoiceAgentService {
           sampleRate: 24000,
         },
         ttsProvider,
+        context.providerKeys[ttsProvider ?? ''],
       );
 
       if (gen !== context.responseGenerationId) {
@@ -837,6 +891,7 @@ export class VoiceAgentService {
         participantId: session.participantId,
         systemPrompt: agentConfig.systemPrompt,
         llmProvider: agentConfig.llmProvider,
+        llmApiKey: context.providerKeys[agentConfig.llmProvider ?? ''],
         dynamicVariables: agentConfig.dynamicVariables,
         enabledTools: agentConfig.enabledTools,
         toolConfigs: agentConfig.toolConfigs,

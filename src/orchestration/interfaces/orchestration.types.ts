@@ -55,6 +55,8 @@ export interface OrchestrationTurnInput {
   participantId?: string;
   systemPrompt?: string;
   llmProvider?: string;
+  /** Caller's BYOK key for llmProvider, if any (falls back to operator env key when absent). */
+  llmApiKey?: string;
   dynamicVariables?: Record<string, string>;
   enabledTools?: string[];
   toolConfigs?: Record<string, Record<string, unknown>>;

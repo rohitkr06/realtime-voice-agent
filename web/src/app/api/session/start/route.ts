@@ -1,10 +1,10 @@
 import { NextResponse } from 'next/server';
-import { getBackendUrl } from '@/lib/env';
+import { proxyToBackend } from '@/lib/api/backend';
 import { sessionConnectionSchema } from '@/lib/api/session';
 
 /**
  * Backend-for-frontend proxy. The browser calls this same-origin route; the
- * real backend URL and any future auth headers stay server-side. Returns the
+ * real backend URL and the auth header stay server-side. Returns the
  * validated connection envelope the LiveKit client needs.
  */
 export async function POST(request: Request) {
@@ -17,11 +17,9 @@ export async function POST(request: Request) {
 
   let upstream: Response;
   try {
-    upstream = await fetch(`${getBackendUrl()}/session/start`, {
+    upstream = await proxyToBackend('/session/start', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body ?? {}),
-      cache: 'no-store',
     });
   } catch {
     return NextResponse.json(
@@ -31,8 +29,15 @@ export async function POST(request: Request) {
   }
 
   if (!upstream.ok) {
+    // Surface the backend's actual message (e.g. "Connect your openai API
+    // key in Settings...") instead of a generic one, so the caller knows
+    // exactly what to fix.
+    const message = await upstream
+      .json()
+      .then((body: { message?: string }) => body?.message)
+      .catch(() => undefined);
     return NextResponse.json(
-      { error: 'The voice service rejected the request.' },
+      { error: message ?? 'The voice service rejected the request.' },
       { status: upstream.status },
     );
   }

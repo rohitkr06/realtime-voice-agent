@@ -86,6 +86,7 @@ export interface CallLogsRepository {
   listSummaries(opts: {
     limit: number;
     offset: number;
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
@@ -93,7 +94,8 @@ export interface CallLogsRepository {
     sortBy?: 'createdAt' | 'durationMs' | 'totalResponseLatencyMs';
     order?: 'asc' | 'desc';
   }): Promise<CallSummary[]>;
-  countAll(filters?: {
+  countAll(filters: {
+    ownerId: string;
     agentId?: string;
     status?: CallStatus;
     startAfter?: number;
