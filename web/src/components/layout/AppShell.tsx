@@ -14,10 +14,12 @@ import {
   Sun,
   Moon,
   Phone,
+  LogOut,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 import { useVoiceStore } from '@/features/voice/state/voice.store';
 import { APP_NAME } from '@/lib/env';
+import { logout } from '@/lib/api/auth';
 
 function NavItem({
   href,
@@ -257,6 +259,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           }}
         >
           <NavItem href="/settings" icon={Settings} label="Settings" index={7} rail={callRail} />
+          <button
+            type="button"
+            onClick={() => {
+              void logout().then(() => {
+                window.location.href = '/login';
+              });
+            }}
+            title="Log out"
+            aria-label="Log out"
+            className="flex-shrink-0 flex items-center justify-center rounded-[7px] transition-colors duration-[140ms]"
+            style={{ width: 26, height: 26, color: 'var(--color-text-faint)' }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'var(--color-surface-raised)';
+              e.currentTarget.style.color = 'var(--color-text-muted)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.color = 'var(--color-text-faint)';
+            }}
+          >
+            <LogOut size={13} strokeWidth={1.75} />
+          </button>
         </div>
 
       </motion.aside>
