@@ -127,7 +127,10 @@ export class VoiceAgentService {
       llmProvider:
         resolved.llmProvider ??
         this.configService.get<string>('providers.llm'),
-      ttsProvider: this.resolveTtsProvider(resolved.ttsProvider),
+      ttsProvider:
+        resolved.ttsProvider ??
+        this.configService.get<string>('providers.tts') ??
+        'openai',
       ...resolved,
     };
 
@@ -396,20 +399,6 @@ export class VoiceAgentService {
     }
   }
 
-  private resolveTtsProvider(requested?: string): string {
-    if (requested) return requested;
-
-    const configured =
-      this.configService.get<string>('providers.tts') ?? 'openai';
-    if (configured === 'elevenlabs') {
-      const elevenLabsKey = this.configService.get<string>('elevenlabs.apiKey');
-      if (!elevenLabsKey) {
-        return 'openai';
-      }
-    }
-    return configured;
-  }
-
   private async connectAgentToRoom(
     roomName: string,
     callId: string,
@@ -435,6 +424,17 @@ export class VoiceAgentService {
       this.handleSttEvent(roomName, event);
     });
 
+    sttStream.onFatalError?.((err) => {
+      this.logger.error(
+        `[${callId}] STT connection lost, ending session: ${err.message}`,
+      );
+      const active = this.sessions.get(roomName);
+      if (active) {
+        active.session.error = `STT connection lost: ${err.message}`;
+      }
+      void this.stopSession(roomName, 'error');
+    });
+
     context.sttStream = sttStream;
 
     await this.livekitRtcService.connectAgent(
@@ -457,7 +457,14 @@ export class VoiceAgentService {
       // Fires once the browser subscribes to the agent track — only then can
       // the greeting actually be heard, so we defer it to this callback.
       () => {
-        void this.sendGreeting(roomName);
+        this.sendGreeting(roomName).catch((err: Error) => {
+          this.logger.error(
+            `[${callId}] Greeting failed, ending session: ${err.message}`,
+          );
+          const active = this.sessions.get(roomName);
+          if (active) active.session.error = `Greeting failed: ${err.message}`;
+          void this.stopSession(roomName, 'error');
+        });
       },
       // RTC fires ParticipantDisconnected immediately when the user leaves.
       // This is more reliable than the webhook (which can lag or arrive late).

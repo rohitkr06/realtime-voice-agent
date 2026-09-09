@@ -208,8 +208,10 @@ export class OrchestratorService {
           `[${input.callId}] Executing ${llmResponse.toolCalls.length} tool call(s): ${llmResponse.toolCalls.map((c) => c.name).join(', ')}`,
         );
 
+        // Not persisted separately — this step transition has no crash-
+        // recovery reader today, and the round's actual results get one
+        // combined save below instead of two round trips per tool round.
         state.currentStep = 'tool_running';
-        await this.conversationState.save(state);
 
         const toolNames = llmResponse.toolCalls.map((c) => c.name);
         const filler = resolveExecutionFiller(
@@ -455,7 +457,9 @@ export class OrchestratorService {
       }),
     );
 
-    await this.conversationState.save(state);
+    // Not saved here — the caller (handleUserTurn) does one combined save
+    // after appending the tool-result messages this batch produced, instead
+    // of two round trips per tool round.
     return results;
   }
 
