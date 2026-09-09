@@ -77,7 +77,7 @@ function KeyRow({
   }
 
   return (
-    <div className="flex items-center gap-4 px-4 py-3.5">
+    <div className="flex items-center gap-3 px-4 py-3.5">
       <ProviderAvatar provider={provider} />
 
       <div className="min-w-0 flex-1">
@@ -92,50 +92,46 @@ function KeyRow({
             {PROVIDER_ROLES[provider]}
           </span>
         </div>
-
-        {configured ? (
+        {configured && (
           <div className="mt-1">
             <Badge variant="success">Connected · •••• {status?.last4}</Badge>
           </div>
-        ) : (
-          <div className="mt-1.5 flex items-center gap-2">
-            <div className="relative flex-1 max-w-[320px]">
-              <label htmlFor={inputId} className="sr-only">
-                {PROVIDER_LABELS[provider]} API key
-              </label>
-              <Input
-                id={inputId}
-                type={reveal ? 'text' : 'password'}
-                autoComplete="off"
-                spellCheck={false}
-                placeholder="Paste your API key"
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && save()}
-                className="pr-9"
-              />
-              <button
-                type="button"
-                onClick={() => setReveal((r) => !r)}
-                tabIndex={-1}
-                aria-label={reveal ? 'Hide key' : 'Show key'}
-                className="absolute right-0 top-0 flex h-full w-9 items-center justify-center"
-                style={{ color: 'var(--color-text-faint)' }}
-              >
-                {reveal ? <EyeOff size={14} /> : <Eye size={14} />}
-              </button>
-            </div>
-            {error && <span className="field__error">{error}</span>}
-          </div>
         )}
+        {error && <span className="field__error">{error}</span>}
       </div>
 
-      <div className="flex-shrink-0">
-        {configured ? (
-          <Button variant="danger" size="sm" onClick={remove} loading={saving}>
-            Remove
-          </Button>
-        ) : (
+      {configured ? (
+        <Button variant="danger" size="sm" onClick={remove} loading={saving} className="flex-shrink-0">
+          Remove
+        </Button>
+      ) : (
+        <div className="flex flex-shrink-0 items-center gap-2">
+          <div className="relative w-[220px]">
+            <label htmlFor={inputId} className="sr-only">
+              {PROVIDER_LABELS[provider]} API key
+            </label>
+            <Input
+              id={inputId}
+              type={reveal ? 'text' : 'password'}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Paste your API key"
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && save()}
+              className="pr-9"
+            />
+            <button
+              type="button"
+              onClick={() => setReveal((r) => !r)}
+              tabIndex={-1}
+              aria-label={reveal ? 'Hide key' : 'Show key'}
+              className="absolute right-0 top-0 flex h-full w-9 items-center justify-center"
+              style={{ color: 'var(--color-text-faint)' }}
+            >
+              {reveal ? <EyeOff size={14} /> : <Eye size={14} />}
+            </button>
+          </div>
           <Button
             variant="secondary"
             size="sm"
@@ -145,8 +141,8 @@ function KeyRow({
           >
             Connect
           </Button>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -174,59 +170,64 @@ export default function SettingsPage() {
         </div>
       </header>
 
-      <Section
-        title="API keys"
-        description="Connect your own provider keys — calls run on your account, never ours."
-        action={
-          !loading && (
-            <span className="text-[12px]" style={{ color: 'var(--color-text-faint)' }}>
-              {connectedCount} of {PROVIDER_NAMES.length} connected
-            </span>
-          )
-        }
-      >
-        <Panel flush>
-          {loading ? (
+      <div className="page__body">
+        <div className="mx-auto flex max-w-3xl flex-col">
+          <Section
+            title="API keys"
+            description="Connect your own provider keys — calls run on your account, never ours."
+            action={
+              !loading && (
+                <span className="text-[12px]" style={{ color: 'var(--color-text-faint)' }}>
+                  {connectedCount} of {PROVIDER_NAMES.length} connected
+                </span>
+              )
+            }
+          >
+            <Panel flush>
+              {loading ? (
+                <div
+                  className="flex items-center gap-2 px-4 py-8 text-[13px]"
+                  style={{ color: 'var(--color-text-muted)' }}
+                >
+                  <Loader2 size={14} className="animate-spin" />
+                  Loading…
+                </div>
+              ) : (
+                <div className="divide-y" style={{ borderColor: 'var(--line-hairline)' }}>
+                  {PROVIDER_NAMES.map((provider) => (
+                    <KeyRow
+                      key={provider}
+                      provider={provider}
+                      status={keys?.[provider]}
+                      onSaved={setKeys}
+                    />
+                  ))}
+                </div>
+              )}
+            </Panel>
+
             <div
-              className="flex items-center gap-2 px-4 py-8 text-[13px]"
-              style={{ color: 'var(--color-text-muted)' }}
+              className="mt-3 flex items-start gap-2 px-1 text-[12px] leading-relaxed"
+              style={{ color: 'var(--color-text-faint)' }}
             >
-              <Loader2 size={14} className="animate-spin" />
-              Loading…
+              <ShieldCheck size={14} className="mt-[1px] flex-shrink-0" />
+              <span>
+                Keys are encrypted at rest and used only for calls on your own account. A
+                call that needs a provider you haven&apos;t connected will fail with a
+                clear message telling you which key to add — nothing runs silently on our
+                tab.
+              </span>
             </div>
-          ) : (
-            <div className="divide-y" style={{ borderColor: 'var(--line-hairline)' }}>
-              {PROVIDER_NAMES.map((provider) => (
-                <KeyRow
-                  key={provider}
-                  provider={provider}
-                  status={keys?.[provider]}
-                  onSaved={setKeys}
-                />
-              ))}
-            </div>
-          )}
-        </Panel>
+          </Section>
 
-        <div
-          className="mt-3 flex items-start gap-2 px-1 text-[12px] leading-relaxed"
-          style={{ color: 'var(--color-text-faint)' }}
-        >
-          <ShieldCheck size={14} className="mt-[1px] flex-shrink-0" />
-          <span>
-            Keys are encrypted at rest and used only for calls on your own account. A
-            call that needs a provider you haven&apos;t connected will fail with a clear
-            message telling you which key to add — nothing runs silently on our tab.
-          </span>
+          <Section title="Account" className="mt-8">
+            <Panel className="flex items-center gap-3 text-[13px]" style={{ color: 'var(--color-text-muted)' }}>
+              <KeyRound size={16} className="flex-shrink-0" style={{ color: 'var(--color-text-faint)' }} />
+              More account preferences are coming soon.
+            </Panel>
+          </Section>
         </div>
-      </Section>
-
-      <Section title="Account" className="mt-8">
-        <Panel className="flex items-center gap-3 text-[13px]" style={{ color: 'var(--color-text-muted)' }}>
-          <KeyRound size={16} className="flex-shrink-0" style={{ color: 'var(--color-text-faint)' }} />
-          More account preferences are coming soon.
-        </Panel>
-      </Section>
+      </div>
     </div>
   );
 }
