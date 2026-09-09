@@ -14,11 +14,14 @@ export class OpenAiTtsProvider implements TtsProvider {
 
   constructor(private readonly configService: ConfigService) {}
 
-  async synthesizeSpeech(request: TtsRequest): Promise<TtsResult> {
-    const apiKey = this.configService.get<string>('openai.apiKey');
+  async synthesizeSpeech(
+    request: TtsRequest,
+    apiKey?: string,
+  ): Promise<TtsResult> {
+    const key = apiKey ?? this.configService.get<string>('openai.apiKey');
     const sampleRate = request.sampleRate ?? 24000;
 
-    if (!apiKey) {
+    if (!key) {
       this.logger.warn('OPENAI_API_KEY not set — returning silent audio');
       const durationMs = Math.max(500, request.text.length * 40);
       const numSamples = Math.floor((sampleRate * durationMs) / 1000);
@@ -33,7 +36,7 @@ export class OpenAiTtsProvider implements TtsProvider {
     const response = await fetch('https://api.openai.com/v1/audio/speech', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${key}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({

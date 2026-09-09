@@ -15,16 +15,16 @@ export class DeepgramSttProvider implements SttProvider {
 
   constructor(private readonly configService: ConfigService) {}
 
-  transcribeStream(options: SttStreamOptions): SttStreamHandle {
-    const apiKey = this.configService.get<string>('deepgram.apiKey');
-    if (!apiKey) {
+  transcribeStream(options: SttStreamOptions, apiKey?: string): SttStreamHandle {
+    const key = apiKey ?? this.configService.get<string>('deepgram.apiKey');
+    if (!key) {
       this.logger.warn(
         'DEEPGRAM_API_KEY not set — falling back to simulated STT',
       );
       return this.createSimulatedStream(options);
     }
 
-    return this.createDeepgramStream(options, apiKey);
+    return this.createDeepgramStream(options, key);
   }
 
   private createDeepgramStream(

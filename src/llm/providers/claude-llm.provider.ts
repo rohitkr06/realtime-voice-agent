@@ -51,9 +51,12 @@ export class ClaudeLlmProvider implements LlmProvider {
 
   constructor(private readonly configService: ConfigService) {}
 
-  async generateResponse(request: LlmRequest): Promise<LlmResponse> {
-    const apiKey = this.configService.get<string>('anthropic.apiKey');
-    if (!apiKey) {
+  async generateResponse(
+    request: LlmRequest,
+    apiKey?: string,
+  ): Promise<LlmResponse> {
+    const key = apiKey ?? this.configService.get<string>('anthropic.apiKey');
+    if (!key) {
       this.logger.warn('ANTHROPIC_API_KEY not set — returning fallback');
       return {
         text: `I understand you said: "${request.userUtterance}". How can I help?`,
@@ -78,7 +81,7 @@ export class ClaudeLlmProvider implements LlmProvider {
     const response = await fetch(ANTHROPIC_API_URL, {
       method: 'POST',
       headers: {
-        'x-api-key': apiKey,
+        'x-api-key': key,
         'anthropic-version': ANTHROPIC_API_VERSION,
         'Content-Type': 'application/json',
       },

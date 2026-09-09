@@ -14,9 +14,12 @@ export class CartesiaTtsProvider implements TtsProvider {
 
   constructor(private readonly configService: ConfigService) {}
 
-  async synthesizeSpeech(request: TtsRequest): Promise<TtsResult> {
-    const apiKey = this.configService.get<string>('cartesia.apiKey');
-    if (!apiKey) {
+  async synthesizeSpeech(
+    request: TtsRequest,
+    apiKey?: string,
+  ): Promise<TtsResult> {
+    const key = apiKey ?? this.configService.get<string>('cartesia.apiKey');
+    if (!key) {
       this.logger.warn('CARTESIA_API_KEY not set — returning silent audio');
       return this.silentBuffer(request);
     }
@@ -27,7 +30,7 @@ export class CartesiaTtsProvider implements TtsProvider {
     const response = await fetch(CARTESIA_TTS_URL, {
       method: 'POST',
       headers: {
-        'X-API-Key': apiKey,
+        'X-API-Key': key,
         'Cartesia-Version': CARTESIA_API_VERSION,
         'Content-Type': 'application/json',
       },
