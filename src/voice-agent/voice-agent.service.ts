@@ -667,6 +667,11 @@ export class VoiceAgentService {
           if (gen !== context.responseGenerationId) return;
           if (!chunksStreamed) {
             chunksStreamed = true;
+            this.performanceService.recordMilestone(
+              context.session.callId,
+              'tts_first_chunk',
+              { firstWins: true },
+            );
             // First audio of the turn reaching the room is the closest proxy
             // we have for "the user heard something". Recorded here (the
             // real first chunk) rather than after the whole synthesis
@@ -1003,6 +1008,7 @@ export class VoiceAgentService {
           if (generationId !== context.responseGenerationId) return;
           if (!firstContentSeen) {
             firstContentSeen = true;
+            this.performanceService.recordMilestone(session.callId, 'llm_first_token');
             // ponytail: only the very first delta is checked for a
             // JSON-shaped response; a reply that starts as prose and pivots
             // to JSON mid-stream would slip through. Re-checking
@@ -1054,6 +1060,7 @@ export class VoiceAgentService {
         },
         latencyMs: orchDuration,
       });
+      this.performanceService.commitTurnLatency(session.callId, true);
       return;
     }
 
@@ -1069,6 +1076,7 @@ export class VoiceAgentService {
         role: 'assistant',
         content: `[interrupted] ${orchestration.speakableText}`,
       });
+      this.performanceService.commitTurnLatency(session.callId, true);
       return;
     }
 
@@ -1143,6 +1151,7 @@ export class VoiceAgentService {
       if (last?.role === 'assistant' && !last.content.startsWith('[interrupted]')) {
         last.content = `[interrupted] ${last.content}`;
       }
+      this.performanceService.commitTurnLatency(session.callId, true);
       return;
     }
 
