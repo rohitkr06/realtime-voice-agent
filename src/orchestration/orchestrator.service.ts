@@ -391,64 +391,69 @@ export class OrchestratorService {
       toolConfigs: input.toolConfigs ?? state.toolConfigs,
     };
 
-    const results: ToolExecutionResult[] = [];
+    // Independent tool calls from the same LLM turn run concurrently —
+    // Promise.all preserves the input-index-to-output-index correspondence
+    // the caller relies on (it zips roundResults[i] with toolCalls[i]),
+    // regardless of which call finishes first. No tool implementation here
+    // throws past ToolExecutionService.execute (it catches internally and
+    // returns a {success:false, error} shape), so a plain Promise.all is
+    // sufficient — no individual failure can reject the whole batch.
+    const results = await Promise.all(
+      toolCalls.map(async (call, i): Promise<ToolExecutionResult> => {
+        const liveId = call.id ?? `${call.name}-${Date.now()}-${i}`;
+        const args = call.arguments ?? {};
 
-    let toolIndex = 0;
-    for (const call of toolCalls) {
-      const liveId = call.id ?? `${call.name}-${Date.now()}-${toolIndex++}`;
-      const args = call.arguments ?? {};
-
-      const validationError = this.toolRegistry.validateToolCall(
-        call.name,
-        args,
-        state.enabledTools,
-        state.toolConfigs,
-      );
-
-      if (validationError) {
-        this.logger.warn(
-          `[${input.callId}] Tool validation failed for ${call.name}: ${validationError}`,
+        const validationError = this.toolRegistry.validateToolCall(
+          call.name,
+          args,
+          state.enabledTools,
+          state.toolConfigs,
         );
-        hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'error', error: validationError });
-        const failed: ToolExecutionResult = {
-          success: false,
-          toolName: call.name,
-          error: validationError,
-        };
-        results.push(failed);
+
+        if (validationError) {
+          this.logger.warn(
+            `[${input.callId}] Tool validation failed for ${call.name}: ${validationError}`,
+          );
+          hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'error', error: validationError });
+          const failed: ToolExecutionResult = {
+            success: false,
+            toolName: call.name,
+            error: validationError,
+          };
+          state.toolCallHistory.push({
+            name: call.name,
+            input: call.arguments,
+            error: validationError,
+            success: false,
+            timestamp: Date.now(),
+          });
+          return failed;
+        }
+
+        hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'running', args });
+        const startedAt = Date.now();
+        const result = await this.toolExecution.execute(call.name, args, context, signal);
+        const latencyMs = Date.now() - startedAt;
+        hooks?.onToolEvent?.({
+          id: liveId,
+          name: call.name,
+          status: result.success ? 'ok' : 'error',
+          latencyMs,
+          args,
+          output: result.output,
+          error: result.error,
+        });
         state.toolCallHistory.push({
           name: call.name,
           input: call.arguments,
-          error: validationError,
-          success: false,
+          output: result.output,
+          error: result.error,
+          success: result.success,
           timestamp: Date.now(),
         });
-        continue;
-      }
-
-      hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'running', args });
-      const startedAt = Date.now();
-      const result = await this.toolExecution.execute(call.name, args, context, signal);
-      const latencyMs = Date.now() - startedAt;
-      hooks?.onToolEvent?.({
-        id: liveId,
-        name: call.name,
-        status: result.success ? 'ok' : 'error',
-        latencyMs,
-        args,
-        output: result.output,
-        error: result.error,
-      });
-      results.push(result);
-      state.toolCallHistory.push({
-        name: call.name,
-        input: call.arguments,
-        output: result.output,
-        error: result.error,
-        success: result.success,
-        timestamp: Date.now(),
-      });
-    }
+        return result;
+      }),
+    );
 
     await this.conversationState.save(state);
     return results;
