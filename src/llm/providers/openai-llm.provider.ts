@@ -7,6 +7,7 @@ import {
   LlmToolCall,
 } from '../../common/types/llm.types';
 import { LlmProvider } from '../interfaces/llm-provider.interface';
+import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 
 interface OpenAiChatMessage {
   role: string;
@@ -66,15 +67,18 @@ export class OpenAiLlmProvider implements LlmProvider {
       body.tool_choice = 'auto';
     }
 
-    const response = await fetch('https://api.openai.com/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
+    const response = await fetchWithRetry(
+      'https://api.openai.com/v1/chat/completions',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-      signal,
-    });
+      { signal },
+    );
 
     if (!response.ok) {
       const errorText = await response.text();

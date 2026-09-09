@@ -8,6 +8,7 @@ import {
   LlmToolDefinition,
 } from '../../common/types/llm.types';
 import { LlmProvider } from '../interfaces/llm-provider.interface';
+import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
@@ -79,16 +80,19 @@ export class ClaudeLlmProvider implements LlmProvider {
       body.tools = request.tools.map((t) => this.toAnthropicTool(t));
     }
 
-    const response = await fetch(ANTHROPIC_API_URL, {
-      method: 'POST',
-      headers: {
-        'x-api-key': key,
-        'anthropic-version': ANTHROPIC_API_VERSION,
-        'Content-Type': 'application/json',
+    const response = await fetchWithRetry(
+      ANTHROPIC_API_URL,
+      {
+        method: 'POST',
+        headers: {
+          'x-api-key': key,
+          'anthropic-version': ANTHROPIC_API_VERSION,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify(body),
       },
-      body: JSON.stringify(body),
-      signal,
-    });
+      { signal },
+    );
 
     if (!response.ok) {
       const errorText = await response.text();

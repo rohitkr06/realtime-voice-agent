@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
+import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 
 const ELEVENLABS_DEFAULT_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'; // Rachel
 const ELEVENLABS_TTS_URL = 'https://api.elevenlabs.io/v1/text-to-speech';
@@ -27,24 +28,27 @@ export class ElevenLabsTtsProvider implements TtsProvider {
     const voiceId = request.voiceId ?? ELEVENLABS_DEFAULT_VOICE_ID;
     const url = `${ELEVENLABS_TTS_URL}/${voiceId}`;
 
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'xi-api-key': key,
-        'Content-Type': 'application/json',
-        Accept: 'audio/mpeg',
-      },
-      body: JSON.stringify({
-        text: request.text,
-        model_id: 'eleven_turbo_v2',
-        output_format: 'mp3_44100_128',
-        voice_settings: {
-          stability: 0.5,
-          similarity_boost: 0.75,
+    const response = await fetchWithRetry(
+      url,
+      {
+        method: 'POST',
+        headers: {
+          'xi-api-key': key,
+          'Content-Type': 'application/json',
+          Accept: 'audio/mpeg',
         },
-      }),
-      signal,
-    });
+        body: JSON.stringify({
+          text: request.text,
+          model_id: 'eleven_turbo_v2',
+          output_format: 'mp3_44100_128',
+          voice_settings: {
+            stability: 0.5,
+            similarity_boost: 0.75,
+          },
+        }),
+      },
+      { signal },
+    );
 
     if (!response.ok) {
       const body = await response.text();
