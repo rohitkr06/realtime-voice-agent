@@ -29,6 +29,7 @@ import { TurnDetectionService } from './turn-detection.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
 import { AccountService } from '../account/account.service';
+import { SentenceChunker } from '../orchestration/utils/sentence-chunker';
 
 /** Maps a BYOK provider name to its operator-side ConfigService fallback path. */
 const PROVIDER_CONFIG_PATH: Record<string, string> = {
@@ -58,6 +59,14 @@ interface ActiveSessionContext {
   pendingBargeInConfirm: ReturnType<typeof setTimeout> | null;
   /** Number of completed (non-interrupted) agent response turns. */
   turnCount: number;
+  /**
+   * Aborts the in-flight LLM/TTS/tool network calls for the current turn.
+   * Created fresh per turn, aborted on barge-in or when a new turn supersedes
+   * one still in flight — real cancellation, distinct from the generation-id
+   * checks (which only gate whether a result gets *applied*, not whether the
+   * underlying work is still running).
+   */
+  currentTurnAbort: AbortController | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -118,7 +127,10 @@ export class VoiceAgentService {
       llmProvider:
         resolved.llmProvider ??
         this.configService.get<string>('providers.llm'),
-      ttsProvider: this.resolveTtsProvider(resolved.ttsProvider),
+      ttsProvider:
+        resolved.ttsProvider ??
+        this.configService.get<string>('providers.tts') ??
+        'openai',
       ...resolved,
     };
 
@@ -189,6 +201,7 @@ export class VoiceAgentService {
       bargeInUntilMs: 0,
       pendingBargeInConfirm: null,
       turnCount: 0,
+      currentTurnAbort: null,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -266,6 +279,7 @@ export class VoiceAgentService {
     if (!context) return;
 
     const { session, sttStream } = context;
+    context.currentTurnAbort?.abort();
     this.clearBargeInConfirm(context);
     this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
@@ -385,20 +399,6 @@ export class VoiceAgentService {
     }
   }
 
-  private resolveTtsProvider(requested?: string): string {
-    if (requested) return requested;
-
-    const configured =
-      this.configService.get<string>('providers.tts') ?? 'openai';
-    if (configured === 'elevenlabs') {
-      const elevenLabsKey = this.configService.get<string>('elevenlabs.apiKey');
-      if (!elevenLabsKey) {
-        return 'openai';
-      }
-    }
-    return configured;
-  }
-
   private async connectAgentToRoom(
     roomName: string,
     callId: string,
@@ -424,6 +424,17 @@ export class VoiceAgentService {
       this.handleSttEvent(roomName, event);
     });
 
+    sttStream.onFatalError?.((err) => {
+      this.logger.error(
+        `[${callId}] STT connection lost, ending session: ${err.message}`,
+      );
+      const active = this.sessions.get(roomName);
+      if (active) {
+        active.session.error = `STT connection lost: ${err.message}`;
+      }
+      void this.stopSession(roomName, 'error');
+    });
+
     context.sttStream = sttStream;
 
     await this.livekitRtcService.connectAgent(
@@ -446,7 +457,14 @@ export class VoiceAgentService {
       // Fires once the browser subscribes to the agent track — only then can
       // the greeting actually be heard, so we defer it to this callback.
       () => {
-        void this.sendGreeting(roomName);
+        this.sendGreeting(roomName).catch((err: Error) => {
+          this.logger.error(
+            `[${callId}] Greeting failed, ending session: ${err.message}`,
+          );
+          const active = this.sessions.get(roomName);
+          if (active) active.session.error = `Greeting failed: ${err.message}`;
+          void this.stopSession(roomName, 'error');
+        });
       },
       // RTC fires ParticipantDisconnected immediately when the user leaves.
       // This is more reliable than the webhook (which can lag or arrive late).
@@ -535,6 +553,7 @@ export class VoiceAgentService {
 
     const interruptedGeneration = context.responseGenerationId;
     context.responseGenerationId += 1;
+    context.currentTurnAbort?.abort();
     context.bargeInUntilMs = Date.now() + this.getBargeInBackoffMs();
 
     this.logger.log(
@@ -632,15 +651,40 @@ export class VoiceAgentService {
       // through here, so this one call site captures all TTS characters billed.
       this.costService.addTtsUsage(context.session.callId, text.length, ttsProvider);
 
+      const sampleRate = 24000;
+      let chunksStreamed = false;
       const ttsResult = await this.ttsService.synthesizeSpeech(
         {
           text,
           voiceId: context.session.agentConfig.voiceId,
           format: 'pcm',
-          sampleRate: 24000,
+          sampleRate,
         },
         ttsProvider,
         context.providerKeys[ttsProvider ?? ''],
+        context.currentTurnAbort?.signal,
+        (chunk) => {
+          if (gen !== context.responseGenerationId) return;
+          if (!chunksStreamed) {
+            chunksStreamed = true;
+            this.performanceService.recordMilestone(
+              context.session.callId,
+              'tts_first_chunk',
+              { firstWins: true },
+            );
+            // First audio of the turn reaching the room is the closest proxy
+            // we have for "the user heard something". Recorded here (the
+            // real first chunk) rather than after the whole synthesis
+            // finishes, now that a provider can stream chunks as it
+            // synthesizes instead of returning one complete buffer.
+            this.performanceService.recordMilestone(
+              context.session.callId,
+              'agent_playback_start',
+              { firstWins: true },
+            );
+          }
+          void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
+        },
       );
 
       if (gen !== context.responseGenerationId) {
@@ -648,6 +692,13 @@ export class VoiceAgentService {
           `[${context.session.callId}] Skipping publish — interrupted during TTS synth`,
         );
         return 'interrupted';
+      }
+
+      // A provider without chunk-streaming support (or a silent-fallback
+      // response with no key configured) never called the onChunk callback
+      // above — fall back to the original single-buffer publish path.
+      if (chunksStreamed) {
+        return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
       // First audio of the turn reaching the room is the closest proxy we have
@@ -827,6 +878,7 @@ export class VoiceAgentService {
         `[${context.session.callId}] New user turn while processing — bumping generation to supersede`,
       );
       context.responseGenerationId += 1;
+      context.currentTurnAbort?.abort();
     }
 
     const utterance = decision.transcript?.trim();
@@ -869,6 +921,12 @@ export class VoiceAgentService {
     if (!context) return;
 
     const generationId = ++context.responseGenerationId;
+    // A prior turn's abort (if any) was already fired wherever this one was
+    // triggered from (onUserTurnComplete's supersede branch or barge-in) —
+    // create the fresh controller for *this* turn here.
+    context.currentTurnAbort?.abort();
+    context.currentTurnAbort = new AbortController();
+    const turnSignal = context.currentTurnAbort.signal;
     const { session } = context;
     const { agentConfig } = session;
 
@@ -882,6 +940,33 @@ export class VoiceAgentService {
     );
 
     let fillerPlayback: Promise<void> | null = null;
+
+    // Streams the plain-text reply sentence-by-sentence as the LLM generates
+    // it, so audio for sentence 1 can start while the LLM is still producing
+    // the rest — instead of waiting for the full response text before TTS
+    // even starts (see SentenceChunker). Only engages for a plain
+    // conversational turn: a tool-calling turn never streams text (see
+    // LlmProvider.generateResponse's doc), and a reply whose very first
+    // delta looks JSON-shaped suppresses chunking for the whole turn, so we
+    // never speak something the final guardrail step would have
+    // rejected/replaced.
+    const chunker = new SentenceChunker();
+    let chunkedSpeechUsed = false;
+    let chunkedSpeechSuppressed = false;
+    let firstContentSeen = false;
+    let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
+      Promise.resolve('skipped');
+
+    const speakChunk = (text: string) => {
+      chunkedSpeechUsed = true;
+      ttsChain = ttsChain.then(async () => {
+        if (generationId !== context.responseGenerationId) {
+          return 'interrupted' as const;
+        }
+        return this.speakToRoom(roomName, text, agentConfig.ttsProvider, generationId);
+      });
+    };
+
     const orchestration = await this.orchestratorService.handleUserTurn(
       {
         callId: session.callId,
@@ -919,7 +1004,28 @@ export class VoiceAgentService {
             error: event.error,
           });
         },
+        onAssistantTextChunk: (delta) => {
+          if (generationId !== context.responseGenerationId) return;
+          if (!firstContentSeen) {
+            firstContentSeen = true;
+            this.performanceService.recordMilestone(session.callId, 'llm_first_token');
+            // ponytail: only the very first delta is checked for a
+            // JSON-shaped response; a reply that starts as prose and pivots
+            // to JSON mid-stream would slip through. Re-checking
+            // GuardrailService's length/JSON rules per fragment isn't sound
+            // anyway — both need the whole text — revisit if this proves to
+            // be a real problem in practice.
+            if (/^[[{]/.test(delta.trimStart())) {
+              chunkedSpeechSuppressed = true;
+            }
+          }
+          if (chunkedSpeechSuppressed) return;
+          for (const sentence of chunker.push(delta)) {
+            speakChunk(sentence);
+          }
+        },
       },
+      turnSignal,
     );
     const orchDuration = Date.now() - orchStart;
     this.logger.log(
@@ -954,6 +1060,7 @@ export class VoiceAgentService {
         },
         latencyMs: orchDuration,
       });
+      this.performanceService.commitTurnLatency(session.callId, true);
       return;
     }
 
@@ -969,6 +1076,7 @@ export class VoiceAgentService {
         role: 'assistant',
         content: `[interrupted] ${orchestration.speakableText}`,
       });
+      this.performanceService.commitTurnLatency(session.callId, true);
       return;
     }
 
@@ -1001,12 +1109,28 @@ export class VoiceAgentService {
     );
 
     const ttsStart = Date.now();
-    const speakResult = await this.speakToRoom(
-      roomName,
-      orchestration.speakableText,
-      agentConfig.ttsProvider,
-      generationId,
-    );
+    let speakResult: 'completed' | 'interrupted' | 'skipped';
+
+    if (chunkedSpeechUsed && !chunkedSpeechSuppressed) {
+      // Speak any trailing partial sentence the chunker never saw a
+      // boundary for, then wait for every chunk already dispatched. Each
+      // link in the chain re-checks generation freshness before calling
+      // speakToRoom, so a barge-in mid-reply stops subsequent chunks from
+      // ever reaching TTS — the same cancellation semantics as the
+      // single-shot path, just applied per sentence.
+      const remainder = chunker.flush();
+      if (remainder && generationId === context.responseGenerationId) {
+        speakChunk(remainder);
+      }
+      speakResult = await ttsChain;
+    } else {
+      speakResult = await this.speakToRoom(
+        roomName,
+        orchestration.speakableText,
+        agentConfig.ttsProvider,
+        generationId,
+      );
+    }
     const ttsDuration = Date.now() - ttsStart;
 
     this.performanceService.recordMilestone(session.callId, 'tts_end');
@@ -1017,6 +1141,7 @@ export class VoiceAgentService {
         textLength: orchestration.speakableText.length,
         durationMs: ttsDuration,
         result: speakResult,
+        streamed: chunkedSpeechUsed && !chunkedSpeechSuppressed,
       },
       latencyMs: ttsDuration,
     });
@@ -1026,6 +1151,7 @@ export class VoiceAgentService {
       if (last?.role === 'assistant' && !last.content.startsWith('[interrupted]')) {
         last.content = `[interrupted] ${last.content}`;
       }
+      this.performanceService.commitTurnLatency(session.callId, true);
       return;
     }
 

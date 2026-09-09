@@ -45,11 +45,16 @@ export class PerformanceService {
     switch (milestone) {
       case 'user_speech_start':
         record.latencyMetrics.userSpeechStart = now;
-        // A new user utterance opens a new response turn. Any playback already
-        // recorded belongs to the greeting or the previous turn, and keeping it
-        // would make this turn's time-to-first-audio negative.
+        // A new user utterance opens a new response turn. Any playback/token
+        // timing already recorded belongs to the greeting or the previous
+        // turn, and keeping it would make this turn's derived latencies
+        // negative or stale.
         delete record.milestones.agent_playback_start;
+        delete record.milestones.llm_first_token;
+        delete record.milestones.tts_first_chunk;
         record.latencyMetrics.agentPlaybackStart = undefined;
+        record.latencyMetrics.llmFirstToken = undefined;
+        record.latencyMetrics.ttsFirstChunk = undefined;
         break;
       case 'user_speech_end':
         record.latencyMetrics.userSpeechEnd = now;
@@ -63,11 +68,17 @@ export class PerformanceService {
       case 'llm_end':
         record.latencyMetrics.llmEnd = now;
         break;
+      case 'llm_first_token':
+        record.latencyMetrics.llmFirstToken = now;
+        break;
       case 'tts_start':
         record.latencyMetrics.ttsStart = now;
         break;
       case 'tts_end':
         record.latencyMetrics.ttsEnd = now;
+        break;
+      case 'tts_first_chunk':
+        record.latencyMetrics.ttsFirstChunk = now;
         break;
       case 'agent_playback_start':
         record.latencyMetrics.agentPlaybackStart = now;
@@ -82,11 +93,17 @@ export class PerformanceService {
   }
 
   /**
-   * Called after each completed agent response turn (TTS done, not interrupted).
-   * Stores the turn's totalResponseLatencyMs for p50/p95 computation at call end.
-   * Returns the per-turn latency data for emitting as a latency_snapshot event.
+   * Called after each agent response turn ends, completed or interrupted.
+   * A completed turn's totalResponseLatencyMs feeds p50/p95 at call end; an
+   * interrupted turn's is tracked separately (interruptedTurnLatencies) so
+   * it never silently blends into that pool — a truncated turn isn't the
+   * same measurement as a full response. Returns the per-turn latency data
+   * for emitting as a latency_snapshot event either way.
    */
-  commitTurnLatency(callId: string): {
+  commitTurnLatency(
+    callId: string,
+    interrupted = false,
+  ): {
     sttLatencyMs?: number;
     llmLatencyMs?: number;
     ttsLatencyMs?: number;
@@ -97,17 +114,23 @@ export class PerformanceService {
 
     const metrics = this.calculateLatency(record);
     if (metrics.totalResponseLatencyMs !== undefined) {
-      record.turnLatencies = record.turnLatencies ?? [];
-      record.turnLatencies.push(metrics.totalResponseLatencyMs);
+      if (interrupted) {
+        record.interruptedTurnLatencies = record.interruptedTurnLatencies ?? [];
+        record.interruptedTurnLatencies.push(metrics.totalResponseLatencyMs);
+      } else {
+        record.turnLatencies = record.turnLatencies ?? [];
+        record.turnLatencies.push(metrics.totalResponseLatencyMs);
+      }
     }
 
     // Reset per-turn milestones so next turn starts clean.
     record.milestones = {};
     record.latencyMetrics = {
-      // Preserve accumulated p50/p95 fields across turns.
+      // Preserve accumulated p50/p95/interrupted-count fields across turns.
       p50ResponseLatencyMs: record.latencyMetrics.p50ResponseLatencyMs,
       p95ResponseLatencyMs: record.latencyMetrics.p95ResponseLatencyMs,
       turnsWithLatency: record.latencyMetrics.turnsWithLatency,
+      interruptedTurns: record.interruptedTurnLatencies?.length,
     };
 
     return {
@@ -128,8 +151,11 @@ export class PerformanceService {
 
     const current = this.calculateLatency(record);
     const turns = record.turnLatencies ?? [];
+    const interruptedTurns = record.interruptedTurnLatencies?.length;
 
-    if (turns.length === 0) return current;
+    if (turns.length === 0) {
+      return interruptedTurns ? { ...current, interruptedTurns } : current;
+    }
 
     const sorted = [...turns].sort((a, b) => a - b);
     const p50 = percentile(sorted, 50);
@@ -140,6 +166,7 @@ export class PerformanceService {
       p50ResponseLatencyMs: p50,
       p95ResponseLatencyMs: p95,
       turnsWithLatency: turns.length,
+      interruptedTurns,
     };
   }
 
@@ -155,8 +182,16 @@ export class PerformanceService {
       metrics.llmLatencyMs = m.llm_end - m.llm_start;
     }
 
+    if (m.llm_start && m.llm_first_token) {
+      metrics.llmTimeToFirstTokenMs = m.llm_first_token - m.llm_start;
+    }
+
     if (m.tts_start && m.tts_end) {
       metrics.ttsLatencyMs = m.tts_end - m.tts_start;
+    }
+
+    if (m.tts_start && m.tts_first_chunk) {
+      metrics.ttsTimeToFirstChunkMs = m.tts_first_chunk - m.tts_start;
     }
 
     // Playback recorded before the user finished speaking cannot be a response

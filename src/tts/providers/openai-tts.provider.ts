@@ -2,6 +2,8 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
+import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
+import { readBodyChunks } from '../../common/utils/read-body-chunks';
 
 const OPENAI_VALID_VOICES = new Set([
   'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'ash', 'sage', 'coral',
@@ -17,6 +19,8 @@ export class OpenAiTtsProvider implements TtsProvider {
   async synthesizeSpeech(
     request: TtsRequest,
     apiKey?: string,
+    signal?: AbortSignal,
+    onChunk?: (chunk: Buffer) => void,
   ): Promise<TtsResult> {
     const key = apiKey ?? this.configService.get<string>('openai.apiKey');
     const sampleRate = request.sampleRate ?? 24000;
@@ -33,33 +37,38 @@ export class OpenAiTtsProvider implements TtsProvider {
       };
     }
 
-    const response = await fetch('https://api.openai.com/v1/audio/speech', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${key}`,
-        'Content-Type': 'application/json',
+    const response = await fetchWithRetry(
+      'https://api.openai.com/v1/audio/speech',
+      {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${key}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model: 'tts-1',
+          input: request.text,
+          voice: (() => {
+            if (request.voiceId && !OPENAI_VALID_VOICES.has(request.voiceId)) {
+              this.logger.warn(`voiceId "${request.voiceId}" is not a valid OpenAI voice — falling back to alloy`);
+              return 'alloy';
+            }
+            return request.voiceId ?? 'alloy';
+          })(),
+          response_format: 'pcm',
+        }),
       },
-      body: JSON.stringify({
-        model: 'tts-1',
-        input: request.text,
-        voice: (() => {
-          if (request.voiceId && !OPENAI_VALID_VOICES.has(request.voiceId)) {
-            this.logger.warn(`voiceId "${request.voiceId}" is not a valid OpenAI voice — falling back to alloy`);
-            return 'alloy';
-          }
-          return request.voiceId ?? 'alloy';
-        })(),
-        response_format: 'pcm',
-      }),
-    });
+      { signal },
+    );
 
     if (!response.ok) {
       const errorText = await response.text();
       throw new Error(`OpenAI TTS error (${response.status}): ${errorText}`);
     }
 
-    const arrayBuffer = await response.arrayBuffer();
-    const audio = Buffer.from(arrayBuffer);
+    const audio = response.body
+      ? await readBodyChunks(response.body, onChunk)
+      : Buffer.from(await response.arrayBuffer());
     const durationMs = Math.floor((audio.length / 2 / sampleRate) * 1000);
 
     return {
