@@ -6,14 +6,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { PageHeader } from '@/components/layout/AppShell';
 import { Badge } from '@/components/ui/Badge';
 import { updateCallReview, type CallSummary } from '@/lib/api/calls';
-import {
-  formatDuration,
-  formatTime,
-  getAgentName,
-  shortCallId,
-  statusLabel,
-  statusVariant,
-} from '../utils';
+import { formatTime, getAgentName, shortCallId, statusLabel, statusVariant } from '../utils';
 
 export function CallDetailHeader({
   call,
@@ -23,14 +16,8 @@ export function CallDetailHeader({
   /** Called after flag/note is saved, so the caller can refetch the record. */
   onReviewChange?: () => void;
 }) {
-  const [copied, setCopied] = useState(false);
   const agentName = getAgentName(call);
-
-  const copyId = () => {
-    void navigator.clipboard.writeText(call.callId);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
-  };
+  const direction = directionLabel(call.metadata);
 
   return (
     <PageHeader
@@ -51,27 +38,14 @@ export function CallDetailHeader({
       description={
         <span className="inline-flex flex-wrap items-center gap-1.5">
           <span>{formatTime(call.createdAt)}</span>
-          {call.durationMs != null && (
+          {direction && (
             <>
               <span aria-hidden>·</span>
-              <span>{formatDuration(call.durationMs)}</span>
+              <span>{direction}</span>
             </>
           )}
           <span aria-hidden>·</span>
-          <button
-            type="button"
-            onClick={copyId}
-            className="inline-flex items-center gap-1 font-mono text-[var(--fg-body)] transition-colors duration-[120ms] hover:text-[var(--fg-ink)]"
-            title="Copy call ID"
-            aria-label="Copy call ID"
-          >
-            <span>{shortCallId(call.callId)}</span>
-            {copied ? (
-              <Check size={12} strokeWidth={2} style={{ color: 'var(--status-success)' }} />
-            ) : (
-              <Copy size={12} strokeWidth={2} style={{ color: 'var(--fg-muted)' }} />
-            )}
-          </button>
+          <span className="font-mono text-[var(--fg-body)]">{call.callId}</span>
         </span>
       }
       actions={<CallActions call={call} onReviewChange={onReviewChange} />}
@@ -79,12 +53,23 @@ export function CallDetailHeader({
   );
 }
 
+function directionLabel(metadata?: Record<string, string | number | boolean>): string | null {
+  const direction = metadata?.direction;
+  const channel = metadata?.channel;
+  if (typeof direction !== 'string') return null;
+  const label = direction[0].toUpperCase() + direction.slice(1);
+  return typeof channel === 'string' ? `${label} · ${channel}` : label;
+}
+
 /**
- * What an operator does after reading the page (priority 4): flag it for a
- * teammate, leave a note, or hand someone a link/the audio. Re-running a turn
- * against a different model is out of scope for this pass — it triggers a
- * live, billed LLM call rather than a read of data that already exists, and
- * needs its own model-picker and cost-confirmation UI.
+ * What an operator does after reading the page (priority 4): copy the ID,
+ * pull the recording, flag it for a teammate — the three actions that carry
+ * visual weight here, matching the target layout. Note and Share are real
+ * but secondary, so they sit as small muted icon buttons rather than
+ * competing with the three primary ones. Re-running a turn against a
+ * different model is out of scope for this pass — it triggers a live,
+ * billed LLM call rather than a read of data that already exists, and needs
+ * its own model-picker and cost-confirmation UI.
  */
 function CallActions({
   call,
@@ -96,6 +81,7 @@ function CallActions({
   const [saving, setSaving] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [noteDraft, setNoteDraft] = useState(call.note ?? '');
+  const [idCopied, setIdCopied] = useState(false);
   const [linkCopied, setLinkCopied] = useState(false);
 
   const toggleFlag = async () => {
@@ -119,6 +105,12 @@ function CallActions({
     }
   };
 
+  const copyId = () => {
+    void navigator.clipboard.writeText(call.callId);
+    setIdCopied(true);
+    setTimeout(() => setIdCopied(false), 1500);
+  };
+
   const copyLink = () => {
     const url = `${window.location.origin}/calls/${call.callId}`;
     void navigator.clipboard.writeText(url);
@@ -130,51 +122,60 @@ function CallActions({
     <div className="relative flex items-center gap-1.5">
       <button
         type="button"
-        onClick={() => void toggleFlag()}
-        disabled={saving}
-        className="btn btn--ghost btn--sm"
-        aria-pressed={call.flagged ?? false}
-        title={call.flagged ? 'Remove flag' : 'Flag for review'}
-      >
-        <Flag
-          size={14}
-          strokeWidth={2}
-          aria-hidden="true"
-          style={call.flagged ? { color: 'var(--status-warning)', fill: 'var(--status-warning)' } : undefined}
-        />
-        {call.flagged ? 'Flagged' : 'Flag'}
-      </button>
-
-      <button
-        type="button"
         onClick={() => setNoteOpen((v) => !v)}
-        className="btn btn--ghost btn--sm"
+        className="icon-btn focus-inset"
         aria-expanded={noteOpen}
+        aria-label="Add a note"
         title="Add a note"
       >
-        <StickyNote size={14} strokeWidth={2} aria-hidden="true" />
-        Note{call.note ? ' ·' : ''}
+        <StickyNote
+          size={15}
+          strokeWidth={2}
+          aria-hidden="true"
+          style={call.note ? { color: 'var(--fg-ink)' } : undefined}
+        />
+      </button>
+
+      <button type="button" onClick={copyLink} className="icon-btn focus-inset" aria-label="Copy link to this call" title="Copy link to this call">
+        {linkCopied ? (
+          <Check size={15} strokeWidth={2} style={{ color: 'var(--status-success)' }} />
+        ) : (
+          <Link2 size={15} strokeWidth={2} aria-hidden="true" />
+        )}
+      </button>
+
+      <span aria-hidden className="mx-0.5 h-5 w-px" style={{ background: 'var(--line-hairline)' }} />
+
+      <button type="button" onClick={copyId} className="btn btn--secondary btn--sm">
+        {idCopied ? (
+          <Check size={14} strokeWidth={2} style={{ color: 'var(--status-success)' }} />
+        ) : (
+          <Copy size={14} strokeWidth={2} aria-hidden="true" />
+        )}
+        {idCopied ? 'Copied' : 'Copy ID'}
       </button>
 
       {call.recordingUrl && (
         <a
           href={`/api/calls/${encodeURIComponent(call.callId)}/recording`}
           download={`${call.callId}.wav`}
-          className="btn btn--ghost btn--sm"
-          title="Download recording"
+          className="btn btn--secondary btn--sm"
         >
           <Download size={14} strokeWidth={2} aria-hidden="true" />
-          Download
+          Download audio
         </a>
       )}
 
-      <button type="button" onClick={copyLink} className="btn btn--ghost btn--sm" title="Copy link to this call">
-        {linkCopied ? (
-          <Check size={14} strokeWidth={2} style={{ color: 'var(--status-success)' }} />
-        ) : (
-          <Link2 size={14} strokeWidth={2} aria-hidden="true" />
-        )}
-        {linkCopied ? 'Copied' : 'Share'}
+      <button
+        type="button"
+        onClick={() => void toggleFlag()}
+        disabled={saving}
+        className={call.flagged ? 'btn btn--primary btn--sm' : 'btn btn--secondary btn--sm'}
+        aria-pressed={call.flagged ?? false}
+        title={call.flagged ? 'Remove flag' : 'Flag for review'}
+      >
+        <Flag size={14} strokeWidth={2} aria-hidden="true" />
+        {call.flagged ? 'Flagged' : 'Flag call'}
       </button>
 
       <AnimatePresence>

@@ -242,7 +242,7 @@ export function latencyColor(ms: number): string {
 export function latencyStateLabel(state: LatencyState): string {
   switch (state) {
     case 'good':
-      return 'Good';
+      return 'Normal';
     case 'warning':
       return 'Elevated';
     case 'slow':
@@ -315,6 +315,33 @@ export function costRows(cost: CallCost): {
       color: 'var(--fg-muted)',
     },
   ];
+}
+
+/**
+ * Conversation outcome for the vitals strip — distinct from `status` (did the
+ * pipeline throw). Derived from status + endedBy, which are both already on
+ * the record, rather than a fabricated classification.
+ */
+export function callOutcome(call: CallSummary): { label: string; detail: string } {
+  if (call.status === 'in_progress') return { label: 'In progress', detail: 'call ongoing' };
+  if (call.status === 'error') {
+    const last = call.errors[call.errors.length - 1];
+    return { label: 'Failed', detail: last ? truncate(last, 40) : 'pipeline error' };
+  }
+  if (call.endedBy === 'agent') return { label: 'Resolved', detail: 'agent ended the call' };
+  if (call.endedBy === 'participant') return { label: 'Completed', detail: 'caller ended the call' };
+  if (call.endedBy === 'timeout') return { label: 'Timed out', detail: 'no response from caller' };
+  return { label: 'Completed', detail: 'call ended' };
+}
+
+function truncate(s: string, n: number): string {
+  return s.length > n ? `${s.slice(0, n - 1)}…` : s;
+}
+
+/** Cost per minute of call time, for the vitals strip's cost cell. */
+export function costPerMinute(usd: number, durationMs: number | undefined): number | null {
+  if (!durationMs || durationMs <= 0) return null;
+  return usd / (durationMs / 60_000);
 }
 
 /** Seconds from call start for a transcript timestamp (for audio seek). */

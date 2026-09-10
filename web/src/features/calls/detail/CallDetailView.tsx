@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 import { AlertCircle, Loader2 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/AppShell';
+import { Tabs } from '@/components/ui/Tabs';
 import { useCallDetail } from './useCallDetail';
 import { hasLatency, offsetSeconds, shortCallId } from './utils';
 import { CallDetailHeader } from './components/CallDetailHeader';
@@ -13,8 +14,9 @@ import { CallPerformance } from './components/CallPerformance';
 import { CallCostBreakdown } from './components/CallCostBreakdown';
 import { CallTranscriptPanel } from './components/CallTranscriptPanel';
 import { CallAudioPlayer } from './components/CallAudioPlayer';
+import { CallVitalsStrip } from './components/CallVitalsStrip';
 
-type MobileTab = 'details' | 'overview' | 'transcript';
+type InspectorTab = 'performance' | 'cost' | 'setup';
 
 const HAIRLINE = '1px solid var(--line-hairline)';
 
@@ -30,7 +32,6 @@ export function CallDetailView({ callId }: { callId: string }) {
     error,
     reload,
   } = useCallDetail(callId);
-  const [mobileTab, setMobileTab] = useState<MobileTab>('overview');
   const [currentTime, setCurrentTime] = useState(0);
   const [seekRequest, setSeekRequest] = useState<number | null>(null);
 
@@ -57,141 +58,112 @@ export function CallDetailView({ callId }: { callId: string }) {
     call.analysis && (call.analysis.summary || call.analysis.sentiment);
   const showPerf = hasLatency(call.latencyMetrics);
 
-  const centerPanel = (
-    <div className="flex flex-col gap-8 p-5">
-      {analysisVisible && call.analysis && <CallOverview analysis={call.analysis} />}
-      {showPerf && (
-        <CallPerformance
-          metrics={call.latencyMetrics}
-          agentBaseline={agentBaseline}
-          fleetBaseline={fleetBaseline}
-        />
-      )}
-      {call.cost && <CallCostBreakdown cost={call.cost} />}
-    </div>
-  );
-
-  const transcript = (
-    <CallTranscriptPanel
-      timeline={timeline}
-      agentName={agentName}
-      callStartMs={call.createdAt}
-      status={call.status}
-      language={call.agentSnapshot?.language}
-      currentTimeSec={currentTime}
-      onSeek={onSeek}
-      callId={callId}
-      agentId={call.agentId}
-      turnLatencies={turnLatencies}
-    />
-  );
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       <CallDetailHeader call={call} onReviewChange={reload} />
       <CallStatusBanner status={call.status} endedBy={call.endedBy} errors={call.errors} />
 
-      <div className="flex min-h-0 flex-1 flex-col px-8 py-5">
-        {/* Mobile tabs — same control vocabulary as the rest of the app */}
-        <div
-          className="tabs mb-4 flex-none lg:hidden"
-          role="tablist"
-          aria-label="Call sections"
-        >
-          {(
-            [
-              { id: 'details' as const, label: 'Details' },
-              { id: 'overview' as const, label: 'Overview' },
-              { id: 'transcript' as const, label: 'Transcript' },
-            ] as const
-          ).map((t) => {
-            const on = mobileTab === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="tab"
-                id={`call-tab-${t.id}`}
-                aria-selected={on}
-                aria-controls={`call-panel-${t.id}`}
-                onClick={() => setMobileTab(t.id)}
-                className="tab"
-                data-active={on || undefined}
-              >
-                {t.label}
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-8 py-5 lg:overflow-hidden">
+        <CallVitalsStrip call={call} agentBaseline={agentBaseline} />
 
-        {/* Workspace — hairline and radius, never a shadow */}
-        <div
-          className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg"
-          style={{ border: HAIRLINE, background: 'var(--surface-card)' }}
-        >
-          <div className="hidden min-h-0 flex-1 lg:flex">
-            <div
-              className="min-h-0 w-[280px] flex-none overflow-hidden xl:w-[300px]"
-              style={{ borderRight: HAIRLINE }}
-            >
-              <CallDetailsSidebar call={call} />
+        {analysisVisible && call.analysis && <CallOverview analysis={call.analysis} />}
+
+        <div className="flex min-h-0 flex-1 flex-col gap-4 lg:flex-row">
+          {/* Left — transcript, with the audio player docked to its bottom */}
+          <div
+            className="flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-lg lg:min-h-0"
+            style={{ border: HAIRLINE, background: 'var(--surface-card)' }}
+          >
+            <div className="min-h-0 flex-1">
+              <CallTranscriptPanel
+                timeline={timeline}
+                agentName={agentName}
+                callStartMs={call.createdAt}
+                status={call.status}
+                language={call.agentSnapshot?.language}
+                currentTimeSec={currentTime}
+                onSeek={onSeek}
+                callId={callId}
+                agentId={call.agentId}
+                turnLatencies={turnLatencies}
+              />
             </div>
-            <div
-              className="min-h-0 min-w-0 flex-1 overflow-y-auto"
-              style={{ borderRight: HAIRLINE }}
-            >
-              {centerPanel}
-            </div>
-            <div className="flex min-h-0 w-[380px] flex-none flex-col overflow-hidden xl:w-[420px]">
-              {transcript}
-            </div>
+            <CallAudioPlayer
+              callId={callId}
+              hasRecording={Boolean(call.recordingUrl)}
+              currentTime={currentTime}
+              onTimeUpdate={setCurrentTime}
+              seekRequest={seekRequest}
+              onSeekHandled={onSeekHandled}
+              turnMarkers={turnMarkers}
+            />
           </div>
 
-          <div className="min-h-0 flex-1 overflow-hidden lg:hidden">
-            {mobileTab === 'details' && (
-              <div
-                role="tabpanel"
-                id="call-panel-details"
-                aria-labelledby="call-tab-details"
-                className="h-full overflow-y-auto"
-              >
-                <CallDetailsSidebar call={call} />
-              </div>
-            )}
-            {mobileTab === 'overview' && (
-              <div
-                role="tabpanel"
-                id="call-panel-overview"
-                aria-labelledby="call-tab-overview"
-                className="h-full overflow-y-auto"
-              >
-                {centerPanel}
-              </div>
-            )}
-            {mobileTab === 'transcript' && (
-              <div
-                role="tabpanel"
-                id="call-panel-transcript"
-                aria-labelledby="call-tab-transcript"
-                className="h-full"
-              >
-                {transcript}
-              </div>
-            )}
+          {/* Right — tabbed inspector */}
+          <div
+            className="flex min-h-0 w-full flex-none flex-col overflow-hidden rounded-lg lg:w-[380px] xl:w-[420px]"
+            style={{ border: HAIRLINE, background: 'var(--surface-card)' }}
+          >
+            <InspectorTabs call={call} showPerf={showPerf} agentBaseline={agentBaseline} fleetBaseline={fleetBaseline} />
           </div>
-
-          <CallAudioPlayer
-            callId={callId}
-            hasRecording={Boolean(call.recordingUrl)}
-            currentTime={currentTime}
-            onTimeUpdate={setCurrentTime}
-            seekRequest={seekRequest}
-            onSeekHandled={onSeekHandled}
-            turnMarkers={turnMarkers}
-          />
         </div>
       </div>
     </div>
+  );
+}
+
+function InspectorTabs({
+  call,
+  showPerf,
+  agentBaseline,
+  fleetBaseline,
+}: {
+  call: NonNullable<ReturnType<typeof useCallDetail>['call']>;
+  showPerf: boolean;
+  agentBaseline: ReturnType<typeof useCallDetail>['agentBaseline'];
+  fleetBaseline: ReturnType<typeof useCallDetail>['fleetBaseline'];
+}) {
+  const [tab, setTab] = useState<InspectorTab>(showPerf ? 'performance' : call.cost ? 'cost' : 'setup');
+
+  return (
+    <>
+      <div className="flex-none px-3 pt-2">
+        <Tabs
+          label="Call inspector"
+          value={tab}
+          onChange={setTab}
+          tabs={[
+            { id: 'performance', label: 'Performance' },
+            { id: 'cost', label: 'Cost' },
+            { id: 'setup', label: 'Setup' },
+          ]}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto p-4">
+        {tab === 'performance' &&
+          (showPerf ? (
+            <CallPerformance
+              metrics={call.latencyMetrics}
+              agentSnapshot={call.agentSnapshot}
+              agentBaseline={agentBaseline}
+              fleetBaseline={fleetBaseline}
+            />
+          ) : (
+            <p className="text-caption" style={{ color: 'var(--fg-muted)' }}>
+              No latency data recorded for this call yet.
+            </p>
+          ))}
+        {tab === 'cost' &&
+          (call.cost ? (
+            <CallCostBreakdown cost={call.cost} />
+          ) : (
+            <p className="text-caption" style={{ color: 'var(--fg-muted)' }}>
+              No cost data recorded for this call yet.
+            </p>
+          ))}
+        {tab === 'setup' && <CallDetailsSidebar call={call} />}
+      </div>
+    </>
   );
 }
 
