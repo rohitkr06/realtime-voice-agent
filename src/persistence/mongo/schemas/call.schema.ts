@@ -67,6 +67,15 @@ export class CallEntity {
   @Prop()
   recordingUrl?: string;
 
+  @Prop({ default: false })
+  flagged?: boolean;
+
+  @Prop()
+  flaggedAt?: number;
+
+  @Prop()
+  note?: string;
+
   @Prop({ required: true })
   createdAt!: number;
 

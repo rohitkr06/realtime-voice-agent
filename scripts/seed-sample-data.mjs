@@ -128,7 +128,7 @@ async function seedAgents(db, agents) {
     } else {
       await db
         .collection('agents')
-        .insertOne({ ...fields, createdAt: now, updatedAt: now });
+        .insertOne({ ...fields, ownerId: process.env.SAMPLE_OWNER_ID, createdAt: now, updatedAt: now });
       inserted += 1;
     }
 
@@ -342,6 +342,7 @@ function buildCall(scenario, agent) {
   const call = {
     callId: scenario.callId,
     roomName: roomFor(scenario),
+    ownerId: process.env.SAMPLE_OWNER_ID,
     participantId: 'user',
     agentId: scenario.agentId,
     agentSnapshot: {

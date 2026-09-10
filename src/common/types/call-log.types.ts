@@ -144,4 +144,9 @@ export interface CallRecord {
   logs: CallLogEntry[];
   latencyMetrics: LatencyMetrics;
   errors: string[];
+  /** Operator-set "needs review" marker. */
+  flagged?: boolean;
+  flaggedAt?: number;
+  /** Free-text operator note. */
+  note?: string;
 }
