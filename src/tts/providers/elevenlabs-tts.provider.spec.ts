@@ -46,7 +46,7 @@ describe('ElevenLabsTtsProvider', () => {
   });
 
   it('forwards raw PCM chunks via onChunk with no decode step (no MP3/ffmpeg involved)', async () => {
-    global.fetch = jest.fn(async () => pcmStreamResponse([[1, 2], [3, 4, 5]])) as any;
+    global.fetch = jest.fn(async () => pcmStreamResponse([[1, 2], [3, 4, 5, 6]])) as any;
 
     const provider = new ElevenLabsTtsProvider(configService);
     const seen: Buffer[] = [];
@@ -57,8 +57,11 @@ describe('ElevenLabsTtsProvider', () => {
       (chunk) => seen.push(chunk),
     );
 
-    expect(seen.map((b) => Array.from(b))).toEqual([[1, 2], [3, 4, 5]]);
-    expect(Array.from(result.audio)).toEqual([1, 2, 3, 4, 5]);
+    // read-body-chunks.spec.ts covers odd/misaligned chunk realignment in
+    // depth — here both chunks are already even-length, so they pass
+    // through unchanged; this just confirms the wiring end to end.
+    expect(seen.map((b) => Array.from(b))).toEqual([[1, 2], [3, 4, 5, 6]]);
+    expect(Array.from(result.audio)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(result.format).toBe('pcm');
     expect(result.sampleRate).toBe(24000);
   });
