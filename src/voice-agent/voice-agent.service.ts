@@ -896,14 +896,26 @@ export class VoiceAgentService {
     try {
       await this.processUserUtterance(roomName, utterance);
     } catch (error) {
-      const message = (error as Error).message;
-      this.setStatus(context, 'error');
-      session.error = message;
-      await this.callLogsService.appendLog(session.callId, 'error', {
-        roomName: roomName,
-        error: message,
-      });
-      this.logger.error(`[${session.callId}] Pipeline error: ${message}`);
+      const err = error as Error;
+      // A turn cancelled by our own AbortController (barge-in, a superseding
+      // turn, or the session tearing down because the participant left)
+      // rejects with AbortError — that's cancellation working as intended,
+      // not a pipeline failure. Don't mark the session/call errored for it,
+      // and don't log it at error severity.
+      if (err.name === 'AbortError') {
+        this.logger.log(
+          `[${session.callId}] Turn cancelled (${err.message}) — expected, not a pipeline error`,
+        );
+      } else {
+        const message = err.message;
+        this.setStatus(context, 'error');
+        session.error = message;
+        await this.callLogsService.appendLog(session.callId, 'error', {
+          roomName: roomName,
+          error: message,
+        });
+        this.logger.error(`[${session.callId}] Pipeline error: ${message}`);
+      }
     } finally {
       context.isProcessingTurn = false;
       if (session.status !== 'error' && session.status !== 'stopped') {
