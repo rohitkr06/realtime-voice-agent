@@ -1,5 +1,6 @@
 import type {
   CallCost,
+  CallEvent,
   CallSummary,
   TranscriptEntry,
   ToolCallRecord,
@@ -12,6 +13,8 @@ export type TimelineMessage = {
   role: 'user' | 'assistant';
   text: string;
   ts: number;
+  /** Which completed agent turn this closes out — matches latency_snapshot events. */
+  turnIndex?: number;
 };
 
 export type TimelineTool = {
@@ -71,6 +74,7 @@ function normalizeMessages(entries: TranscriptEntry[]): TimelineMessage[] {
     if (sameTurn) {
       prev.text = mergeText(prev.text, text);
       prev.lastTs = e.timestamp;
+      prev.turnIndex = prev.turnIndex ?? e.turnIndex;
     } else {
       out.push({
         kind: 'message',
@@ -78,6 +82,7 @@ function normalizeMessages(entries: TranscriptEntry[]): TimelineMessage[] {
         role: e.role,
         text,
         ts: e.timestamp,
+        turnIndex: e.turnIndex,
         lastTs: e.timestamp,
       });
     }
@@ -317,4 +322,50 @@ export function offsetSeconds(ts: number, callStartMs: number): number {
   const delta = ts - callStartMs;
   if (!Number.isFinite(delta) || delta < 0) return 0;
   return delta / 1000;
+}
+
+export type TurnLatency = {
+  sttLatencyMs?: number;
+  llmLatencyMs?: number;
+  ttsLatencyMs?: number;
+  totalResponseLatencyMs?: number;
+};
+
+/**
+ * Per-turn STT/LLM/TTS split, keyed by turnIndex — sourced from the
+ * `latency_snapshot` events already embedded in a call's `logs`. No extra
+ * request: this data is persisted per-turn today, just never surfaced.
+ */
+export function buildTurnLatencyMap(logs: CallEvent[]): Map<number, TurnLatency> {
+  const out = new Map<number, TurnLatency>();
+  for (const log of logs) {
+    if (log.step !== 'latency_snapshot' || !log.data || typeof log.data !== 'object') continue;
+    const data = log.data as Record<string, unknown>;
+    const turnIndex = data.turnIndex;
+    if (typeof turnIndex !== 'number') continue;
+    out.set(turnIndex, {
+      sttLatencyMs: numOrUndef(data.sttLatencyMs),
+      llmLatencyMs: numOrUndef(data.llmLatencyMs),
+      ttsLatencyMs: numOrUndef(data.ttsLatencyMs),
+      totalResponseLatencyMs: numOrUndef(data.totalResponseLatencyMs),
+    });
+  }
+  return out;
+}
+
+function numOrUndef(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+/** Ink-ramp segment widths for a turn's STT/LLM/TTS split — mirrors the cost
+ * breakdown bar: identity is carried by position/label, not hue, since these
+ * three series are chrome around the transcript, not a product visual. */
+export function turnLatencySegments(
+  t: TurnLatency,
+): { label: string; ms: number; color: string }[] {
+  return [
+    { label: 'STT', ms: t.sttLatencyMs ?? 0, color: 'var(--fg-ink)' },
+    { label: 'LLM', ms: t.llmLatencyMs ?? 0, color: 'var(--fg-body)' },
+    { label: 'TTS', ms: t.ttsLatencyMs ?? 0, color: 'var(--fg-muted)' },
+  ].filter((s) => s.ms > 0);
 }

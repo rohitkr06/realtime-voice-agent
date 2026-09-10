@@ -1,7 +1,8 @@
 'use client';
 
+import { DeltaChip } from '@/components/charts/StatTile';
 import { Panel, Section } from '@/components/ui/Section';
-import type { CallSummary } from '@/lib/api/calls';
+import type { CallSummary, LatencyAnalytics, StatDelta } from '@/lib/api/calls';
 import {
   formatLatencyMs,
   latencyBarPct,
@@ -17,10 +18,25 @@ type MetricDef = {
   tip: string;
 };
 
+function toDelta(current: number | undefined, baseline: number | null | undefined): StatDelta | null {
+  if (current == null || baseline == null) return null;
+  const absolute = current - baseline;
+  return {
+    current,
+    previous: baseline,
+    absolute,
+    pct: baseline !== 0 ? Math.round((absolute / baseline) * 100) : null,
+  };
+}
+
 export function CallPerformance({
   metrics,
+  agentBaseline,
+  fleetBaseline,
 }: {
   metrics: CallSummary['latencyMetrics'];
+  agentBaseline?: LatencyAnalytics | null;
+  fleetBaseline?: LatencyAnalytics | null;
 }) {
   const bars: MetricDef[] = [
     {
@@ -50,6 +66,9 @@ export function CallPerformance({
   ].filter((b) => b.value != null);
 
   if (bars.length === 0) return null;
+
+  const agentDelta = toDelta(metrics.totalResponseLatencyMs, agentBaseline?.percentiles?.p50 ?? null);
+  const fleetDelta = toDelta(metrics.totalResponseLatencyMs, fleetBaseline?.percentiles?.p50 ?? null);
 
   return (
     <Section title="Performance">
@@ -100,9 +119,11 @@ export function CallPerformance({
 
         {(metrics.p50ResponseLatencyMs != null ||
           metrics.p95ResponseLatencyMs != null ||
-          metrics.turnsWithLatency != null) && (
+          metrics.turnsWithLatency != null ||
+          agentDelta ||
+          fleetDelta) && (
           <div
-            className="mt-4 flex flex-wrap gap-x-4 gap-y-1 pt-3 text-caption"
+            className="mt-4 flex flex-wrap gap-x-4 gap-y-1.5 pt-3 text-caption"
             style={{
               borderTop: '1px solid var(--line-hairline)',
               color: 'var(--fg-muted)',
@@ -128,6 +149,20 @@ export function CallPerformance({
               <span>
                 across {metrics.turnsWithLatency}{' '}
                 {metrics.turnsWithLatency === 1 ? 'turn' : 'turns'}
+              </span>
+            )}
+            {/* Comparison context (priority 3) — an absolute number means
+                little on its own; this is what makes "4.0s" legible. */}
+            {agentDelta && (
+              <span className="inline-flex items-center gap-1">
+                vs this agent&apos;s 30-day median
+                <DeltaChip delta={agentDelta} lowerIsBetter title="Total latency vs. this agent's median over the last 30 days" />
+              </span>
+            )}
+            {fleetDelta && (
+              <span className="inline-flex items-center gap-1">
+                vs fleet median
+                <DeltaChip delta={fleetDelta} lowerIsBetter title="Total latency vs. the fleet-wide median over the last 30 days" />
               </span>
             )}
           </div>

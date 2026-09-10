@@ -1,11 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useCallback, useState } from 'react';
-import { AlertCircle } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
+import { AlertCircle, Loader2 } from 'lucide-react';
 import { PageHeader } from '@/components/layout/AppShell';
 import { useCallDetail } from './useCallDetail';
-import { hasLatency, shortCallId } from './utils';
+import { hasLatency, offsetSeconds, shortCallId } from './utils';
 import { CallDetailHeader } from './components/CallDetailHeader';
 import { CallDetailsSidebar } from './components/CallDetailsSidebar';
 import { CallOverview } from './components/CallOverview';
@@ -19,7 +19,17 @@ type MobileTab = 'details' | 'overview' | 'transcript';
 const HAIRLINE = '1px solid var(--line-hairline)';
 
 export function CallDetailView({ callId }: { callId: string }) {
-  const { call, timeline, agentName, loading, error } = useCallDetail(callId);
+  const {
+    call,
+    timeline,
+    turnLatencies,
+    agentBaseline,
+    fleetBaseline,
+    agentName,
+    loading,
+    error,
+    reload,
+  } = useCallDetail(callId);
   const [mobileTab, setMobileTab] = useState<MobileTab>('overview');
   const [currentTime, setCurrentTime] = useState(0);
   const [seekRequest, setSeekRequest] = useState<number | null>(null);
@@ -30,6 +40,13 @@ export function CallDetailView({ callId }: { callId: string }) {
   }, []);
 
   const onSeekHandled = useCallback(() => setSeekRequest(null), []);
+
+  const turnMarkers = useMemo(() => {
+    if (!call) return [];
+    return timeline
+      .filter((i) => i.kind === 'message' && i.role === 'assistant')
+      .map((i) => offsetSeconds(i.ts, call.createdAt));
+  }, [timeline, call]);
 
   if (loading) return <DetailSkeleton callId={callId} />;
   if (error || !call) {
@@ -43,7 +60,13 @@ export function CallDetailView({ callId }: { callId: string }) {
   const centerPanel = (
     <div className="flex flex-col gap-8 p-5">
       {analysisVisible && call.analysis && <CallOverview analysis={call.analysis} />}
-      {showPerf && <CallPerformance metrics={call.latencyMetrics} />}
+      {showPerf && (
+        <CallPerformance
+          metrics={call.latencyMetrics}
+          agentBaseline={agentBaseline}
+          fleetBaseline={fleetBaseline}
+        />
+      )}
       {call.cost && <CallCostBreakdown cost={call.cost} />}
     </div>
   );
@@ -59,12 +82,14 @@ export function CallDetailView({ callId }: { callId: string }) {
       onSeek={onSeek}
       callId={callId}
       agentId={call.agentId}
+      turnLatencies={turnLatencies}
     />
   );
 
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <CallDetailHeader call={call} />
+      <CallDetailHeader call={call} onReviewChange={reload} />
+      <CallStatusBanner status={call.status} endedBy={call.endedBy} errors={call.errors} />
 
       <div className="flex min-h-0 flex-1 flex-col px-8 py-5">
         {/* Mobile tabs — same control vocabulary as the rest of the app */}
@@ -162,9 +187,58 @@ export function CallDetailView({ callId }: { callId: string }) {
             onTimeUpdate={setCurrentTime}
             seekRequest={seekRequest}
             onSeekHandled={onSeekHandled}
+            turnMarkers={turnMarkers}
           />
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Failure-state surfacing (priority 5): an errored or still-processing call
+ * needs its own signal near the top — buried in the sidebar it reads as a
+ * healthy call with quiet detail rows, which is the wrong impression to give
+ * first. A completed call renders nothing here.
+ */
+function CallStatusBanner({
+  status,
+  endedBy,
+  errors,
+}: {
+  status: 'in_progress' | 'completed' | 'error';
+  endedBy?: string;
+  errors: string[];
+}) {
+  if (status === 'completed') return null;
+
+  if (status === 'in_progress') {
+    return (
+      <div
+        className="flex flex-none items-center gap-2 px-8 py-2 text-caption"
+        style={{ background: 'var(--surface-recessed)', borderBottom: HAIRLINE, color: 'var(--fg-body)' }}
+      >
+        <Loader2 size={14} strokeWidth={2} className="animate-spin" aria-hidden="true" />
+        This call is still in progress — the transcript and metrics below will update as it continues.
+      </div>
+    );
+  }
+
+  const detail = errors[errors.length - 1];
+  return (
+    <div
+      className="flex flex-none flex-wrap items-center gap-2 px-8 py-2 text-caption"
+      style={{ background: 'var(--surface-recessed)', borderBottom: HAIRLINE, color: 'var(--status-error)' }}
+    >
+      <AlertCircle size={14} strokeWidth={2} aria-hidden="true" />
+      <span>
+        This call ended in an error{endedBy === 'error' ? '' : ` (ended by ${endedBy ?? 'unknown'})`}.
+      </span>
+      {detail && (
+        <span className="min-w-0 truncate" style={{ color: 'var(--fg-muted)' }}>
+          {detail}
+        </span>
+      )}
     </div>
   );
 }

@@ -49,6 +49,9 @@ export interface CallSummary {
   analysis?: CallAnalysis;
   cost?: CallCost;
   recordingUrl?: string;
+  flagged?: boolean;
+  flaggedAt?: number;
+  note?: string;
   createdAt: number;
   updatedAt: number;
   latencyMetrics: {
@@ -173,6 +176,20 @@ export async function fetchCallDetail(callId: string): Promise<CallSummary & { l
   const res = await fetch(`/api/calls/${encodeURIComponent(callId)}`, { cache: 'no-store' });
   if (!res.ok) throw new Error(`Failed to load call detail (${res.status})`);
   return res.json() as Promise<CallSummary & { logs: CallEvent[]; errors: string[] }>;
+}
+
+/** Flag a call for review and/or attach an operator note. */
+export async function updateCallReview(
+  callId: string,
+  patch: { flagged?: boolean; note?: string },
+): Promise<{ callId: string; flagged?: boolean; flaggedAt?: number; note?: string }> {
+  const res = await fetch(`/api/calls/${encodeURIComponent(callId)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) throw new Error(`Failed to update call (${res.status})`);
+  return res.json() as Promise<{ callId: string; flagged?: boolean; flaggedAt?: number; note?: string }>;
 }
 
 /** Conversation quality, distinct from whether the pipeline threw. */

@@ -107,6 +107,21 @@ export class CallLogsService {
     await this.repository.updateCall(callId, { participantId });
   }
 
+  /** Owner-scoped: throws 404 if the call isn't the caller's before writing. */
+  async updateReviewState(
+    callId: string,
+    ownerId: string,
+    patch: { flagged?: boolean; note?: string },
+  ): Promise<CallRecord> {
+    await this.getByCallId(callId, ownerId);
+    await this.repository.updateCall(callId, {
+      flagged: patch.flagged,
+      flaggedAt: patch.flagged !== undefined ? Date.now() : undefined,
+      note: patch.note,
+    });
+    return this.getByCallId(callId, ownerId);
+  }
+
   /**
    * Stamp the call as finalized with its outcome, exact duration, turn count,
    * and final latency metrics including p50/p95 across all turns.

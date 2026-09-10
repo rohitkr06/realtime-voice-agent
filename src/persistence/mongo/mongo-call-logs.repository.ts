@@ -110,12 +110,22 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     patch: {
       participantId?: string;
       latencyMetrics?: LatencyMetrics;
+      flagged?: boolean;
+      flaggedAt?: number;
+      note?: string;
     },
   ): Promise<void> {
     const $set: Record<string, unknown> = { updatedAt: Date.now() };
 
     if (patch.participantId !== undefined) {
       $set.participantId = patch.participantId;
+    }
+    if (patch.flagged !== undefined) {
+      $set.flagged = patch.flagged;
+      $set.flaggedAt = patch.flaggedAt;
+    }
+    if (patch.note !== undefined) {
+      $set.note = patch.note;
     }
     if (patch.latencyMetrics) {
       const existing = await this.callModel
@@ -227,6 +237,9 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       updatedAt: doc.updatedAt,
       latencyMetrics: (doc.latencyMetrics as LatencyMetrics) ?? {},
       errors: doc.callErrors ?? [],
+      flagged: doc.flagged,
+      flaggedAt: doc.flaggedAt,
+      note: doc.note,
     }));
   }
 
@@ -310,6 +323,9 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       recordingUrl?: string;
       latencyMetrics?: LatencyMetrics;
       callErrors?: string[];
+      flagged?: boolean;
+      flaggedAt?: number;
+      note?: string;
       createdAt: number;
       updatedAt: number;
     },
@@ -345,6 +361,9 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       updatedAt: call.updatedAt,
       latencyMetrics: call.latencyMetrics ?? {},
       errors: call.callErrors ?? [],
+      flagged: call.flagged,
+      flaggedAt: call.flaggedAt,
+      note: call.note,
       logs: events.map((event) => ({
         id: event.eventId,
         callId: event.callId,

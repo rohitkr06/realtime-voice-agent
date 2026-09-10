@@ -34,6 +34,9 @@ export interface CallSummary {
   updatedAt: number;
   latencyMetrics: LatencyMetrics;
   errors: string[];
+  flagged?: boolean;
+  flaggedAt?: number;
+  note?: string;
 }
 
 export interface CallLogsRepository {
@@ -50,6 +53,9 @@ export interface CallLogsRepository {
     patch: {
       participantId?: string;
       latencyMetrics?: LatencyMetrics;
+      flagged?: boolean;
+      flaggedAt?: number;
+      note?: string;
     },
   ): Promise<void>;
   /**
