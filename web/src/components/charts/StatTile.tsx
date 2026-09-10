@@ -52,14 +52,16 @@ export function StatTile({
   );
 }
 
-function DeltaChip({
+export function DeltaChip({
   delta,
   lowerIsBetter,
   format,
+  title,
 }: {
   delta: StatDelta;
   lowerIsBetter: boolean;
   format?: (absolute: number) => string;
+  title?: string;
 }) {
   const { absolute } = delta;
   const flat = Math.abs(absolute) < 1e-9;
@@ -78,7 +80,7 @@ function DeltaChip({
   return (
     <span
       className="inline-flex items-center gap-1 text-[13px]"
-      title="Change vs. the previous period of equal length"
+      title={title ?? 'Change vs. the previous period of equal length'}
     >
       <Icon
         size={12}

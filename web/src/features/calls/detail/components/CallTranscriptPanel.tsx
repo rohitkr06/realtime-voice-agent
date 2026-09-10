@@ -25,11 +25,16 @@ import type { CallStatus } from '@/lib/types/call-log';
 import { createSuggestion } from '@/lib/api/suggestions';
 import {
   firstArgValue,
+  formatLatencyMs,
   formatOffset,
+  latencyColor,
+  latencyState,
   offsetSeconds,
+  turnLatencySegments,
   type TimelineItem,
   type TimelineMessage,
   type TimelineTool,
+  type TurnLatency,
 } from '../utils';
 
 export type SpeakerFilter = 'all' | 'caller' | 'agent';
@@ -101,6 +106,7 @@ export function CallTranscriptPanel({
   onSeek,
   callId,
   agentId,
+  turnLatencies,
 }: {
   timeline: TimelineItem[];
   agentName: string;
@@ -111,6 +117,7 @@ export function CallTranscriptPanel({
   onSeek: (seconds: number) => void;
   callId?: string;
   agentId?: string;
+  turnLatencies?: Map<number, TurnLatency>;
 }) {
   const [query, setQuery] = useState('');
   const [speaker, setSpeaker] = useState<SpeakerFilter>('all');
@@ -311,6 +318,7 @@ export function CallTranscriptPanel({
                   isGreeting={item.id === greetingMessageId}
                   callId={callId}
                   agentId={agentId}
+                  latency={item.turnIndex != null ? turnLatencies?.get(item.turnIndex) : undefined}
                 />
               ) : (
                 <ToolTurn key={item.id} item={item} callStartMs={callStartMs} />
@@ -335,6 +343,7 @@ function MessageTurn({
   isGreeting,
   callId,
   agentId,
+  latency,
 }: {
   item: TimelineMessage;
   agentName: string;
@@ -347,6 +356,7 @@ function MessageTurn({
   isGreeting?: boolean;
   callId?: string;
   agentId?: string;
+  latency?: TurnLatency;
 }) {
   const isAgent = item.role === 'assistant';
   const name = isAgent ? agentName : 'Caller';
@@ -391,6 +401,7 @@ function MessageTurn({
         >
           {offset}
         </button>
+        {isAgent && latency && <TurnLatencyChip latency={latency} />}
         {canSuggest && (
           <button
             type="button"
@@ -426,6 +437,44 @@ function MessageTurn({
         )}
       </AnimatePresence>
     </li>
+  );
+}
+
+/**
+ * Inline per-turn STT/LLM/TTS split — answers "which turns were slow and why"
+ * without leaving the transcript. The mini-bar's segments carry an ink ramp
+ * (same convention as the cost breakdown), not hue; the one color in this
+ * row is the status tint on the total, and only when it's outside "good".
+ */
+function TurnLatencyChip({ latency }: { latency: TurnLatency }) {
+  const total = latency.totalResponseLatencyMs;
+  const segments = turnLatencySegments(latency);
+  const state = latencyState(total);
+  const tint = total != null && state && state !== 'good' ? latencyColor(total) : 'var(--fg-muted)';
+  const tooltip = [
+    latency.sttLatencyMs != null ? `STT ${formatLatencyMs(latency.sttLatencyMs)}` : null,
+    latency.llmLatencyMs != null ? `LLM ${formatLatencyMs(latency.llmLatencyMs)}` : null,
+    latency.ttsLatencyMs != null ? `TTS ${formatLatencyMs(latency.ttsLatencyMs)}` : null,
+  ]
+    .filter(Boolean)
+    .join('  ·  ');
+
+  if (total == null || segments.length === 0) return null;
+
+  return (
+    <span className="inline-flex items-center gap-1.5" title={tooltip || undefined}>
+      <span aria-hidden className="flex h-[3px] w-9 overflow-hidden rounded-pill" style={{ background: 'var(--surface-recessed)' }}>
+        {segments.map((s) => (
+          <span
+            key={s.label}
+            style={{ width: `${(s.ms / (total || 1)) * 100}%`, background: s.color }}
+          />
+        ))}
+      </span>
+      <span className="num text-micro" style={{ color: tint }}>
+        {formatLatencyMs(total)}
+      </span>
+    </span>
   );
 }
 

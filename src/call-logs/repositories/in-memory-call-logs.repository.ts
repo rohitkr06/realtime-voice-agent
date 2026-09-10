@@ -59,6 +59,9 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     patch: {
       participantId?: string;
       latencyMetrics?: LatencyMetrics;
+      flagged?: boolean;
+      flaggedAt?: number;
+      note?: string;
     },
   ): Promise<void> {
     const record = this.byCallId.get(callId);
@@ -72,6 +75,13 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
         ...record.latencyMetrics,
         ...patch.latencyMetrics,
       };
+    }
+    if (patch.flagged !== undefined) {
+      record.flagged = patch.flagged;
+      record.flaggedAt = patch.flaggedAt;
+    }
+    if (patch.note !== undefined) {
+      record.note = patch.note;
     }
     record.updatedAt = Date.now();
   }
@@ -230,5 +240,8 @@ function toSummary(record: CallRecord): CallSummary {
     updatedAt: record.updatedAt,
     latencyMetrics: { ...record.latencyMetrics },
     errors: [...record.errors],
+    flagged: record.flagged,
+    flaggedAt: record.flaggedAt,
+    note: record.note,
   };
 }

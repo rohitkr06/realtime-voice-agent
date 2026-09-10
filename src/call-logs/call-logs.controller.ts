@@ -1,4 +1,6 @@
 import {
+  BadRequestException,
+  Body,
   Controller,
   DefaultValuePipe,
   Get,
@@ -6,6 +8,7 @@ import {
   NotFoundException,
   Param,
   ParseIntPipe,
+  Patch,
   Query,
   Req,
   Res,
@@ -142,7 +145,37 @@ export class CallLogsController {
       logs: record.logs,
       latencyMetrics: record.latencyMetrics,
       errors: record.errors,
+      flagged: record.flagged,
+      flaggedAt: record.flaggedAt,
+      note: record.note,
     };
+  }
+
+  /**
+   * Operator review state: flag for follow-up and/or attach a note.
+   * PATCH /call-logs/:callId  { flagged?: boolean, note?: string }
+   */
+  @Patch(':callId')
+  async updateCall(
+    @CurrentUser() user: AuthUser,
+    @Param('callId') callId: string,
+    @Body() body: { flagged?: unknown; note?: unknown },
+  ) {
+    const patch: { flagged?: boolean; note?: string } = {};
+    if (body.flagged !== undefined) {
+      if (typeof body.flagged !== 'boolean') {
+        throw new BadRequestException('flagged must be a boolean');
+      }
+      patch.flagged = body.flagged;
+    }
+    if (body.note !== undefined) {
+      if (typeof body.note !== 'string' || body.note.length > 2000) {
+        throw new BadRequestException('note must be a string up to 2000 characters');
+      }
+      patch.note = body.note;
+    }
+    const record = await this.callLogsService.updateReviewState(callId, user.userId, patch);
+    return { callId: record.callId, flagged: record.flagged, flaggedAt: record.flaggedAt, note: record.note };
   }
 
   /**

@@ -38,7 +38,7 @@ export function CallDetailsSidebar({ call }: { call: CallSummary }) {
   ].filter(Boolean) as { label: string; value: string }[];
 
   return (
-    <aside className="flex h-full min-h-0 flex-col gap-6 overflow-y-auto p-4">
+    <aside className="flex flex-col gap-6">
       <Section title="Call details">
         <Panel>
           <DataRow label="Agent">{agentName}</DataRow>

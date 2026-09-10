@@ -26,6 +26,7 @@ export function CallAudioPlayer({
   onTimeUpdate,
   seekRequest,
   onSeekHandled,
+  turnMarkers,
 }: {
   callId: string;
   hasRecording: boolean;
@@ -33,6 +34,8 @@ export function CallAudioPlayer({
   onTimeUpdate: (t: number) => void;
   seekRequest: number | null;
   onSeekHandled: () => void;
+  /** Offsets (seconds from call start) where an agent turn began — sync landmarks. */
+  turnMarkers?: number[];
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
@@ -233,6 +236,23 @@ export function CallAudioPlayer({
             style={{ width: `${pct}%`, background: 'var(--product-accent)' }}
           />
         </div>
+        {/* Turn markers — where each agent reply starts, so a caller can jump
+            turn-to-turn instead of scrubbing blind. Neutral hairline: they're
+            landmarks on the track, not a second product visual. */}
+        {knownDuration &&
+          turnMarkers?.map((t, i) => (
+            <span
+              key={i}
+              aria-hidden
+              className="absolute top-1/2 w-px -translate-y-1/2"
+              style={{
+                left: `${Math.min(100, Math.max(0, (t / duration) * 100))}%`,
+                height: 7,
+                background: 'var(--line-strong)',
+                opacity: 0.7,
+              }}
+            />
+          ))}
         <span
           aria-hidden
           className="absolute top-1/2 h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-pill"
