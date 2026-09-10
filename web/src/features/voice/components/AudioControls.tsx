@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback } from 'react';
+import { memo, useCallback } from 'react';
 import { useLocalParticipant } from '@livekit/components-react';
 
 interface AudioControlsProps {
@@ -20,7 +20,12 @@ interface AudioControlsProps {
  * it unmistakable, and the tone is licensed because ending a call badly is a
  * genuine status, not decoration.
  */
-export function AudioControls({
+// VoiceRoom passes micLevel: 0 (a stable constant) whenever the agent is the
+// one speaking, so memoizing skips re-rendering this control dock for the
+// audio-level ticks (~20/sec) that happen during that half of a call; it
+// still re-renders every tick while the user is actually listening, since
+// the live mic-level ring needs that.
+export const AudioControls = memo(function AudioControls({
   onDisconnect,
   onReconnect,
   micLevel = 0,
@@ -82,7 +87,7 @@ export function AudioControls({
       </button>
     </div>
   );
-}
+});
 
 /**
  * A 1:1 circle, which is one of the shapes a full radius is reserved for — the
