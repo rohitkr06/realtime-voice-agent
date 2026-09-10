@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { AudioLines, User, Wrench, ChevronDown } from 'lucide-react';
 import type { LiveLine, LiveToolEvent } from '../hooks/useLiveTranscript';
 import { VOICE_STATE_META, type VoiceState } from '../types';
@@ -27,7 +27,10 @@ type TimelineItem =
  * never by an accent edge: the orb is the product visual on this screen and the
  * rail beside it is chrome.
  */
-export function LiveTranscriptPanel({
+// VoiceRoom re-renders on every audio-level tick (~20/sec) while a call is
+// active; none of this panel's props are level-derived, so memoizing keeps
+// its whole tree (motion wrappers, per-line SVGs) out of that reconciliation.
+export const LiveTranscriptPanel = memo(function LiveTranscriptPanel({
   lines,
   ready,
   agentName = 'Agent',
@@ -122,7 +125,7 @@ export function LiveTranscriptPanel({
       </div>
     </aside>
   );
-}
+});
 
 function EmptyState({ listening }: { listening: boolean }) {
   return (

@@ -1,5 +1,6 @@
 'use client';
 
+import { memo } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { VoiceState } from '../types';
 import { VOICE_STATE_META } from '../types';
@@ -39,7 +40,11 @@ interface StatusIndicatorProps {
  * Adding a state requires only a VOICE_STATE_META entry; the dot motion falls
  * back to a steady pulse for anything not in MOTION.
  */
-export function StatusIndicator({
+// VoiceRoom re-renders on every audio-level tick (~20/sec) while a call is
+// active; state/label/details/variant change far less often, so memoizing
+// keeps this out of that reconciliation cost instead of re-running the
+// AnimatePresence/motion tree on every tick for no visual reason.
+export const StatusIndicator = memo(function StatusIndicator({
   state,
   label,
   details,
@@ -124,7 +129,7 @@ export function StatusIndicator({
       )}
     </div>
   );
-}
+});
 
 /**
  * Per-state dot motion. Each state gets a distinct rhythm so the indicator is

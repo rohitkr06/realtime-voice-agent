@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import {
   RoomAudioRenderer,
   useLocalParticipant,
@@ -157,8 +157,14 @@ export function VoiceRoom({ agent, callId, onDisconnect, onReconnect }: VoiceRoo
 
 // ─── Call meta strip ──────────────────────────────────────────────────────────
 
-/** Identity (avatar + name + engine) on the left, live timer on the right. */
-function CallMeta({
+/**
+ * Identity (avatar + name + engine) on the left, live timer on the right.
+ * Memoized: VoiceRoom re-renders on every audio-level tick (~20/sec) while
+ * a call is active, but none of these props are level-derived (elapsed only
+ * ticks once a second), so this would otherwise reconcile 20x more often
+ * than it needs to.
+ */
+const CallMeta = memo(function CallMeta({
   agentName,
   engineLabel,
   elapsed,
@@ -227,7 +233,7 @@ function CallMeta({
       </div>
     </motion.div>
   );
-}
+});
 
 // ─── Elapsed timer ──────────────────────────────────────────────────────────────
 
