@@ -70,7 +70,22 @@ export class CostService {
    * (full call duration) since streaming STT reports no per-request usage.
    */
   finalize(callId: string, sttSeconds: number): CallCost {
-    const rec = this.records.get(callId) ?? {
+    return this.price(this.records.get(callId), sttSeconds);
+  }
+
+  /**
+   * Non-destructive read of the running total mid-call — same pricing as
+   * `finalize`, but leaves the accumulator in place. Powers the Live
+   * console's running-cost readout; approximate until the call actually
+   * ends (STT is priced off elapsed wall-clock, same estimate `finalize`
+   * would use for a call ending right now).
+   */
+  peek(callId: string, sttSecondsSoFar: number): CallCost {
+    return this.price(this.records.get(callId), sttSecondsSoFar);
+  }
+
+  private price(rec: CostAccumulator | undefined, sttSeconds: number): CallCost {
+    rec ??= {
       llmPromptTokens: 0,
       llmCompletionTokens: 0,
       ttsCharacters: 0,
@@ -116,8 +131,8 @@ export class CostService {
       computedAt: Date.now(),
     };
 
-    this.logger.log(
-      `[${callId}] cost total=$${cost.totalUsd} (llm=$${cost.llmUsd} tts=$${cost.ttsUsd} stt=$${cost.sttUsd})`,
+    this.logger.debug(
+      `cost total=$${cost.totalUsd} (llm=$${cost.llmUsd} tts=$${cost.ttsUsd} stt=$${cost.sttUsd})`,
     );
     return cost;
   }

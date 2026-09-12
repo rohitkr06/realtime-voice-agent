@@ -271,6 +271,95 @@ export class VoiceAgentService {
     };
   }
 
+  /**
+   * Manual interrupt — the Live console's "Interrupt" action. Reuses the same
+   * confirmed-barge-in path real voice-activity barge-in takes (stop
+   * playback, supersede the in-flight generation), so a button press and the
+   * caller talking over the agent produce identical, real cancellation
+   * rather than a client-side-only mute.
+   */
+  async manualInterrupt(roomName: string): Promise<boolean> {
+    const context = this.sessions.get(roomName);
+    if (!context?.isAgentSpeaking) return false;
+    await this.confirmBargeIn(roomName, 'manual');
+    return true;
+  }
+
+  /**
+   * Text-input fallback — submits typed text through the same turn pipeline
+   * a finalized STT transcript would take. If the agent is mid-speech, this
+   * first interrupts it (same as manualInterrupt) so the typed turn is not
+   * silently dropped the way a same-timing STT completion would be.
+   */
+  async submitTextTurn(roomName: string, text: string): Promise<void> {
+    const utterance = text.trim();
+    if (!utterance) return;
+    const context = this.sessions.get(roomName);
+    if (!context) throw new NotFoundException(`No active session for room: ${roomName}`);
+
+    if (context.isAgentSpeaking) {
+      await this.confirmBargeIn(roomName, 'text_input');
+    }
+    if (context.isProcessingTurn) {
+      context.responseGenerationId += 1;
+      context.currentTurnAbort?.abort();
+    }
+
+    context.isProcessingTurn = true;
+    const { session } = context;
+    this.setStatus(context, 'processing');
+    await this.callLogsService.appendLog(session.callId, 'user_turn_end', {
+      roomName,
+      data: { decision: { transcript: utterance, source: 'text_input' } },
+    });
+
+    try {
+      await this.processUserUtterance(roomName, utterance);
+    } catch (error) {
+      const err = error as Error;
+      if (err.name === 'AbortError') {
+        this.logger.log(`[${session.callId}] Text turn cancelled (${err.message}) — expected`);
+      } else {
+        const message = err.message;
+        this.setStatus(context, 'error');
+        session.error = message;
+        await this.callLogsService.appendLog(session.callId, 'error', { roomName, error: message });
+        this.logger.error(`[${session.callId}] Pipeline error on text turn: ${message}`);
+      }
+    } finally {
+      context.isProcessingTurn = false;
+      if (session.status !== 'error' && session.status !== 'stopped') {
+        this.setStatus(context, 'listening');
+      }
+      session.updatedAt = Date.now();
+    }
+  }
+
+  /**
+   * In-place prompt editing — replaces the session's system message so the
+   * NEXT turn picks it up, without restarting the call. A live event marks
+   * the moment in the transcript so it's clear which turns saw the old vs
+   * new instructions.
+   */
+  async updateSystemPrompt(roomName: string, systemPrompt: string): Promise<void> {
+    const prompt = systemPrompt.trim();
+    if (!prompt) throw new BadRequestException('systemPrompt must not be empty');
+    const context = this.sessions.get(roomName);
+    if (!context) throw new NotFoundException(`No active session for room: ${roomName}`);
+
+    const { session } = context;
+    session.agentConfig = { ...session.agentConfig, systemPrompt: prompt };
+    const history = session.conversationHistory;
+    if (history[0]?.role === 'system') {
+      history[0] = { role: 'system', content: prompt };
+    } else {
+      history.unshift({ role: 'system', content: prompt });
+    }
+
+    void this.livekitRtcService.publishLiveEvent(roomName, { kind: 'state', state: 'prompt_updated' });
+    this.logger.log(`[${session.callId}] System prompt updated mid-session`);
+  }
+
   async stopSession(
     roomName: string,
     endedBy: import('../common/types/call-log.types').CallEndedBy = 'participant',
@@ -1186,6 +1275,24 @@ export class VoiceAgentService {
     if (turnLatency.totalResponseLatencyMs !== undefined) {
       await this.callLogsService.updateLatencyMetrics(session.callId, turnLatency);
     }
+
+    // Live turn-level latency — same numbers as the latency_snapshot event
+    // above, just pushed to the browser immediately instead of waiting for a
+    // post-call read, so a slow turn is diagnosable while the session is
+    // still running. Running cost rides along on the same event rather than
+    // a separate channel — it changes at exactly the same cadence (once per
+    // completed turn).
+    const elapsedSeconds = session.startedAt ? Math.max(0, (Date.now() - session.startedAt) / 1000) : 0;
+    const runningCost = this.costService.peek(session.callId, elapsedSeconds);
+    void this.livekitRtcService.publishLiveEvent(roomName, {
+      kind: 'latency',
+      turnIndex: context.turnCount,
+      sttLatencyMs: turnLatency.sttLatencyMs,
+      llmLatencyMs: turnLatency.llmLatencyMs,
+      ttsLatencyMs: turnLatency.ttsLatencyMs,
+      totalResponseLatencyMs: turnLatency.totalResponseLatencyMs,
+      runningCostUsd: runningCost.totalUsd,
+    });
 
     await this.callLogsService.appendLog(session.callId, 'agent_playback', {
       roomName: roomName,

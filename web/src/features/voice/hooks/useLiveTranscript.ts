@@ -17,6 +17,17 @@ export interface LiveLine {
   isFinal: boolean;
 }
 
+/** Per-turn STT/LLM/TTS split, pushed live right after each turn completes. */
+export interface LiveLatencyEvent {
+  turnIndex: number;
+  sttLatencyMs?: number;
+  llmLatencyMs?: number;
+  ttsLatencyMs?: number;
+  totalResponseLatencyMs?: number;
+  runningCostUsd?: number;
+  timestamp: number;
+}
+
 /** An inline tool execution surfaced live between conversation turns. */
 export interface LiveToolEvent {
   id: string;
@@ -272,6 +283,8 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
   const room = useRoomContext();
   const [lines, setLines] = useState<LiveLine[]>([]);
   const [toolEvents, setToolEvents] = useState<LiveToolEvent[]>([]);
+  const [latencyEvents, setLatencyEvents] = useState<LiveLatencyEvent[]>([]);
+  const [promptMarkers, setPromptMarkers] = useState<number[]>([]);
   const [interrupted, setInterrupted] = useState(false);
   // When server user packets arrive, briefly prefer them over local SR.
   const serverUserUntil = useRef(0);
@@ -284,6 +297,8 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
   useEffect(() => {
     setLines([]);
     setToolEvents([]);
+    setLatencyEvents([]);
+    setPromptMarkers([]);
     setInterrupted(false);
     serverUserUntil.current = 0;
   }, [callId]);
@@ -342,7 +357,29 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
           setInterrupted(true);
           if (interruptTimer.current) clearTimeout(interruptTimer.current);
           interruptTimer.current = setTimeout(() => setInterrupted(false), 1200);
+        } else if (raw.state === 'prompt_updated') {
+          const ts = typeof raw.ts === 'number' ? raw.ts : Date.now();
+          setPromptMarkers((prev) => [...prev, ts]);
         }
+        return;
+      }
+
+      if (raw.kind === 'latency') {
+        const turnIndex = typeof raw.turnIndex === 'number' ? raw.turnIndex : 0;
+        const ts = typeof raw.ts === 'number' ? raw.ts : Date.now();
+        const num = (v: unknown) => (typeof v === 'number' ? v : undefined);
+        setLatencyEvents((prev) => [
+          ...prev,
+          {
+            turnIndex,
+            sttLatencyMs: num(raw.sttLatencyMs),
+            llmLatencyMs: num(raw.llmLatencyMs),
+            ttsLatencyMs: num(raw.ttsLatencyMs),
+            totalResponseLatencyMs: num(raw.totalResponseLatencyMs),
+            runningCostUsd: num(raw.runningCostUsd),
+            timestamp: ts,
+          },
+        ]);
         return;
       }
 
@@ -379,5 +416,5 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
     Boolean(room) && micEnabled,
   );
 
-  return { lines, ready: true, toolEvents, interrupted };
+  return { lines, ready: true, toolEvents, latencyEvents, promptMarkers, interrupted };
 }

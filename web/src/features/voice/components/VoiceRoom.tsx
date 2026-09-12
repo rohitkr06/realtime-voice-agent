@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   RoomAudioRenderer,
   useLocalParticipant,
@@ -8,38 +8,64 @@ import {
 } from '@livekit/components-react';
 import type { LocalAudioTrack, RemoteAudioTrack } from 'livekit-client';
 import { motion } from 'motion/react';
-import { Bot } from 'lucide-react';
+import { Pencil, Send, Type, X } from 'lucide-react';
 import type { Agent } from '@/lib/api/agents';
+import { formatUsd } from '@/features/calls/detail/utils';
 import { useAgentVoiceState } from '../hooks/useAgentVoiceState';
 import { useAudioLevel } from '../hooks/useAudioLevel';
 import { useLiveTranscript } from '../hooks/useLiveTranscript';
+import type { LiveLine, LiveLatencyEvent } from '../hooks/useLiveTranscript';
 import { ParticleOrb } from './ParticleOrb';
 import { StatusIndicator } from './StatusIndicator';
 import { AudioControls } from './AudioControls';
 import { LiveTranscriptPanel } from './LiveTranscriptPanel';
+import { ConsoleRail } from './ConsoleRail';
 
 const ENTER_EASE = [0.22, 1, 0.36, 1] as const;
 
+/** What VoiceExperience needs to render the transient "Ended" screen once
+ *  this component unmounts and its live hooks go away with it. */
+export interface EndedSummary {
+  callId: string;
+  turnCount: number;
+  elapsedSec: number;
+  medianLatencyMs: number | null;
+  costUsd: number | null;
+  lines: LiveLine[];
+}
+
 interface VoiceRoomProps {
-  /** Resolved agent for the session — drives call meta + engine chip. */
   agent?: Agent | null;
-  /** Call id from session start — resets the live transcript on reconnect. */
   callId: string;
   onDisconnect: () => void;
   onReconnect: () => void;
+  onInterrupt: () => Promise<boolean>;
+  onSendText: (text: string) => Promise<void>;
+  onEditPrompt: (prompt: string) => Promise<void>;
+  /** Captures a snapshot right before End session tears the room down. */
+  onEnded: (summary: EndedSummary) => void;
 }
 
 /**
- * Rendered INSIDE the LiveKit RoomContext. A bounded "call stage": an orb hero
- * column (identity + orb + state + control dock) paired with a full-height
- * live-transcript rail. RoomAudioRenderer transparently plays the agent's audio
- * track — the user hears the agent with zero manual wiring.
+ * Rendered INSIDE the LiveKit RoomContext. A bounded "call stage" (orb +
+ * status + control dock) paired with the right rail (live metrics + live
+ * transcript). Identity chrome (agent name, provider chips) lives one level
+ * up in the persistent top bar, so this only owns what's genuinely live.
  */
-export function VoiceRoom({ agent, callId, onDisconnect, onReconnect }: VoiceRoomProps) {
+export function VoiceRoom({
+  agent,
+  callId,
+  onDisconnect,
+  onReconnect,
+  onInterrupt,
+  onSendText,
+  onEditPrompt,
+  onEnded,
+}: VoiceRoomProps) {
   const liveState = useAgentVoiceState();
   const { audioTrack } = useVoiceAssistant();
-  const { microphoneTrack, isMicrophoneEnabled } = useLocalParticipant();
-  const { lines, ready, toolEvents, interrupted } = useLiveTranscript(
+  const { localParticipant, microphoneTrack, isMicrophoneEnabled } = useLocalParticipant();
+  const { lines, ready, toolEvents, latencyEvents, promptMarkers, interrupted } = useLiveTranscript(
     callId,
     isMicrophoneEnabled,
   );
@@ -51,13 +77,9 @@ export function VoiceRoom({ agent, callId, onDisconnect, onReconnect }: VoiceRoo
       ? 'interrupted'
       : liveState;
 
-  // Session start ≈ this component's first mount; drives the elapsed timer and
-  // call-relative transcript timestamps.
   const [callStart] = useState(() => Date.now());
-  const elapsed = useElapsed(callStart);
+  const elapsedSec = useElapsedSeconds(callStart);
 
-  // Listening reads the user's mic; speaking reads the agent's output. Sampling
-  // only the relevant track keeps one AnalyserNode alive at a time.
   const isSpeaking = voiceState === 'speaking';
   const agentTrack = audioTrack?.publication?.track as RemoteAudioTrack | undefined;
   const micTrack = microphoneTrack?.track as LocalAudioTrack | undefined;
@@ -68,187 +90,330 @@ export function VoiceRoom({ agent, callId, onDisconnect, onReconnect }: VoiceRoo
     !isSpeaking && isMicrophoneEnabled,
   );
   const audioLevel = isSpeaking ? agentLevel : micLevel;
-  // Feed the orb the per-frame spectral data for whichever side is active.
   const audioData = isSpeaking ? agentData : micData;
 
   const agentName = agent?.name?.trim() || 'Agent';
-  const engineLabel = 'Custom pipeline';
+
+  const handleEnd = () => {
+    const totals = latencyEvents
+      .map((e) => e.totalResponseLatencyMs)
+      .filter((v): v is number => v != null);
+    onEnded({
+      callId,
+      turnCount: latencyEvents.length,
+      elapsedSec,
+      medianLatencyMs: median(totals),
+      costUsd: latencyEvents.at(-1)?.runningCostUsd ?? null,
+      lines,
+    });
+    onDisconnect();
+  };
+
+  // Keyboard: M mutes, Esc ends the session — mirrors the hints shown before
+  // connecting. Ignored while a text field owns focus (the text-turn input).
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && /input|textarea/i.test(target.tagName)) return;
+      if (e.key === 'm' || e.key === 'M') {
+        void localParticipant.setMicrophoneEnabled(!isMicrophoneEnabled);
+      } else if (e.key === 'Escape') {
+        handleEnd();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [localParticipant, isMicrophoneEnabled]);
 
   return (
-    <div className="relative z-10 h-full w-full">
-      {/* Plays all remote (agent) audio automatically */}
-      <RoomAudioRenderer />
+    <>
+      {/* ── Stage ── */}
+      <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-6">
+        <RoomAudioRenderer />
 
-      <div className="mx-auto flex h-full w-full max-w-[1180px] flex-col px-5 py-5 sm:px-6 lg:py-6">
-        <div className="flex min-h-0 flex-1 flex-col gap-6 lg:flex-row lg:gap-8">
-          {/* ── Orb hero column ── */}
-          <div className="flex min-h-0 flex-1 flex-col items-center gap-5">
-            <CallMeta
-              agentName={agentName}
-              engineLabel={engineLabel}
-              elapsed={elapsed}
-              live={voiceState !== 'disconnected' && voiceState !== 'error'}
-            />
-
-            {/* Center stage — grows to absorb space so nothing floats. The orb
-                brings its own wash, halo and hairline ring, so there is nothing
-                to seat it on here. */}
-            <div className="flex min-h-0 w-full flex-1 flex-col items-center justify-center gap-6">
-              <div
-                className="flex aspect-square w-full items-center justify-center"
-                style={{ maxWidth: 300 }}
-              >
-                <ParticleOrb
-                  size={264}
-                  state={voiceState}
-                  audioLevel={audioLevel}
-                  audioData={audioData}
-                />
-              </div>
-
-              <StatusIndicator state={voiceState} />
-            </div>
-
-            {/* Control dock — pinned to the bottom of the column. It sits in the
-                column rather than floating over it, so it separates with a
-                hairline: the composer and the orb are the only two things in
-                this language that cast anything. */}
-            <motion.div
-              initial={{ opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: 0.12, duration: 0.38, ease: ENTER_EASE }}
-              className="flex items-center"
-              style={{
-                padding: 'var(--space-1)',
-                background: 'var(--surface-card)',
-                border: '1px solid var(--line-hairline)',
-                borderRadius: 'var(--radius-lg)',
-              }}
-            >
-              <AudioControls
-                onDisconnect={onDisconnect}
-                onReconnect={onReconnect}
-                micLevel={isSpeaking ? 0 : micLevel}
-              />
-            </motion.div>
-          </div>
-
-          {/* ── Live transcript rail — sizes to content, caps + scrolls ── */}
-          <motion.div
-            className="flex min-h-0 w-full flex-1 items-start lg:w-[380px] lg:flex-none"
-            initial={{ opacity: 0, x: 18 }}
-            animate={{ opacity: 1, x: 0 }}
-            transition={{ delay: 0.18, duration: 0.38, ease: ENTER_EASE }}
-          >
-            <LiveTranscriptPanel
-              lines={lines}
-              toolEvents={toolEvents}
-              ready={ready}
-              agentName={agentName}
-              callStartMs={callStart}
-              state={voiceState}
-            />
-          </motion.div>
+        <div className="flex aspect-square w-full items-center justify-center" style={{ maxWidth: 240 }}>
+          <ParticleOrb size={240} state={voiceState} audioLevel={audioLevel} audioData={audioData} />
         </div>
+
+        <StatusIndicator
+          state={voiceState}
+          label={!isMicrophoneEnabled && voiceState === 'listening' ? 'Muted' : undefined}
+        />
+
+        <motion.div
+          initial={{ opacity: 0, y: 14 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.12, duration: 0.38, ease: ENTER_EASE }}
+          className="flex flex-col items-center gap-3"
+        >
+          <div
+            className="flex items-center"
+            style={{
+              padding: 'var(--space-1)',
+              background: 'var(--surface-card)',
+              border: '1px solid var(--line-hairline)',
+              borderRadius: 'var(--radius-lg)',
+            }}
+          >
+            <AudioControls
+              onDisconnect={handleEnd}
+              onReconnect={onReconnect}
+              onInterrupt={() => void onInterrupt()}
+              canInterrupt={voiceState === 'speaking'}
+              micLevel={isSpeaking ? 0 : micLevel}
+            />
+          </div>
+          <TextTurnInput onSend={onSendText} />
+        </motion.div>
       </div>
+
+      {/* ── Rail ── */}
+      <motion.div
+        className="flex min-h-0 w-full flex-1 items-start lg:w-[380px] lg:flex-none xl:w-[420px]"
+        initial={{ opacity: 0, x: 18 }}
+        animate={{ opacity: 1, x: 0 }}
+        transition={{ delay: 0.18, duration: 0.38, ease: ENTER_EASE }}
+      >
+        <ConsoleRail
+          title="Live transcript"
+          meta={
+            <span className="flex items-center gap-2">
+              <span className="num text-micro" style={{ color: 'var(--fg-muted)' }}>
+                {lines.length === 0 ? 'waiting' : `${latencyEvents.length} turns`}
+              </span>
+              <PromptEditorButton onSave={onEditPrompt} />
+            </span>
+          }
+        >
+          <div className="flex h-full min-h-0 flex-col gap-3">
+            {latencyEvents.length > 0 && <LiveMetricStrip events={latencyEvents} />}
+            <div className="min-h-0 flex-1">
+              <LiveTranscriptPanel
+                lines={lines}
+                toolEvents={toolEvents}
+                latencyEvents={latencyEvents}
+                promptMarkers={promptMarkers}
+                ready={ready}
+                agentName={agentName}
+                callStartMs={callStart}
+              />
+            </div>
+            <p className="flex-none text-micro" style={{ color: 'var(--fg-muted)' }}>
+              <span
+                aria-hidden
+                className="chip__dot chip__dot--success mr-1.5 inline-block"
+                style={{ animation: 'dotPulse 2.4s var(--ease-standard) infinite' }}
+              />
+              Streaming · saved to Calls on end
+            </p>
+          </div>
+        </ConsoleRail>
+      </motion.div>
+    </>
+  );
+}
+
+// ─── Live metric strip ────────────────────────────────────────────────────
+
+function LiveMetricStrip({ events }: { events: LiveLatencyEvent[] }) {
+  const last = events.at(-1);
+  const totals = events.map((e) => e.totalResponseLatencyMs).filter((v): v is number => v != null);
+  const med = median(totals);
+
+  const cells = [
+    { label: 'Last turn', value: last?.totalResponseLatencyMs != null ? `${(last.totalResponseLatencyMs / 1000).toFixed(1)}s` : '—' },
+    { label: 'Median', value: med != null ? `${(med / 1000).toFixed(1)}s` : '—' },
+    { label: 'Cost', value: last?.runningCostUsd != null ? formatUsd(last.runningCostUsd) : '—' },
+  ];
+
+  return (
+    <div
+      className="flex flex-none"
+      style={{ border: '1px solid var(--line-hairline)', borderRadius: 'var(--radius-md)' }}
+    >
+      {cells.map((c, i) => (
+        <div
+          key={c.label}
+          className="flex flex-1 flex-col gap-0.5 px-3 py-2"
+          style={{ borderLeft: i > 0 ? '1px solid var(--line-hairline)' : undefined }}
+        >
+          <span className="text-overline" style={{ color: 'var(--fg-muted)' }}>
+            {c.label}
+          </span>
+          <span className="num text-caption font-medium" style={{ color: 'var(--fg-ink)' }}>
+            {c.value}
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
 
-// ─── Call meta strip ──────────────────────────────────────────────────────────
+function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+}
 
-/**
- * Identity (avatar + name + engine) on the left, live timer on the right.
- * Memoized: VoiceRoom re-renders on every audio-level tick (~20/sec) while
- * a call is active, but none of these props are level-derived (elapsed only
- * ticks once a second), so this would otherwise reconcile 20x more often
- * than it needs to.
- */
-const CallMeta = memo(function CallMeta({
-  agentName,
-  engineLabel,
-  elapsed,
-  live,
-}: {
-  agentName: string;
-  engineLabel: string;
-  elapsed: string;
-  live: boolean;
-}) {
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: -10 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.38, ease: ENTER_EASE }}
-      className="flex items-center gap-3"
-    >
-      <span
-        className="flex h-8 w-8 flex-shrink-0 items-center justify-center"
-        style={{
-          background: 'var(--surface-selected)',
-          border: '1px solid var(--line-hairline)',
-          borderRadius: 'var(--radius-md)',
-        }}
+// ─── Text-input fallback ──────────────────────────────────────────────────
+
+/** Type a turn instead of speaking it — for testing in a shared office. */
+function TextTurnInput({ onSend }: { onSend: (text: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [sending, setSending] = useState(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  const send = async () => {
+    const text = value.trim();
+    if (!text || sending) return;
+    setSending(true);
+    try {
+      await onSend(text);
+      setValue('');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="focus-inset flex items-center gap-1.5 text-caption transition-colors duration-[120ms] hover:text-[var(--fg-ink)]"
+        style={{ color: 'var(--fg-muted)' }}
       >
-        <Bot size={16} strokeWidth={2} aria-hidden="true" style={{ color: 'var(--fg-ink)' }} />
-      </span>
-      <div className="flex min-w-0 flex-col">
-        <span
-          className="truncate"
-          style={{
-            fontSize: 'var(--text-nav)',
-            fontWeight: 'var(--weight-medium)',
-            lineHeight: 'var(--leading-nav)',
-            color: 'var(--fg-ink)',
-          }}
-        >
-          {agentName}
-        </span>
-        <span style={{ fontSize: 'var(--text-caption)', color: 'var(--fg-muted)' }}>
-          {engineLabel}
-        </span>
-      </div>
+        <Type size={13} strokeWidth={2} aria-hidden="true" />
+        Type instead
+      </button>
+    );
+  }
 
-      <span
-        aria-hidden="true"
-        className="h-6 w-px"
-        style={{ background: 'var(--line-hairline)' }}
+  return (
+    <form
+      onSubmit={(e) => {
+        e.preventDefault();
+        void send();
+      }}
+      className="flex items-center gap-1.5"
+      style={{
+        padding: 'var(--space-1)',
+        background: 'var(--surface-card)',
+        border: '1px solid var(--line-hairline)',
+        borderRadius: 'var(--radius-lg)',
+      }}
+    >
+      <input
+        ref={inputRef}
+        value={value}
+        onChange={(e) => setValue(e.target.value)}
+        placeholder="Type what you'd say…"
+        disabled={sending}
+        className="input border-0"
+        style={{ width: 240 }}
       />
-
-      {/* The live signal is the dot's rhythm, not its hue — a red dot next to a
-          healthy call reads as a fault. */}
-      <div className="flex items-center gap-2">
-        <span
-          aria-hidden="true"
-          className={`chip__dot chip__dot--${live ? 'success' : 'neutral'}`}
-          style={live ? { animation: 'dotPulse 2.4s var(--ease-standard) infinite' } : undefined}
-        />
-        <span className="sr-only">{live ? 'Call in progress' : 'Call ended'}</span>
-        <span
-          className="num"
-          style={{ fontSize: 'var(--text-caption)', color: 'var(--fg-body)' }}
-        >
-          {elapsed}
-        </span>
-      </div>
-    </motion.div>
+      <button
+        type="submit"
+        disabled={!value.trim() || sending}
+        aria-label="Send"
+        className="icon-btn focus-inset disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <Send size={14} strokeWidth={2} />
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          setOpen(false);
+          setValue('');
+        }}
+        aria-label="Close text input"
+        className="icon-btn focus-inset"
+      >
+        <X size={14} strokeWidth={2} />
+      </button>
+    </form>
   );
-});
+}
 
-// ─── Elapsed timer ──────────────────────────────────────────────────────────────
+// ─── In-place prompt editing ──────────────────────────────────────────────
 
-/** Live m:ss (or h:mm:ss) elapsed since `startMs`, ticking every second. */
-function useElapsed(startMs: number): string {
+function PromptEditorButton({ onSave }: { onSave: (prompt: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [value, setValue] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const save = async () => {
+    if (!value.trim() || saving) return;
+    setSaving(true);
+    try {
+      await onSave(value.trim());
+      setOpen(false);
+      setValue('');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <span className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-label="Edit system prompt"
+        title="Edit the running prompt — takes effect on the next turn"
+        className="icon-btn focus-inset"
+      >
+        <Pencil size={13} strokeWidth={2} />
+      </button>
+      {open && (
+        <div
+          className="absolute right-0 top-full z-20 mt-2 w-80 rounded-md p-3"
+          style={{ background: 'var(--surface-card)', border: '1px solid var(--line-hairline)', boxShadow: 'var(--shadow-soft)' }}
+        >
+          <p className="mb-2 text-caption" style={{ color: 'var(--fg-muted)' }}>
+            Replaces the system prompt from the next turn onward — a marker appears in the transcript.
+          </p>
+          <textarea
+            value={value}
+            onChange={(e) => setValue(e.target.value)}
+            placeholder="New system prompt…"
+            rows={4}
+            autoFocus
+            className="input w-full resize-none"
+          />
+          <div className="mt-2 flex items-center justify-end gap-2">
+            <button type="button" onClick={() => setOpen(false)} className="btn btn--ghost btn--sm">
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => void save()}
+              disabled={!value.trim() || saving}
+              className="btn btn--primary btn--sm"
+            >
+              {saving ? 'Applying…' : 'Apply'}
+            </button>
+          </div>
+        </div>
+      )}
+    </span>
+  );
+}
+
+// ─── Elapsed timer ──────────────────────────────────────────────────────────
+
+function useElapsedSeconds(startMs: number): number {
   const [, setTick] = useState(0);
   useEffect(() => {
     const id = setInterval(() => setTick((n) => n + 1), 1000);
     return () => clearInterval(id);
   }, []);
-  const total = Math.max(0, Math.floor((Date.now() - startMs) / 1000));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  const mm = String(m).padStart(h > 0 ? 2 : 1, '0');
-  const ss = String(s).padStart(2, '0');
-  return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+  return Math.max(0, Math.floor((Date.now() - startMs) / 1000));
 }

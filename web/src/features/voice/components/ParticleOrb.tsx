@@ -168,6 +168,21 @@ const FRAG = /* glsl */ `
 // ─── Geometry helpers ────────────────────────────────────────────────────────
 const PHI = Math.PI * (3.0 - Math.sqrt(5.0));
 
+/** Cheap, cacheable feature test — a throwaway canvas, never touching the real one. */
+let webglSupportCache: boolean | null = null;
+function hasWebGL(): boolean {
+  if (webglSupportCache !== null) return webglSupportCache;
+  try {
+    const canvas = document.createElement('canvas');
+    webglSupportCache = Boolean(
+      canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'),
+    );
+  } catch {
+    webglSupportCache = false;
+  }
+  return webglSupportCache;
+}
+
 /** Deterministic pseudo-random (no Math.random — same geometry every mount). */
 function frand(seed: number): number {
   const s = Math.sin(seed * 127.1 + 311.7) * 43758.5453;
@@ -271,6 +286,9 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, audioData, cl
   const rafRef       = useRef<number>(0);
   // Force remount when html data-theme flips (source of truth for light/dark).
   const [themeTick, setThemeTick] = useState(0);
+  // Static/no-WebGL fallback — never flips back to true once tripped, so a
+  // renderer construction failure downgrades once, not on every re-render.
+  const [fallback, setFallback] = useState(false);
 
   // Keep props in sync with the imperative refs the render loop reads.
   useEffect(() => { stateRef.current = state; }, [state]);
@@ -307,7 +325,10 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, audioData, cl
 
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !hasWebGL()) {
+      if (!hasWebGL()) setFallback(true);
+      return;
+    }
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const PARTICLE_COUNT = window.matchMedia('(min-width:768px)').matches ? 90_000 : 35_000;
@@ -316,7 +337,16 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, audioData, cl
     const lightTheme = theme === 'light';
 
     // ── Renderer ──────────────────────────────────────────────────────────
-    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    } catch {
+      // A browser can report WebGL support and still fail to create a
+      // context (driver blocklist, exhausted contexts) — fall back the same
+      // way an unsupported browser would rather than crash the page.
+      setFallback(true);
+      return;
+    }
     renderer.setPixelRatio(pr);
     renderer.setClearColor(0x000000, 0);
     const canvas = renderer.domElement;
@@ -623,7 +653,25 @@ uniforms.uAudio.value       = compress(smoothedAudio) * react;
         }}
       />
 
-      <div ref={containerRef} className="relative" style={{ width: '100%', height: '100%' }} />
+      <div ref={containerRef} className="relative" style={{ width: '100%', height: '100%' }}>
+        {/* No-WebGL / renderer-failure fallback — a plain breathing disc using
+            the same accent ramp, so a browser that can't run the shader still
+            gets a recognizable orb rather than an empty shell. Static under
+            prefers-reduced-motion, same as the WebGL path's own reduced-motion
+            handling. */}
+        {fallback && (
+          <div
+            aria-hidden
+            className="absolute motion-safe:animate-[orbPulse_2.6s_ease-in-out_infinite]"
+            style={{
+              inset: '18%',
+              borderRadius: 'var(--radius-pill)',
+              background:
+                'radial-gradient(circle at 38% 32%, var(--accent-tint-1) 0%, var(--product-accent) 55%, var(--accent-shade-1) 100%)',
+            }}
+          />
+        )}
+      </div>
 
       {/* Hairline inner ring, drawn over the field so it reads as the shell's own
           edge rather than a plate behind it. */}
