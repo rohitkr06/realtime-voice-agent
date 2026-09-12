@@ -69,4 +69,19 @@ export class SessionService {
   async stopSession(roomName: string): Promise<void> {
     await this.voiceAgentService.stopSession(roomName, 'participant');
   }
+
+  /** Manually interrupt the agent mid-speech. Returns false if it wasn't speaking. */
+  async interrupt(roomName: string): Promise<boolean> {
+    return this.voiceAgentService.manualInterrupt(roomName);
+  }
+
+  /** Submit typed text through the same pipeline a spoken turn would take. */
+  async submitTextTurn(roomName: string, text: string): Promise<void> {
+    await this.voiceAgentService.submitTextTurn(roomName, text);
+  }
+
+  /** Hot-swap the running session's system prompt for the next turn onward. */
+  async updatePrompt(roomName: string, systemPrompt: string): Promise<void> {
+    await this.voiceAgentService.updateSystemPrompt(roomName, systemPrompt);
+  }
 }

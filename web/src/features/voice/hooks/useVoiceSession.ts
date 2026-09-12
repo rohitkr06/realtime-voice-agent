@@ -2,7 +2,10 @@
 
 import { useCallback } from 'react';
 import {
+  interruptSession,
   sessionConnectionSchema,
+  submitTextTurn,
+  updateSessionPrompt,
   type StartSessionOptions,
 } from '@/lib/api/session';
 import { useVoiceStore } from '../state/voice.store';
@@ -18,6 +21,11 @@ export function useVoiceSession() {
 
   const start = useCallback(
     async (options?: StartSessionOptions) => {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setError("You're offline. Reconnect and try again.");
+        return;
+      }
+
       startRequest();
       try {
         const res = await fetch('/api/session/start', {
@@ -40,7 +48,14 @@ export function useVoiceSession() {
 
         setConnected(parsed.data);
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Something went wrong.');
+        // A fetch-level TypeError means the request never reached the server
+        // (DNS, offline, CORS) — distinct from a provider/config error the
+        // backend already explained in its own message.
+        if (err instanceof TypeError) {
+          setError("Can't reach the server. Check your connection and try again.");
+        } else {
+          setError(err instanceof Error ? err.message : 'Something went wrong.');
+        }
       }
     },
     [startRequest, setConnected, setError],
@@ -50,5 +65,38 @@ export function useVoiceSession() {
     reset();
   }, [reset]);
 
-  return { phase, connection, error, start, stop, signalAgentError };
+  const interrupt = useCallback(() => {
+    if (!connection) return Promise.resolve(false);
+    return interruptSession(connection.roomName).catch(() => false);
+  }, [connection]);
+
+  const sendText = useCallback(
+    (text: string) => {
+      if (!connection) return Promise.resolve();
+      return submitTextTurn(connection.roomName, text);
+    },
+    [connection],
+  );
+
+  const editPrompt = useCallback(
+    (systemPrompt: string) => {
+      if (!connection) return Promise.resolve();
+      return updateSessionPrompt(connection.roomName, systemPrompt);
+    },
+    [connection],
+  );
+
+  return {
+    phase,
+    connection,
+    error,
+    start,
+    stop,
+    signalAgentError,
+    /** Report a client/room-detected failure (mic denied, timeout, ...) with a specific message. */
+    reportError: setError,
+    interrupt,
+    sendText,
+    editPrompt,
+  };
 }

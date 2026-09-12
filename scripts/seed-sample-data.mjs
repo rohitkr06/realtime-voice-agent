@@ -125,6 +125,11 @@ async function seedAgents(db, agents) {
 
     if (existing) {
       kept += 1;
+      if (process.env.SAMPLE_OWNER_ID) {
+        await db
+          .collection('agents')
+          .updateOne({ agentId: agent.agentId }, { $set: { ownerId: process.env.SAMPLE_OWNER_ID } });
+      }
     } else {
       await db
         .collection('agents')

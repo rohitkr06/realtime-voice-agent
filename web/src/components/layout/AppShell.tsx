@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { motion } from 'motion/react';
@@ -12,6 +12,7 @@ import {
   BarChart3,
   Settings,
   ChevronRight,
+  ChevronLeft,
   Sun,
   Moon,
   Phone,
@@ -21,6 +22,37 @@ import { useTheme } from '@/components/ThemeProvider';
 import { useVoiceStore } from '@/features/voice/state/voice.store';
 import { APP_NAME } from '@/lib/env';
 import { logout } from '@/lib/api/auth';
+
+const MANUAL_RAIL_KEY = 'sidebar-manual-rail';
+
+/** Persisted user override for the sidebar rail. `null` = follow the
+ *  call-driven auto-collapse; a boolean pins it until the user changes it
+ *  again — a manual choice always wins over the automatic one. */
+function useManualRail(): [boolean | null, (next: boolean | null) => void] {
+  const [manual, setManual] = useState<boolean | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(MANUAL_RAIL_KEY);
+      if (stored === 'true') setManual(true);
+      else if (stored === 'false') setManual(false);
+    } catch {
+      /* private mode / storage unavailable — auto-collapse still works */
+    }
+  }, []);
+
+  const update = (next: boolean | null) => {
+    setManual(next);
+    try {
+      if (next === null) window.localStorage.removeItem(MANUAL_RAIL_KEY);
+      else window.localStorage.setItem(MANUAL_RAIL_KEY, String(next));
+    } catch {
+      /* ignore */
+    }
+  };
+
+  return [manual, update];
+}
 
 function NavItem({
   href,
@@ -144,8 +176,11 @@ function LogoutRow({ rail }: { rail: boolean }) {
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggle } = useTheme();
   const phase = useVoiceStore((s) => s.phase);
-  // Icon rail during an active / connecting call — expands again on idle/error.
-  const callRail = phase === 'requesting' || phase === 'connected';
+  // Icon rail during an active / connecting call — expands again on idle/error,
+  // unless the user has pinned a choice (see useManualRail).
+  const autoRail = phase === 'requesting' || phase === 'connected';
+  const [manualRail, setManualRail] = useManualRail();
+  const callRail = manualRail ?? autoRail;
 
   return (
     <div
@@ -198,6 +233,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {APP_NAME}
             </span>
           )}
+          {/* Rail collapse toggle — reversible both ways; once pressed it pins
+              the choice and stops following the call-driven auto-collapse. */}
+          <button
+            type="button"
+            onClick={() => setManualRail(!callRail)}
+            aria-label={callRail ? 'Expand sidebar' : 'Collapse sidebar'}
+            title={callRail ? 'Expand sidebar' : 'Collapse sidebar'}
+            className={`flex-shrink-0 items-center justify-center rounded-[7px] transition-colors duration-[140ms] ${
+              callRail ? 'flex' : 'hidden lg:flex'
+            }`}
+            style={{ width: 26, height: 26, color: 'var(--color-text-faint)' }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = 'var(--color-surface-raised)';
+              e.currentTarget.style.color = 'var(--color-text-muted)';
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = 'transparent';
+              e.currentTarget.style.color = 'var(--color-text-faint)';
+            }}
+          >
+            {callRail ? <ChevronRight size={13} strokeWidth={2.2} /> : <ChevronLeft size={13} strokeWidth={2.2} />}
+          </button>
           {/* Theme toggle — top-right of sidebar header (desktop) */}
           <button
             type="button"
