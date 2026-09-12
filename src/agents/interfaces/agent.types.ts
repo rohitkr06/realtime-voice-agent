@@ -29,7 +29,8 @@ export interface AgentToolAssignment {
 }
 
 export interface CreateAgentInput {
-  agentId: string;
+  /** Optional — the service derives one from `name` when omitted. */
+  agentId?: string;
   ownerId: string;
   name: string;
   systemPrompt?: string;

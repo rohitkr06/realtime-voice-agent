@@ -9,7 +9,10 @@ import {
 export const AGENT_REPOSITORY = Symbol('AGENT_REPOSITORY');
 
 export interface AgentRepository {
-  create(input: CreateAgentInput): Promise<AgentRecord>;
+  /** `agentId` is always resolved by the time the service calls this — either
+   *  passed explicitly or generated from the name — so this narrows the
+   *  service-facing `CreateAgentInput.agentId?` back to required. */
+  create(input: CreateAgentInput & { agentId: string }): Promise<AgentRecord>;
   findByAgentId(agentId: string, ownerId: string): Promise<AgentRecord | null>;
   findByPhoneNumber(phoneNumber: string): Promise<AgentRecord | null>;
   list(ownerId: string): Promise<AgentRecord[]>;

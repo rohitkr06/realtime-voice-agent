@@ -27,10 +27,12 @@ export class AgentProvidersDto {
 }
 
 export class CreateAgentDto {
+  /** Optional — derived from `name` when omitted, which is the normal path. */
+  @IsOptional()
   @IsString()
   @MinLength(3)
   @MaxLength(64)
-  agentId!: string;
+  agentId?: string;
 
   @IsString()
   @MinLength(1)

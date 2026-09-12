@@ -24,7 +24,7 @@ export class MongoAgentRepository implements AgentRepository {
     private readonly agentToolModel: Model<AgentToolDocument>,
   ) {}
 
-  async create(input: CreateAgentInput): Promise<AgentRecord> {
+  async create(input: CreateAgentInput & { agentId: string }): Promise<AgentRecord> {
     const now = Date.now();
     const doc = await this.agentModel.create({
       agentId: input.agentId,

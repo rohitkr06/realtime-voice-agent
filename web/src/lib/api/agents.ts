@@ -61,7 +61,6 @@ export async function fetchAgents(): Promise<Agent[]> {
 }
 
 export async function createAgent(body: {
-  agentId: string;
   name: string;
   systemPrompt?: string;
 }): Promise<Agent> {

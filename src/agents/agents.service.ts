@@ -55,24 +55,49 @@ export class AgentsService {
   }
 
   async create(input: CreateAgentInput): Promise<AgentRecord> {
-    this.validateAgentId(input.agentId);
     if (!input.name?.trim()) {
       throw new BadRequestException('name is required');
     }
-    const existing = await this.agentRepository.findByAgentId(
-      input.agentId,
-      input.ownerId,
-    );
-    if (existing) {
-      throw new BadRequestException(
-        `Agent "${input.agentId}" already exists`,
+    const name = input.name.trim();
+
+    let agentId: string;
+    if (input.agentId) {
+      this.validateAgentId(input.agentId);
+      const existing = await this.agentRepository.findByAgentId(
+        input.agentId,
+        input.ownerId,
       );
+      if (existing) {
+        throw new BadRequestException(
+          `Agent "${input.agentId}" already exists`,
+        );
+      }
+      agentId = input.agentId;
+    } else {
+      // The normal path: the operator names the agent, the ID is ours to
+      // manage — derived from the name and made unique against collisions
+      // rather than surfaced as something the user has to pick.
+      agentId = await this.generateAgentId(name, input.ownerId);
     }
+
     return this.agentRepository.create({
       ...input,
-      name: input.name.trim(),
+      agentId,
+      name,
       systemPrompt: input.systemPrompt?.trim(),
     });
+  }
+
+  /** Slugify `name`, then disambiguate against existing agents for this owner. */
+  private async generateAgentId(name: string, ownerId: string): Promise<string> {
+    const base = slugifyAgentName(name);
+    let candidate = base;
+    let suffix = 2;
+    while (await this.agentRepository.findByAgentId(candidate, ownerId)) {
+      candidate = `${base}-${suffix}`;
+      suffix += 1;
+    }
+    return candidate;
   }
 
   async list(ownerId: string): Promise<AgentRecord[]> {
@@ -411,6 +436,26 @@ export class AgentsService {
       );
     }
   }
+}
+
+/**
+ * Turns a display name into an AGENT_ID_PATTERN-safe slug: lowercase,
+ * non-alphanumerics collapsed to single hyphens, trimmed at both ends, capped
+ * well under the 64-char limit. Falls back to a random id when the name has
+ * no latin/digit characters to slugify from (emoji-only name, etc.) rather
+ * than producing an empty or too-short candidate.
+ */
+function slugifyAgentName(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+    .replace(/^-+|-+$/g, '');
+
+  if (slug.length >= 3) return slug;
+  return `agent-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /** Coerce an unknown value into a string→string map, dropping nullish entries. */
