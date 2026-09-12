@@ -204,7 +204,6 @@ export function useAgentConfig(agentId: string) {
     try {
       await updateAgent(agentId, {
         name: draft.name.trim(),
-        engine: draft.engine,
         systemPrompt: draft.systemPrompt,
         greeting: draft.greeting,
         defaultProviders: {
