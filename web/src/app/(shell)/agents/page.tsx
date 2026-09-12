@@ -415,7 +415,6 @@ function CreateAgentModal({
   onClose: () => void;
   onCreated: () => void;
 }) {
-  const [agentId, setAgentId] = useState('');
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -428,12 +427,10 @@ function CreateAgentModal({
     setError(null);
     try {
       await createAgent({
-        agentId: agentId.trim().toLowerCase(),
         name: name.trim(),
         systemPrompt:
           'You are a helpful voice assistant. Keep answers short and natural for speech.',
       });
-      setAgentId('');
       setName('');
       onCreated();
     } catch (err) {
@@ -460,21 +457,10 @@ function CreateAgentModal({
           </h2>
         </div>
         <p className="modal__hint">
-          Give it an ID and a name. You can configure everything else next.
+          Give it a name. You can configure everything else next.
         </p>
 
         <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
-          <Field label="Agent ID" hint="Lowercase letters, numbers, and hyphens." htmlFor="new-agent-id">
-            <Input
-              id="new-agent-id"
-              value={agentId}
-              onChange={(e) => setAgentId(e.target.value)}
-              placeholder="support-bot"
-              required
-              pattern="[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]"
-              autoFocus
-            />
-          </Field>
           <Field label="Display name" htmlFor="new-agent-name">
             <Input
               id="new-agent-name"
@@ -482,6 +468,7 @@ function CreateAgentModal({
               onChange={(e) => setName(e.target.value)}
               placeholder="Support Bot"
               required
+              autoFocus
             />
           </Field>
 
