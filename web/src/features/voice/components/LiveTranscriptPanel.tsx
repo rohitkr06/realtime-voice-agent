@@ -1,9 +1,8 @@
 'use client';
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, User, Wrench, ChevronDown } from 'lucide-react';
-import type { LiveLine, LiveToolEvent } from '../hooks/useLiveTranscript';
-import { VOICE_STATE_META, type VoiceState } from '../types';
+import { AudioLines, User, Wrench, ChevronDown, Pencil } from 'lucide-react';
+import type { LiveLine, LiveToolEvent, LiveLatencyEvent } from '../hooks/useLiveTranscript';
 
 interface LiveTranscriptPanelProps {
   lines: LiveLine[];
@@ -11,15 +10,18 @@ interface LiveTranscriptPanelProps {
   agentName?: string;
   /** Tool executions surfaced live, interleaved with turns by timestamp. */
   toolEvents?: LiveToolEvent[];
+  /** Per-turn STT/LLM/TTS split, matched to agent lines in arrival order. */
+  latencyEvents?: LiveLatencyEvent[];
+  /** Timestamps where the system prompt was hot-swapped mid-session. */
+  promptMarkers?: number[];
   /** Call start epoch ms — timestamps render relative to it (m:ss). */
   callStartMs?: number;
-  /** Current session state — the header dot reflects it, synced to the orb. */
-  state?: VoiceState;
 }
 
 type TimelineItem =
-  | { kind: 'msg'; ts: number; line: LiveLine }
-  | { kind: 'tool'; ts: number; ev: LiveToolEvent };
+  | { kind: 'msg'; ts: number; line: LiveLine; latency?: LiveLatencyEvent }
+  | { kind: 'tool'; ts: number; ev: LiveToolEvent }
+  | { kind: 'prompt'; ts: number };
 
 /**
  * Full-height live-call transcript rail — Agent / Caller turns paired with the
@@ -35,21 +37,45 @@ export const LiveTranscriptPanel = memo(function LiveTranscriptPanel({
   ready,
   agentName = 'Agent',
   toolEvents = [],
+  latencyEvents = [],
+  promptMarkers = [],
   callStartMs,
-  state = 'listening',
 }: LiveTranscriptPanelProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
   const lastText = lines.at(-1)?.text ?? '';
 
-  // Weave speech + tool executions into one time-ordered stream so a tool call
-  // appears exactly where it fired, between the turns around it.
+  // Weave speech + tool executions + prompt markers into one time-ordered
+  // stream so each appears exactly where it happened, between the turns
+  // around it. A latency event has no shared key with its transcript line
+  // (an interrupted turn produces a line but never a latency event, which
+  // rules out simple position-matching), so each final agent line claims the
+  // nearest not-yet-claimed latency event published shortly after it —
+  // exact for the common case, and a line simply shows nothing if no event
+  // lands close enough to trust the match.
   const items = useMemo<TimelineItem[]>(() => {
+    const unclaimed = [...latencyEvents];
+    const claim = (line: LiveLine): LiveLatencyEvent | undefined => {
+      if (line.role !== 'assistant' || !line.isFinal) return undefined;
+      let bestIdx = -1;
+      let bestDelta = Infinity;
+      unclaimed.forEach((ev, i) => {
+        const delta = ev.timestamp - line.timestamp;
+        if (delta >= -500 && delta < 8000 && delta < bestDelta) {
+          bestDelta = delta;
+          bestIdx = i;
+        }
+      });
+      if (bestIdx === -1) return undefined;
+      return unclaimed.splice(bestIdx, 1)[0];
+    };
+
     const merged: TimelineItem[] = [
-      ...lines.map((line) => ({ kind: 'msg' as const, ts: line.timestamp, line })),
+      ...lines.map((line) => ({ kind: 'msg' as const, ts: line.timestamp, line, latency: claim(line) })),
       ...toolEvents.map((ev) => ({ kind: 'tool' as const, ts: ev.timestamp, ev })),
+      ...promptMarkers.map((ts) => ({ kind: 'prompt' as const, ts })),
     ];
     return merged.sort((a, b) => a.ts - b.ts);
-  }, [lines, toolEvents]);
+  }, [lines, toolEvents, latencyEvents, promptMarkers]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -58,72 +84,36 @@ export const LiveTranscriptPanel = memo(function LiveTranscriptPanel({
   }, [items.length, lastText]);
 
   return (
-    <aside
-      className="flex max-h-full min-h-0 w-full flex-col overflow-hidden"
-      style={{
-        borderRadius: 'var(--radius-lg)',
-        border: '1px solid var(--line-hairline)',
-        background: 'var(--surface-card)',
-      }}
+    <div
+      ref={scrollerRef}
+      className="h-full overflow-y-auto"
+      style={{ scrollbarGutter: 'stable' }}
       aria-label="Live transcription"
     >
-      <header
-        className="flex shrink-0 items-center justify-between"
-        style={{
-          gap: 'var(--space-3)',
-          padding: 'var(--space-3) var(--space-4)',
-          borderBottom: '1px solid var(--line-hairline)',
-        }}
-      >
-        <span
-          style={{
-            fontSize: 'var(--text-nav)',
-            fontWeight: 'var(--weight-medium)',
-            color: 'var(--fg-ink)',
-          }}
-        >
-          Live transcript
-        </span>
-        <span className="chip chip--sm">
-          <span
-            aria-hidden
-            className={`chip__dot chip__dot--${VOICE_STATE_META[state].dotTone}`}
-            style={{ animation: 'dotPulse 2s var(--ease-standard) infinite' }}
-          />
-          {/* The dot's tone is the only thing carrying the session state here, so
-              the state has to be said as well as coloured. */}
-          <span className="sr-only">{VOICE_STATE_META[state].label}</span>
-          {lines.length === 0
-            ? 'waiting'
-            : `${lines.length} turn${lines.length === 1 ? '' : 's'}`}
-        </span>
-      </header>
-
-      <div
-        ref={scrollerRef}
-        className="flex-1 overflow-y-auto"
-        style={{ padding: 'var(--space-3)', scrollbarGutter: 'stable' }}
-      >
-        {!ready || items.length === 0 ? (
-          <EmptyState listening={ready} />
-        ) : (
-          <ul className="flex flex-col" style={{ gap: 'var(--space-2)' }}>
-            {items.map((item) =>
-              item.kind === 'msg' ? (
+      {!ready || items.length === 0 ? (
+        <EmptyState listening={ready} />
+      ) : (
+        <ul className="flex flex-col" style={{ gap: 'var(--space-2)' }}>
+          {items.map((item) => {
+            if (item.kind === 'msg') {
+              return (
                 <TranscriptLine
                   key={item.line.id}
                   line={item.line}
+                  latency={item.latency}
                   agentName={agentName}
                   callStartMs={callStartMs}
                 />
-              ) : (
-                <ToolRow key={item.ev.id} ev={item.ev} callStartMs={callStartMs} />
-              ),
-            )}
-          </ul>
-        )}
-      </div>
-    </aside>
+              );
+            }
+            if (item.kind === 'tool') {
+              return <ToolRow key={item.ev.id} ev={item.ev} callStartMs={callStartMs} />;
+            }
+            return <PromptMarkerRow key={`prompt-${item.ts}`} ts={item.ts} callStartMs={callStartMs} />;
+          })}
+        </ul>
+      )}
+    </div>
   );
 });
 
@@ -149,10 +139,12 @@ function EmptyState({ listening }: { listening: boolean }) {
 
 function TranscriptLine({
   line,
+  latency,
   agentName,
   callStartMs,
 }: {
   line: LiveLine;
+  latency?: LiveLatencyEvent;
   agentName: string;
   callStartMs?: number;
 }) {
@@ -207,6 +199,21 @@ function TranscriptLine({
         >
           {line.text}
           {!line.isFinal ? <Caret /> : null}
+          {latency?.totalResponseLatencyMs != null && (
+            <span
+              className="num ml-2 align-middle text-micro"
+              style={{ color: latency.totalResponseLatencyMs >= 1800 ? 'var(--status-warning)' : 'var(--fg-muted)' }}
+              title={[
+                latency.sttLatencyMs != null ? `STT ${latency.sttLatencyMs}ms` : null,
+                latency.llmLatencyMs != null ? `LLM ${latency.llmLatencyMs}ms` : null,
+                latency.ttsLatencyMs != null ? `TTS ${latency.ttsLatencyMs}ms` : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            >
+              {(latency.totalResponseLatencyMs / 1000).toFixed(1)}s
+            </span>
+          )}
         </p>
       </div>
     </li>
@@ -319,6 +326,24 @@ function ToolRow({ ev, callStartMs }: { ev: LiveToolEvent; callStartMs?: number 
           </div>
         )}
       </div>
+    </li>
+  );
+}
+
+/** A visible marker where the system prompt changed mid-session, so it's
+ * clear which turns around it saw the old vs new instructions. */
+function PromptMarkerRow({ ts, callStartMs }: { ts: number; callStartMs?: number }) {
+  return (
+    <li className="flex items-center" style={{ gap: 'var(--space-2)' }}>
+      <span aria-hidden className="h-px flex-1" style={{ background: 'var(--line-hairline)' }} />
+      <span className="flex items-center gap-1 text-micro" style={{ color: 'var(--fg-muted)' }}>
+        <Pencil size={11} strokeWidth={2} aria-hidden />
+        Prompt updated
+        <time className="num" dateTime={new Date(ts).toISOString()}>
+          {formatClock(ts, callStartMs)}
+        </time>
+      </span>
+      <span aria-hidden className="h-px flex-1" style={{ background: 'var(--line-hairline)' }} />
     </li>
   );
 }
