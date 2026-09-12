@@ -166,7 +166,7 @@ export function VoiceExperience() {
           <>
             <div className="flex min-h-[420px] w-full flex-1 flex-col items-center justify-center gap-6 lg:min-h-0">
               {!hasAgents ? (
-                <NoAgentCard />
+                <NoAgentCard onTrySample={handleTalk} loading={phase === 'requesting'} />
               ) : (
                 <ReadyStage
                   agent={selectedAgent}
@@ -198,7 +198,15 @@ export function VoiceExperience() {
 
 // ─── No agent ──────────────────────────────────────────────────────────────
 
-function NoAgentCard() {
+function NoAgentCard({
+  onTrySample,
+  loading,
+}: {
+  /** Starts a session with no agentId — the backend's own default config, so
+   *  there's something to talk to before an agent is ever created. */
+  onTrySample: () => void;
+  loading: boolean;
+}) {
   const steps = [
     { title: 'Write the prompt', body: 'What the agent knows and how it behaves' },
     { title: 'Pick a voice', body: '12 voices, previewable' },
@@ -249,9 +257,9 @@ function NoAgentCard() {
         <Button variant="primary" onClick={() => (window.location.href = '/agents')}>
           Create agent
         </Button>
-        <Button variant="secondary">
-          <Sparkles size={14} strokeWidth={2} aria-hidden="true" />
-          Try a sample agent
+        <Button variant="secondary" loading={loading} onClick={onTrySample}>
+          {!loading && <Sparkles size={14} strokeWidth={2} aria-hidden="true" />}
+          {loading ? 'Connecting' : 'Try a sample agent'}
         </Button>
       </div>
     </motion.div>
