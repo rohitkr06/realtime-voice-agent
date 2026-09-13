@@ -89,7 +89,6 @@ export async function updateAgent(
   agentId: string,
   body: {
     name?: string;
-    engine?: AgentEngine;
     systemPrompt?: string;
     greeting?: string;
     defaultProviders?: { stt?: string; llm?: string; tts?: string };
