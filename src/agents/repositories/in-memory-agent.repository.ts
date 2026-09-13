@@ -17,7 +17,7 @@ export class InMemoryAgentRepository implements AgentRepository {
     return `${agentId}::${toolName}`;
   }
 
-  async create(input: CreateAgentInput): Promise<AgentRecord> {
+  async create(input: CreateAgentInput & { agentId: string }): Promise<AgentRecord> {
     const now = Date.now();
     const record: AgentRecord = {
       agentId: input.agentId,
