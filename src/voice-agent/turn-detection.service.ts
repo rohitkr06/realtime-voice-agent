@@ -3,11 +3,23 @@ import { TurnDecision } from '../common/types/turn.types';
 import { SttEvent } from '../common/types/stt.types';
 
 /**
- * Simple turn detector based on STT speech_start/speech_end events
- * and configurable silence threshold.
- *
- * TODO: Replace with VAD (voice activity detection) or provider-specific
- * endpointing (e.g. Deepgram utterance_end) for production accuracy.
+ * Once the STT provider's own endpointing (Deepgram: `speech_final` /
+ * `endpointing: 200ms`) has already confirmed the utterance ended, waiting
+ * out the *full* fallback silence window on top of that is exactly the
+ * stacked-timer delay that made turns feel slow — the provider already did
+ * the hard work of deciding "done," we just need a short buffer for a
+ * trailing word or an immediate continuation, not another full wait.
+ */
+const FAST_CONFIRM_MS = 250;
+
+/**
+ * Turn detector based on STT speech_start/speech_end/final events. A
+ * provider's own low-latency endpointing signal (`speech_end`, fired from
+ * Deepgram's `speech_final`) is the primary trigger — it collapses an
+ * already-scheduled wait down to FAST_CONFIRM_MS. The flat `silenceMs`
+ * timer is the fallback for turns where the provider never confirms
+ * endpointing (background noise, uncertain audio), so behavior there is
+ * unchanged.
  */
 @Injectable()
 export class TurnDetectionService {
@@ -51,6 +63,13 @@ export class TurnDetectionService {
         };
 
       case 'speech_end':
+        // The provider just confirmed endpointing on its own — if we're
+        // already sitting out the fallback timer for this call's final
+        // transcript, collapse it to a short confirm buffer instead of
+        // waiting out the rest of `silenceMs`.
+        if (this.silenceTimers.has(callId)) {
+          this.scheduleTurnComplete(callId, FAST_CONFIRM_MS, onTurnComplete);
+        }
         return {
           type: 'user_speech_end',
           timestamp: event.timestamp,
