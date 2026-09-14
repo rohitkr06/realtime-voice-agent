@@ -74,6 +74,19 @@ export class PyaiTtsProvider implements TtsProvider {
       throw new Error(`PyAI Speak error (${response.status}): ${body}`);
     }
 
+    // Most catalog voices stream (bytes forwarded via onChunk as they
+    // arrive); a few (today: Hindi and some es/fr/de voices) have no
+    // streaming lane and are always rendered fully before responding,
+    // regardless of the `stream` flag we sent — same body, higher TTFB.
+    // Logged so a slow-feeling call is traceable to "this voice has no
+    // streaming lane" rather than looking like a bug in our chunk forwarding.
+    const streamMode = response.headers.get('x-pyai-stream');
+    if (streamMode && streamMode !== 'true') {
+      this.logger.debug(
+        `PyAI voice "${request.voiceId ?? PYAI_DEFAULT_VOICE_ID}" served on the buffered lane (x-pyai-stream: ${streamMode}) — no incremental audio for this call`,
+      );
+    }
+
     const audio = response.body
       ? await readBodyChunks(response.body, onChunk)
       : Buffer.from(await response.arrayBuffer());

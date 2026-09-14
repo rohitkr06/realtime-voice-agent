@@ -1,13 +1,13 @@
 import { PyaiTtsProvider } from './pyai-tts.provider';
 
-function pcmStreamResponse(chunks: number[][]): Response {
+function pcmStreamResponse(chunks: number[][], headers?: Record<string, string>): Response {
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       for (const c of chunks) controller.enqueue(new Uint8Array(c));
       controller.close();
     },
   });
-  return new Response(stream, { status: 200 });
+  return new Response(stream, { status: 200, headers });
 }
 
 describe('PyaiTtsProvider', () => {
@@ -72,6 +72,30 @@ describe('PyaiTtsProvider', () => {
     expect(Array.from(result.audio)).toEqual([1, 2, 3, 4, 5, 6]);
     expect(result.format).toBe('pcm');
     expect(result.sampleRate).toBe(24000);
+  });
+
+  it('logs when a voice is served on PyAI\'s buffered (non-streaming) lane', async () => {
+    global.fetch = jest.fn(
+      async () => pcmStreamResponse([[0, 0]], { 'x-pyai-stream': 'buffered' }),
+    ) as any;
+    const provider = new PyaiTtsProvider(configService);
+    const debugSpy = jest.spyOn((provider as any).logger, 'debug');
+
+    await provider.synthesizeSpeech({ text: 'hello', voiceId: 'stock_hindi' }, 'pyai-test-key');
+
+    expect(debugSpy).toHaveBeenCalledWith(expect.stringContaining('buffered lane'));
+  });
+
+  it('does not log when a voice streams normally', async () => {
+    global.fetch = jest.fn(
+      async () => pcmStreamResponse([[0, 0]], { 'x-pyai-stream': 'true' }),
+    ) as any;
+    const provider = new PyaiTtsProvider(configService);
+    const debugSpy = jest.spyOn((provider as any).logger, 'debug');
+
+    await provider.synthesizeSpeech({ text: 'hello' }, 'pyai-test-key');
+
+    expect(debugSpy).not.toHaveBeenCalled();
   });
 
   it('returns silent audio with no fetch call when no API key is configured', async () => {
