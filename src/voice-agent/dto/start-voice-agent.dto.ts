@@ -31,6 +31,10 @@ export class AgentConfigDto implements AgentConfig {
   voiceId?: string;
 
   @IsOptional()
+  @IsNumber()
+  voiceSpeed?: number;
+
+  @IsOptional()
   @IsString()
   language?: string;
 

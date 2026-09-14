@@ -39,6 +39,8 @@ export interface AgentDraft {
   llmProvider: string;
   ttsProvider: string;
   voiceId: string;
+  /** Empty string = server default (1.0x). Stored as text like every other draft field. */
+  voiceSpeed: string;
   language: string;
   phoneNumber: string;
 }
@@ -52,6 +54,7 @@ const EMPTY_DRAFT: AgentDraft = {
   llmProvider: '',
   ttsProvider: '',
   voiceId: '',
+  voiceSpeed: '',
   language: '',
   phoneNumber: '',
 };
@@ -66,6 +69,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
     llmProvider: agent.defaultProviders?.llm ?? '',
     ttsProvider: agent.defaultProviders?.tts ?? '',
     voiceId: agent.voiceId ?? '',
+    voiceSpeed: agent.voiceSpeed !== undefined ? String(agent.voiceSpeed) : '',
     language: agent.language ?? '',
     phoneNumber: agent.phoneNumber ?? '',
   };
@@ -212,6 +216,7 @@ export function useAgentConfig(agentId: string) {
           tts: draft.ttsProvider || undefined,
         },
         voiceId: draft.voiceId || undefined,
+        voiceSpeed: draft.voiceSpeed ? Number(draft.voiceSpeed) : undefined,
         language: draft.language || undefined,
         phoneNumber: draft.phoneNumber || undefined,
       });

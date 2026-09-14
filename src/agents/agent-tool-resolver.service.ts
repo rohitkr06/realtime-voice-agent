@@ -47,6 +47,7 @@ export class AgentToolResolverService {
       llmProvider: partial.llmProvider ?? resolved.llmProvider,
       ttsProvider: partial.ttsProvider ?? resolved.ttsProvider,
       voiceId: partial.voiceId ?? resolved.voiceId,
+      voiceSpeed: partial.voiceSpeed ?? resolved.voiceSpeed,
       language: partial.language ?? resolved.language,
       enabledTools,
       toolConfigs,

@@ -37,6 +37,9 @@ export class AgentEntity {
   voiceId?: string;
 
   @Prop()
+  voiceSpeed?: number;
+
+  @Prop()
   language?: string;
 
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
