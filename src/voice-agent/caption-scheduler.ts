@@ -26,33 +26,39 @@ export class SentenceCaptionScheduler {
     private readonly now: () => number = Date.now,
   ) {}
 
+  // Arrow-function instance properties, not prototype methods — these are
+  // handed out as bare callback references (e.g. `scheduler.onAudioStart`
+  // passed straight to speakToRoom as `onFirstChunk`) and invoked later as
+  // plain function calls, so `this` must be lexically bound here rather
+  // than relying on the caller invoking them as `scheduler.onAudioStart()`.
+
   /** Call once this sentence's audio actually starts publishing. */
-  onAudioStart(): void {
+  onAudioStart = (): void => {
     if (this.audioStartedAt !== null) return;
     this.audioStartedAt = this.now();
     for (const word of this.pendingWords) this.scheduleWord(word);
     this.pendingWords = [];
-  }
+  };
 
   /** Call with newly-reported words, in order — may arrive before or after onAudioStart. */
-  onWordTimestamps(words: TtsWordTimestamp[]): void {
+  onWordTimestamps = (words: TtsWordTimestamp[]): void => {
     if (this.audioStartedAt === null) {
       this.pendingWords.push(...words);
     } else {
       for (const word of words) this.scheduleWord(word);
     }
-  }
+  };
 
   /**
    * Call once this sentence's speak/publish call settles. If the provider
    * never reported any word timing for it at all, reveal the whole
    * sentence rather than silently showing nothing.
    */
-  onSentenceSettled(): void {
+  onSentenceSettled = (): void => {
     if (!this.anyWordScheduled && this.audioStartedAt !== null) {
       this.revealWord(this.fallbackText);
     }
-  }
+  };
 
   private scheduleWord(word: TtsWordTimestamp): void {
     this.anyWordScheduled = true;

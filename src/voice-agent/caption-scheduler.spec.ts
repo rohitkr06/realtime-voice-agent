@@ -15,6 +15,24 @@ describe('SentenceCaptionScheduler', () => {
     return { scheduler, revealed, timers };
   }
 
+  it('works when its methods are detached from the instance and invoked as bare callbacks', () => {
+    // Regression test: production passes `scheduler.onAudioStart` etc. as
+    // bare function references (e.g. `speakToRoom`'s onFirstChunk param),
+    // invoked later as `onFirstChunk?.()` — a plain call with no receiver.
+    // A prototype method loses `this` in that shape; this only passes if
+    // the public methods are bound (arrow-function instance properties).
+    const { scheduler, revealed } = setup('fallback');
+    const detachedOnAudioStart = scheduler.onAudioStart;
+    const detachedOnWordTimestamps = scheduler.onWordTimestamps;
+    const detachedOnSentenceSettled = scheduler.onSentenceSettled;
+
+    expect(() => detachedOnAudioStart()).not.toThrow();
+    expect(() => detachedOnWordTimestamps([{ word: 'Hi', startMs: 0, endMs: 100 }])).not.toThrow();
+    jest.advanceTimersByTime(0);
+    expect(revealed).toEqual(['Hi']);
+    expect(() => detachedOnSentenceSettled()).not.toThrow();
+  });
+
   it('reveals each word at its own due time relative to audio start', () => {
     const { scheduler, revealed } = setup();
     scheduler.onAudioStart();
