@@ -46,6 +46,9 @@ export class ConversationEntity {
   @Prop()
   llmProvider?: string;
 
+  @Prop({ type: [String] })
+  disallowedTopics?: string[];
+
   @Prop({ type: Array, default: [] })
   transcriptHistory!: TranscriptEntry[];
 

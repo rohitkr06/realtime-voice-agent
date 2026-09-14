@@ -17,6 +17,7 @@ export interface ConversationStateCreateParams {
   toolConfigs?: Record<string, Record<string, unknown>>;
   systemPrompt?: string;
   llmProvider?: string;
+  disallowedTopics?: string[];
 }
 
 export interface ConversationStateRepository {

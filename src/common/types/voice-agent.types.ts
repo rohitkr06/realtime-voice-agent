@@ -36,6 +36,14 @@ export interface AgentConfig {
   enabledTools?: string[];
   /** Per-tool config snapshot for this session (from agent_tools) */
   toolConfigs?: Record<string, Record<string, unknown>>;
+  /** Topics this agent must never discuss — enforced by GuardrailService and named in the system prompt. */
+  disallowedTopics?: string[];
+  /**
+   * 0-1, higher = interrupts the agent faster/more readily. Maps to
+   * minVoiceMs/startHoldoffMs/backoffMs via BargeInPolicy; unset falls back
+   * to the global env-configured defaults.
+   */
+  interruptionSensitivity?: number;
 }
 
 export interface VoiceAgentSession {

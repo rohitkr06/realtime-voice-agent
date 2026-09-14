@@ -42,6 +42,12 @@ export class AgentEntity {
   @Prop()
   language?: string;
 
+  @Prop({ type: [String] })
+  disallowedTopics?: string[];
+
+  @Prop()
+  interruptionSensitivity?: number;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

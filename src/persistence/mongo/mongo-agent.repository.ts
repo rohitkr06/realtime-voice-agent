@@ -36,6 +36,8 @@ export class MongoAgentRepository implements AgentRepository {
       voiceId: input.voiceId,
       voiceSpeed: input.voiceSpeed,
       language: input.language,
+      disallowedTopics: input.disallowedTopics,
+      interruptionSensitivity: input.interruptionSensitivity,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -178,6 +180,8 @@ export class MongoAgentRepository implements AgentRepository {
     voiceId?: string;
     voiceSpeed?: number;
     language?: string;
+    disallowedTopics?: string[];
+    interruptionSensitivity?: number;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -192,6 +196,8 @@ export class MongoAgentRepository implements AgentRepository {
       voiceId: doc.voiceId,
       voiceSpeed: doc.voiceSpeed,
       language: doc.language,
+      disallowedTopics: doc.disallowedTopics,
+      interruptionSensitivity: doc.interruptionSensitivity,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

@@ -29,6 +29,8 @@ export class InMemoryAgentRepository implements AgentRepository {
       voiceId: input.voiceId,
       voiceSpeed: input.voiceSpeed,
       language: input.language,
+      disallowedTopics: input.disallowedTopics,
+      interruptionSensitivity: input.interruptionSensitivity,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,

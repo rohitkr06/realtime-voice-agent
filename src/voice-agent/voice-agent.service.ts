@@ -24,6 +24,7 @@ import { SttService } from '../stt/stt.service';
 import { TtsService } from '../tts/tts.service';
 import { TtsWordTimestamp } from '../common/types/tts.types';
 import { SentenceCaptionScheduler } from './caption-scheduler';
+import { BargeInPolicy, resolveBargeInPolicy } from './barge-in-policy';
 import { OrchestratorService } from '../orchestration/orchestrator.service';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
@@ -604,16 +605,24 @@ export class VoiceAgentService {
     return this.configService.get<boolean>('bargeIn.enabled') !== false;
   }
 
-  private getBargeInMinVoiceMs(): number {
-    return this.configService.get<number>('bargeIn.minVoiceMs') ?? 300;
+  private resolveBargeInPolicy(context: ActiveSessionContext): BargeInPolicy {
+    return resolveBargeInPolicy(context.session.agentConfig.interruptionSensitivity, {
+      minVoiceMs: this.configService.get<number>('bargeIn.minVoiceMs') ?? 300,
+      startHoldoffMs: this.configService.get<number>('bargeIn.startHoldoffMs') ?? 400,
+      backoffMs: this.configService.get<number>('bargeIn.backoffMs') ?? 700,
+    });
   }
 
-  private getBargeInStartHoldoffMs(): number {
-    return this.configService.get<number>('bargeIn.startHoldoffMs') ?? 400;
+  private getBargeInMinVoiceMs(context: ActiveSessionContext): number {
+    return this.resolveBargeInPolicy(context).minVoiceMs;
   }
 
-  private getBargeInBackoffMs(): number {
-    return this.configService.get<number>('bargeIn.backoffMs') ?? 700;
+  private getBargeInStartHoldoffMs(context: ActiveSessionContext): number {
+    return this.resolveBargeInPolicy(context).startHoldoffMs;
+  }
+
+  private getBargeInBackoffMs(context: ActiveSessionContext): number {
+    return this.resolveBargeInPolicy(context).backoffMs;
   }
 
   private clearBargeInConfirm(context: ActiveSessionContext): void {
@@ -709,7 +718,7 @@ export class VoiceAgentService {
 
     this.clearBargeInConfirm(context);
 
-    const holdoffMs = this.getBargeInStartHoldoffMs();
+    const holdoffMs = this.getBargeInStartHoldoffMs(context);
     const elapsed = Date.now() - context.agentSpeechStartedAtMs;
     if (elapsed < holdoffMs) {
       this.logger.debug(
@@ -722,7 +731,7 @@ export class VoiceAgentService {
     const interruptedGeneration = context.responseGenerationId;
     context.responseGenerationId += 1;
     context.currentTurnAbort?.abort();
-    context.bargeInUntilMs = Date.now() + this.getBargeInBackoffMs();
+    context.bargeInUntilMs = Date.now() + this.getBargeInBackoffMs(context);
 
     this.logger.log(
       `[${context.session.callId}] Barge-in confirmed (${reason}) gen ${interruptedGeneration} → ${context.responseGenerationId}`,
@@ -750,7 +759,7 @@ export class VoiceAgentService {
     const context = this.sessions.get(roomName);
     if (!context || context.pendingBargeInConfirm) return;
 
-    const delay = delayMs ?? this.getBargeInMinVoiceMs();
+    const delay = delayMs ?? this.getBargeInMinVoiceMs(context);
     context.pendingBargeInConfirm = setTimeout(() => {
       context.pendingBargeInConfirm = null;
       const active = this.sessions.get(roomName);
@@ -1538,6 +1547,7 @@ export class VoiceAgentService {
         dynamicVariables: agentConfig.dynamicVariables,
         enabledTools: agentConfig.enabledTools,
         toolConfigs: agentConfig.toolConfigs,
+        disallowedTopics: agentConfig.disallowedTopics,
       },
       {
         onBeforeToolExecution: async ({ fillerText, toolNames }) => {

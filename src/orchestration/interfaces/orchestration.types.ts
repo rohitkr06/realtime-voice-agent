@@ -43,6 +43,8 @@ export interface ConversationState {
   toolConfigs?: Record<string, Record<string, unknown>>;
   systemPrompt?: string;
   llmProvider?: string;
+  /** Topics this agent must never discuss — named in the system prompt and enforced by GuardrailService. */
+  disallowedTopics?: string[];
   startedAt: number;
   updatedAt: number;
 }
@@ -60,6 +62,7 @@ export interface OrchestrationTurnInput {
   dynamicVariables?: Record<string, string>;
   enabledTools?: string[];
   toolConfigs?: Record<string, Record<string, unknown>>;
+  disallowedTopics?: string[];
 }
 
 export interface OrchestrationTurnResult {

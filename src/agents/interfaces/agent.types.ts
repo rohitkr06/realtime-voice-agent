@@ -15,6 +15,10 @@ export interface AgentRecord {
   /** Playback speed multiplier (1.0 = normal). Provider-dependent range; see speed.util.ts. */
   voiceSpeed?: number;
   language?: string;
+  /** Topics this agent must never discuss — enforced by GuardrailService and named in its system prompt. */
+  disallowedTopics?: string[];
+  /** 0-1, higher = interrupts the agent faster/more readily. Unset = global default. */
+  interruptionSensitivity?: number;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -41,6 +45,8 @@ export interface CreateAgentInput {
   voiceId?: string;
   voiceSpeed?: number;
   language?: string;
+  disallowedTopics?: string[];
+  interruptionSensitivity?: number;
   phoneNumber?: string;
 }
 
@@ -52,6 +58,8 @@ export interface UpdateAgentInput {
   voiceId?: string;
   voiceSpeed?: number;
   language?: string;
+  disallowedTopics?: string[];
+  interruptionSensitivity?: number;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -73,6 +81,8 @@ export interface ResolvedAgentSessionConfig {
   voiceId?: string;
   voiceSpeed?: number;
   language?: string;
+  disallowedTopics?: string[];
+  interruptionSensitivity?: number;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

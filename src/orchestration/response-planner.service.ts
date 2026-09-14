@@ -1,6 +1,5 @@
 import { Injectable } from '@nestjs/common';
 import { ToolExecutionResult } from './interfaces/orchestration.types';
-import { GuardrailService } from './guardrail.service';
 import { UserDetailsOutput } from './tools/get-user-details.tool';
 import { DateTimeOutput } from './tools/get-current-datetime.tool';
 import { WeatherOutput } from './tools/get-weather.tool';
@@ -9,6 +8,13 @@ import { EndCallOutput } from './tools/end-call.tool';
 
 type SpeechFormatter = (output: unknown) => string | null;
 
+/**
+ * Picks WHICH text should be spoken (the LLM's own text vs. a synthesized
+ * summary of tool results vs. a fallback) — content-policy enforcement is
+ * GuardrailService's job, applied once by the caller after this returns, not
+ * duplicated here (it used to be checked here too, which meant a
+ * risk-flagged response paid the guardrail's LLM-classifier tier twice).
+ */
 @Injectable()
 export class ResponsePlannerService {
   private readonly formatters: Record<string, SpeechFormatter> = {
@@ -21,8 +27,6 @@ export class ResponsePlannerService {
       this.formatWebSearch(output as NormalizedWebSearchOutput),
     end_call: (output) => this.formatEndCall(output as EndCallOutput),
   };
-
-  constructor(private readonly guardrailService: GuardrailService) {}
 
   plan(params: {
     llmText: string;
@@ -45,11 +49,7 @@ export class ResponsePlannerService {
       source = 'fallback';
     }
 
-    const guarded = this.guardrailService.check(candidate);
-    return {
-      speakableText: guarded.text,
-      source: guarded.allowed ? source : 'guardrail_fallback',
-    };
+    return { speakableText: candidate, source };
   }
 
   private shouldPreferToolSpeech(

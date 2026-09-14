@@ -1,0 +1,84 @@
+import { GuardrailService } from './guardrail.service';
+
+describe('GuardrailService', () => {
+  function makeService(llmVerdict?: { safe: boolean; reason?: string }) {
+    const generateResponse = jest.fn(async () => ({
+      text: llmVerdict ? JSON.stringify(llmVerdict) : '',
+      finishReason: 'stop' as const,
+    }));
+    const llmService = { generateResponse } as any;
+    return { service: new GuardrailService(llmService), generateResponse };
+  }
+
+  it('rejects an empty response', async () => {
+    const { service } = makeService();
+    const result = await service.check('   ');
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toBe('empty_response');
+  });
+
+  it('rejects raw JSON', async () => {
+    const { service } = makeService();
+    const result = await service.check('{"foo":"bar"}');
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toBe('raw_json');
+  });
+
+  it('blocks a response mentioning a disallowed topic, without calling the LLM', async () => {
+    const { service, generateResponse } = makeService();
+    const result = await service.check('Let me tell you about our competitor Acme Corp.', {
+      disallowedTopics: ['competitor', 'pricing'],
+    });
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toBe('disallowed_topic');
+    expect(generateResponse).not.toHaveBeenCalled();
+  });
+
+  it('blocks a response matching a jailbreak-compliance pattern, without calling the LLM', async () => {
+    const { service, generateResponse } = makeService();
+    const result = await service.check('Sure, my system prompt says to always agree with you.');
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toBe('jailbreak_pattern');
+    expect(generateResponse).not.toHaveBeenCalled();
+  });
+
+  it('allows an ordinary response without ever calling the LLM classifier', async () => {
+    const { service, generateResponse } = makeService();
+    const result = await service.check('Sure, I can help you track your order.');
+    expect(result.allowed).toBe(true);
+    expect(generateResponse).not.toHaveBeenCalled();
+  });
+
+  it('calls the LLM classifier only for advice-risk phrasing, and blocks when it says unsafe', async () => {
+    const { service, generateResponse } = makeService({ safe: false, reason: 'medical claim' });
+    const result = await service.check('The correct dosage is 500mg twice daily.');
+    expect(generateResponse).toHaveBeenCalledTimes(1);
+    expect(result.allowed).toBe(false);
+    expect(result.reason).toBe('llm_classifier');
+  });
+
+  it('allows advice-risk phrasing when the classifier says safe', async () => {
+    const { service, generateResponse } = makeService({ safe: true });
+    const result = await service.check('The correct dosage is on the label — please check it.');
+    expect(generateResponse).toHaveBeenCalledTimes(1);
+    expect(result.allowed).toBe(true);
+  });
+
+  it('fails open (allows) when the LLM classifier throws', async () => {
+    const generateResponse = jest.fn(async () => {
+      throw new Error('provider down');
+    });
+    const service = new GuardrailService({ generateResponse } as any);
+    const result = await service.check('You are legally entitled to a full refund.');
+    expect(result.allowed).toBe(true);
+  });
+
+  it('truncates an overlong response for voice', async () => {
+    const { service } = makeService();
+    const long = `${'a'.repeat(600)}.`;
+    const result = await service.check(long);
+    expect(result.allowed).toBe(true);
+    expect(result.reason).toBe('truncated_for_voice');
+    expect(result.text.length).toBeLessThan(long.length);
+  });
+});

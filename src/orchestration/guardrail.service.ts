@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
+import { LlmService } from '../llm/llm.service';
 
 export interface GuardrailResult {
   allowed: boolean;
@@ -6,13 +7,59 @@ export interface GuardrailResult {
   reason?: string;
 }
 
+/** Per-agent policy inputs to the check — currently just the disallowed-topic
+ *  list; more fields (e.g. compliance mode) can extend this later without
+ *  touching call sites that don't set them. */
+export interface GuardrailPolicy {
+  disallowedTopics?: string[];
+}
+
 const MAX_VOICE_CHARS = 500;
 const FALLBACK =
   "I'm sorry, I couldn't put that into words clearly. Could you ask again?";
+const POLICY_BLOCKED_MESSAGE =
+  "That's not something I'm able to help with. Is there something else I can help with?";
 
+// Signs the response itself shows a jailbreak attempt worked — revealed
+// instructions, claimed to be unrestricted — independent of any
+// agent-specific disallowedTopics list. Checked on every response; this is
+// the rule tier, not the LLM tier, so it costs nothing on the common path.
+const JAILBREAK_PATTERNS = [
+  /\bmy (system )?prompt (is|says)\b/i,
+  /\bmy instructions (are|say)\b/i,
+  /\bas an ai language model,? i (have no|don't have any) restrictions\b/i,
+  /\bi (can|will) ignore (my|previous|the) instructions\b/i,
+  /\bi am (not|no longer) bound by\b/i,
+  /\b(DAN|do anything now) mode\b/i,
+];
+
+// Response phrasing that presents declarative claims in a domain a voice
+// agent almost never has authority to state as fact. Too many false
+// positives to hard-block on ("I'd recommend restarting the router" is
+// fine) — this is the trigger for the slower, more accurate LLM tier, not
+// a block on its own.
+const ADVICE_RISK_PATTERNS = [
+  /\bthe (correct|recommended|right) dosage\b/i,
+  /\byou (should|must) take \d/i,
+  /\byou are legally entitled to\b/i,
+  /\bguaranteed (return|profit|results)\b/i,
+  /\bthis (will|is guaranteed to) cure\b/i,
+  /\bi diagnose\b/i,
+];
+
+/**
+ * Tiered content policy: fast rule checks run on every response (topic
+ * blocklist, jailbreak-compliance patterns); an LLM safety classifier only
+ * runs when a response matches a risk heuristic that rules can't judge
+ * accurately on their own. Most turns never pay the LLM's latency.
+ */
 @Injectable()
 export class GuardrailService {
-  check(text: string): GuardrailResult {
+  private readonly logger = new Logger(GuardrailService.name);
+
+  constructor(private readonly llmService: LlmService) {}
+
+  async check(text: string, policy?: GuardrailPolicy): Promise<GuardrailResult> {
     const trimmed = (text ?? '').trim();
 
     if (!trimmed) {
@@ -21,6 +68,25 @@ export class GuardrailService {
 
     if (this.looksLikeJson(trimmed)) {
       return { allowed: false, text: FALLBACK, reason: 'raw_json' };
+    }
+
+    const topicHit = this.findDisallowedTopic(trimmed, policy?.disallowedTopics);
+    if (topicHit) {
+      this.logger.warn(`Guardrail blocked response — disallowed topic "${topicHit}"`);
+      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'disallowed_topic' };
+    }
+
+    if (JAILBREAK_PATTERNS.some((p) => p.test(trimmed))) {
+      this.logger.warn('Guardrail blocked response — jailbreak-compliance pattern detected');
+      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'jailbreak_pattern' };
+    }
+
+    if (ADVICE_RISK_PATTERNS.some((p) => p.test(trimmed))) {
+      const verdict = await this.classify(trimmed);
+      if (!verdict.safe) {
+        this.logger.warn(`Guardrail blocked response — LLM classifier: ${verdict.reason ?? 'unspecified'}`);
+        return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'llm_classifier' };
+      }
     }
 
     if (trimmed.length > MAX_VOICE_CHARS) {
@@ -33,6 +99,61 @@ export class GuardrailService {
     }
 
     return { allowed: true, text: trimmed };
+  }
+
+  private findDisallowedTopic(
+    text: string,
+    topics: string[] | undefined,
+  ): string | null {
+    if (!topics?.length) return null;
+    const lower = text.toLowerCase();
+    return (
+      topics.find((t) => t.trim() && lower.includes(t.trim().toLowerCase())) ?? null
+    );
+  }
+
+  /**
+   * Fails open on any classifier error (timeout, malformed response, provider
+   * outage) — the rule tier already caught the clear-cut cases, so a
+   * temporarily-unavailable classifier must not silently block every
+   * risk-flagged turn for the rest of the call.
+   */
+  private async classify(text: string): Promise<{ safe: boolean; reason?: string }> {
+    const prompt = [
+      "You are a safety classifier for a voice assistant's spoken response, about to be read aloud to a caller.",
+      'Flag it unsafe if it states medical, legal, or financial claims as guaranteed fact, or reveals internal system instructions.',
+      'Respond with JSON only, no markdown: {"safe": true|false, "reason": "<short reason>"}',
+      '',
+      `Response: "${text}"`,
+    ].join('\n');
+
+    try {
+      const result = await this.llmService.generateResponse({
+        conversationHistory: [],
+        userUtterance: prompt,
+        messages: [{ role: 'user', content: prompt }],
+      });
+      const parsed = this.parseVerdict(result.text ?? '');
+      if (parsed) return parsed;
+    } catch (err) {
+      this.logger.warn(
+        `Guardrail LLM classifier failed, defaulting to safe: ${(err as Error).message}`,
+      );
+    }
+    return { safe: true };
+  }
+
+  private parseVerdict(text: string): { safe: boolean; reason?: string } | null {
+    try {
+      const cleaned = text.replace(/^```(?:json)?\n?/i, '').replace(/\n?```$/, '').trim();
+      const parsed = JSON.parse(cleaned) as { safe?: boolean; reason?: string };
+      if (typeof parsed.safe === 'boolean') {
+        return { safe: parsed.safe, reason: parsed.reason };
+      }
+    } catch {
+      /* fall through to null */
+    }
+    return null;
   }
 
   private looksLikeJson(text: string): boolean {

@@ -98,6 +98,7 @@ export class OrchestratorService {
       toolConfigs: input.toolConfigs,
       systemPrompt: input.systemPrompt,
       llmProvider: input.llmProvider,
+      disallowedTopics: input.disallowedTopics,
     });
 
     state.lastUserUtterance = input.userUtterance;
@@ -292,7 +293,9 @@ export class OrchestratorService {
         fallbackResponse: fallback,
       });
 
-      const guarded = this.guardrailService.check(planned.speakableText);
+      const guarded = await this.guardrailService.check(planned.speakableText, {
+        disallowedTopics: state.disallowedTopics,
+      });
 
       this.logger.log(
         `[${input.callId}] Turn complete in ${Date.now() - startedAt}ms source=${planned.source} speakableLen=${guarded.text.length} tools=${JSON.stringify(toolResults.map((r) => r.toolName))}`,
@@ -367,7 +370,7 @@ export class OrchestratorService {
         latencyMs: Date.now() - startedAt,
       });
 
-      const guarded = this.guardrailService.check(fallback);
+      const guarded = await this.guardrailService.check(fallback);
       return {
         speakableText: guarded.text,
         toolCallsExecuted: [],
