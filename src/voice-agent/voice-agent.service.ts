@@ -718,6 +718,7 @@ export class VoiceAgentService {
     generationId?: number,
     onFirstChunk?: () => void,
     onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
+    onDurationKnown?: (durationMs: number) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const context = this.sessions.get(roomName);
     if (!context || !text.trim()) return 'skipped';
@@ -815,6 +816,7 @@ export class VoiceAgentService {
         this.logger.log(
           `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}) chunks=${chunkCount} bytes=${bytesStreamed}`,
         );
+        onDurationKnown?.(Math.floor((bytesStreamed / 2 / sampleRate) * 1000));
         return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
@@ -833,6 +835,10 @@ export class VoiceAgentService {
       if (ttsResult.wordTimestamps?.length) {
         onWordTimestamps?.(ttsResult.wordTimestamps);
       }
+      onDurationKnown?.(
+        ttsResult.durationMs ??
+          Math.floor((ttsResult.audio.length / 2 / (ttsResult.sampleRate ?? 24000)) * 1000),
+      );
 
       const result = await this.livekitRtcService.publishPcm(
         roomName,
@@ -927,6 +933,7 @@ export class VoiceAgentService {
     context: ActiveSessionContext,
     onFirstChunk?: () => void,
     onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
+    onDurationKnown?: (durationMs: number) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const result = await prefetch;
     if (!result || generationId !== context.responseGenerationId) return 'interrupted';
@@ -941,12 +948,13 @@ export class VoiceAgentService {
         { firstWins: true },
       );
       onFirstChunk?.();
-      // Prefetch already fully resolved, so every word timestamp for this
-      // sentence is already known — deliver them all at once rather than
-      // pretending they arrive incrementally.
+      // Prefetch already fully resolved, so every word timestamp — and the
+      // total duration — for this sentence is already known upfront.
       if (result.wordTimestamps.length) {
         onWordTimestamps?.(result.wordTimestamps);
       }
+      const totalBytes = result.chunks.reduce((sum, c) => sum + c.length, 0);
+      onDurationKnown?.(Math.floor((totalBytes / 2 / result.sampleRate) * 1000));
       for (const chunk of result.chunks) {
         if (generationId !== context.responseGenerationId) return 'interrupted';
         await this.livekitRtcService.enqueuePcm(roomName, chunk, result.sampleRate);
@@ -1281,6 +1289,18 @@ export class VoiceAgentService {
     // best available granularity without real timing data).
     let captionSoFar = '';
     let captionFinalized = false;
+    // Virtual playback clock: the room's audio queue buffers many seconds
+    // ahead of real playback (see enqueuePcm's AUDIO_QUEUE_SIZE_MS), so a
+    // sentence's publish call resolving does NOT mean its audio has
+    // actually finished being heard — only that it's been handed off.
+    // Sentence 2+'s caption anchor must be turnPlaybackStartedAt (the real
+    // moment sentence 1's audio began) plus the cumulative real duration of
+    // every sentence queued before it, not "now" — otherwise sentence 2's
+    // words start revealing while sentence 1 is still several real seconds
+    // from finishing, interleaving both sentences' words on screen exactly
+    // as happened in production before this fix.
+    let turnPlaybackStartedAt: number | null = null;
+    let cumulativeAudioMs = 0;
     const pendingWordTimers: ReturnType<typeof setTimeout>[] = [];
     const clearPendingWordTimers = () => {
       for (const timer of pendingWordTimers) clearTimeout(timer);
@@ -1331,7 +1351,9 @@ export class VoiceAgentService {
 
       if (isFirstSentence) {
         // First sentence of the turn: stream live so the lowest possible
-        // time-to-first-audio is preserved, exactly as before.
+        // time-to-first-audio is preserved, exactly as before. Its anchor
+        // is the real moment its first audio byte reaches the room — this
+        // also seeds the virtual clock every later sentence anchors off of.
         ttsChain = ttsChain.then(async () => {
           if (generationId !== context.responseGenerationId) {
             return 'interrupted' as const;
@@ -1341,8 +1363,14 @@ export class VoiceAgentService {
             text,
             agentConfig.ttsProvider,
             generationId,
-            scheduler.onAudioStart,
+            () => {
+              turnPlaybackStartedAt = Date.now();
+              scheduler.onAudioStart(turnPlaybackStartedAt);
+            },
             scheduler.onWordTimestamps,
+            (durationMs) => {
+              cumulativeAudioMs += durationMs;
+            },
           );
           scheduler.onSentenceSettled();
           return result;
@@ -1365,13 +1393,22 @@ export class VoiceAgentService {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
+        // Anchored to the virtual clock, not real time — by the time this
+        // link in the chain runs, every earlier sentence's onDurationKnown
+        // has already advanced cumulativeAudioMs (ttsChain is sequential),
+        // so this is genuinely "when this sentence's audio will actually
+        // begin," not "when its publish call happened to start."
+        const anchorMs = (turnPlaybackStartedAt ?? Date.now()) + cumulativeAudioMs;
         const result = await this.publishPrefetchedSpeech(
           roomName,
           prefetch,
           generationId,
           context,
-          scheduler.onAudioStart,
+          () => scheduler.onAudioStart(anchorMs),
           scheduler.onWordTimestamps,
+          (durationMs) => {
+            cumulativeAudioMs += durationMs;
+          },
         );
         scheduler.onSentenceSettled();
         return result;
@@ -1543,7 +1580,7 @@ export class VoiceAgentService {
         orchestration.speakableText,
         agentConfig.ttsProvider,
         generationId,
-        scheduler.onAudioStart,
+        () => scheduler.onAudioStart(Date.now()),
         scheduler.onWordTimestamps,
       );
       scheduler.onSentenceSettled();
