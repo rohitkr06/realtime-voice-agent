@@ -853,7 +853,7 @@ export class VoiceAgentService {
     provider: string | undefined,
     generationId: number,
     context: ActiveSessionContext,
-  ): Promise<{ audio: Buffer; sampleRate: number } | null> {
+  ): Promise<{ chunks: Buffer[]; sampleRate: number } | null> {
     if (!text.trim() || generationId !== context.responseGenerationId) return null;
 
     const ttsProvider = provider ?? context.session.agentConfig.ttsProvider;
@@ -863,6 +863,12 @@ export class VoiceAgentService {
     );
     try {
       this.costService.addTtsUsage(context.session.callId, text.length, ttsProvider);
+      // Collect chunks as they arrive (same granularity a live-streamed
+      // sentence would use) instead of the merged buffer — replaying them
+      // individually via enqueuePcm at publish time (never publishPcm, which
+      // clears the room's audio queue and would cut off whatever sentence is
+      // still draining out from an earlier enqueuePcm call).
+      const chunks: Buffer[] = [];
       const result = await this.ttsService.synthesizeSpeech(
         {
           text,
@@ -874,11 +880,15 @@ export class VoiceAgentService {
         ttsProvider,
         context.providerKeys[ttsProvider ?? ''],
         context.currentTurnAbort?.signal,
+        (chunk) => chunks.push(chunk),
       );
+      // A non-streaming provider (or silent-fallback) never called onChunk —
+      // fall back to the single merged buffer as one "chunk".
+      if (chunks.length === 0 && result.audio.length > 0) chunks.push(result.audio);
       this.logger.log(
         `[${context.session.callId}] TTS prefetch complete after ${Date.now() - start}ms (provider=${ttsProvider}) bytes=${result.audio.length}`,
       );
-      return { audio: result.audio, sampleRate: result.sampleRate ?? 24000 };
+      return { chunks, sampleRate: result.sampleRate ?? 24000 };
     } catch (error) {
       const err = error as Error;
       if (err.name === 'AbortError') return null;
@@ -893,11 +903,15 @@ export class VoiceAgentService {
    * Publish a sentence that was already fetched via prefetchSpeech. Waits
    * for the fetch if it hasn't finished yet (rare — only when network is
    * unusually slow relative to the prior sentence's playback), otherwise
-   * publishes immediately since the audio is already in memory.
+   * publishes near-instantly since the audio is already in memory. Always
+   * uses enqueuePcm (append-only) rather than publishPcm (which clears the
+   * room's audio queue) — sentences share one continuous playback queue, so
+   * clearing it mid-turn would cut off whatever's still draining from a
+   * previous sentence.
    */
   private async publishPrefetchedSpeech(
     roomName: string,
-    prefetch: Promise<{ audio: Buffer; sampleRate: number } | null>,
+    prefetch: Promise<{ chunks: Buffer[]; sampleRate: number } | null>,
     generationId: number,
     context: ActiveSessionContext,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
@@ -913,7 +927,11 @@ export class VoiceAgentService {
         'agent_playback_start',
         { firstWins: true },
       );
-      return await this.livekitRtcService.publishPcm(roomName, result.audio, result.sampleRate);
+      for (const chunk of result.chunks) {
+        if (generationId !== context.responseGenerationId) return 'interrupted';
+        await this.livekitRtcService.enqueuePcm(roomName, chunk, result.sampleRate);
+      }
+      return 'completed';
     } finally {
       const active = this.sessions.get(roomName);
       if (active && active.playbackGenerationId === generationId) {
