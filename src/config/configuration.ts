@@ -103,6 +103,10 @@ export default () => ({
     ),
     backoffMs: Number.parseInt(process.env.BARGE_IN_BACKOFF_MS ?? '700', 10),
   },
+  /** Pre-STT amplitude noise gate — off by default until validated live. */
+  noiseGate: {
+    enabled: process.env.NOISE_GATE_ENABLED === 'true',
+  },
   concurrency: {
     /** Max simultaneous voice sessions a single owner (account) may run. */
     maxSessionsPerOwner: Number.parseInt(
