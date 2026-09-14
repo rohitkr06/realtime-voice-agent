@@ -103,4 +103,11 @@ export default () => ({
     ),
     backoffMs: Number.parseInt(process.env.BARGE_IN_BACKOFF_MS ?? '700', 10),
   },
+  concurrency: {
+    /** Max simultaneous voice sessions a single owner (account) may run. */
+    maxSessionsPerOwner: Number.parseInt(
+      process.env.MAX_SESSIONS_PER_OWNER ?? '10',
+      10,
+    ),
+  },
 });
