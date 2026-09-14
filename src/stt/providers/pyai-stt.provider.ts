@@ -66,7 +66,15 @@ export class PyaiSttProvider implements SttProvider {
         sample_rate: String(sampleRate),
         encoding: 'pcm16',
         interim_results: 'true',
-        endpointing_ms: '800',
+        // 800ms (their doc default) let too many brief noise blips finalize
+        // as their own separate utterance segment in practice — 1000ms cuts
+        // that down without reintroducing the stacked-timer lag the fast-
+        // endpointing turn-detection change fixed elsewhere. This doesn't
+        // touch actual VAD sensitivity (PyAI's docs expose no such knob) —
+        // it only raises how long a pause has to be before a segment is
+        // considered finished, so it can't fix noise being heard as speech
+        // in the first place, only how eagerly it gets chopped into turns.
+        endpointing_ms: '1000',
         numerals: 'true',
         smart_format: 'true',
         // Server-side auth per PyAI's docs — the subprotocol form is for
