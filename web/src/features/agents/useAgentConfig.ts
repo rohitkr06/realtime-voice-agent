@@ -43,6 +43,10 @@ export interface AgentDraft {
   voiceSpeed: string;
   language: string;
   phoneNumber: string;
+  /** One topic per line. Empty = no restriction. */
+  disallowedTopics: string;
+  /** Empty string = global env defaults. 0-1 stored as text like voiceSpeed. */
+  interruptionSensitivity: string;
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -57,6 +61,8 @@ const EMPTY_DRAFT: AgentDraft = {
   voiceSpeed: '',
   language: '',
   phoneNumber: '',
+  disallowedTopics: '',
+  interruptionSensitivity: '',
 };
 
 function draftFromAgent(agent: Agent): AgentDraft {
@@ -72,6 +78,9 @@ function draftFromAgent(agent: Agent): AgentDraft {
     voiceSpeed: agent.voiceSpeed !== undefined ? String(agent.voiceSpeed) : '',
     language: agent.language ?? '',
     phoneNumber: agent.phoneNumber ?? '',
+    disallowedTopics: (agent.disallowedTopics ?? []).join('\n'),
+    interruptionSensitivity:
+      agent.interruptionSensitivity !== undefined ? String(agent.interruptionSensitivity) : '',
   };
 }
 
@@ -219,6 +228,13 @@ export function useAgentConfig(agentId: string) {
         voiceSpeed: draft.voiceSpeed ? Number(draft.voiceSpeed) : undefined,
         language: draft.language || undefined,
         phoneNumber: draft.phoneNumber || undefined,
+        disallowedTopics: draft.disallowedTopics
+          .split('\n')
+          .map((t) => t.trim())
+          .filter(Boolean),
+        interruptionSensitivity: draft.interruptionSensitivity
+          ? Number(draft.interruptionSensitivity)
+          : undefined,
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

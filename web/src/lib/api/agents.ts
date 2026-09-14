@@ -31,6 +31,8 @@ export const agentSchema = z.object({
   voiceSpeed: z.number().optional(),
   language: z.string().optional(),
   phoneNumber: z.string().optional(),
+  disallowedTopics: z.array(z.string()).optional(),
+  interruptionSensitivity: z.number().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -98,6 +100,8 @@ export async function updateAgent(
     language?: string;
     /** Pass null to explicitly clear a previously set phone number. */
     phoneNumber?: string | null;
+    disallowedTopics?: string[];
+    interruptionSensitivity?: number;
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

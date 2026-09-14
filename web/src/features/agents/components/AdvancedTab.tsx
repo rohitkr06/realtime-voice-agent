@@ -1,13 +1,20 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, Check, Webhook, FlaskConical, BarChart3, ShoppingCart } from 'lucide-react';
+import { Copy, Check, Webhook, BarChart3, ShoppingCart } from 'lucide-react';
 import { Section, Panel, Collapsible, DataRow } from '@/components/ui/Section';
 import { Button } from '@/components/ui/Button';
-import { Field, Input } from '@/components/ui/Field';
+import { Field, Input, Textarea, SegmentedControl } from '@/components/ui/Field';
 import type { Agent } from '@/lib/api/agents';
 import type { AgentDraft, ToolDraft } from '../useAgentConfig';
 import { BuyNumberModal } from './BuyNumberModal';
+
+const SENSITIVITY_OPTIONS: { value: string; label: string }[] = [
+  { value: '0.2', label: 'Resilient' },
+  { value: '', label: 'Default' },
+  { value: '0.6', label: 'Responsive' },
+  { value: '0.9', label: 'Aggressive' },
+];
 
 /**
  * Internal identifiers, raw state inspection, and reserved capabilities. Kept
@@ -73,6 +80,39 @@ export function AdvancedTab({
         </Panel>
       </Section>
 
+      <Section
+        title="Behavior policy"
+        description="Content guardrails and interruption behavior for this agent."
+      >
+        <Panel>
+          <div className="flex flex-col gap-4">
+            <Field
+              label="Interruption sensitivity"
+              hint="How readily the agent yields when the caller starts talking. Resilient waits for a clear interruption; Aggressive stops almost immediately."
+            >
+              <SegmentedControl
+                label="Interruption sensitivity"
+                value={draft.interruptionSensitivity}
+                options={SENSITIVITY_OPTIONS}
+                onChange={(v) => setField('interruptionSensitivity', v)}
+              />
+            </Field>
+
+            <Field
+              label="Disallowed topics"
+              hint="One per line. The agent will decline to discuss these and any response that mentions one is blocked before it's spoken."
+            >
+              <Textarea
+                value={draft.disallowedTopics}
+                onChange={(e) => setField('disallowedTopics', e.target.value)}
+                rows={4}
+                placeholder="competitor pricing&#10;medical advice&#10;legal advice"
+              />
+            </Field>
+          </div>
+        </Panel>
+      </Section>
+
       <Section title="Identifiers" description="Use these when calling the API directly.">
         <Panel>
           <DataRow label="Agent ID" mono>
@@ -131,11 +171,6 @@ export function AdvancedTab({
             icon={Webhook}
             title="Webhooks"
             body="Post call lifecycle events — started, ended, analyzed — to your endpoint with signature verification."
-          />
-          <ReservedRow
-            icon={FlaskConical}
-            title="Experimental flags"
-            body="Per-agent overrides for barge-in sensitivity, interruption backoff, and turn-detection thresholds."
           />
           <ReservedRow
             icon={BarChart3}
