@@ -81,6 +81,17 @@ interface ActiveSessionContext {
    * output — don't start a second, redundant pipeline run for it.
    */
   speculativeTranscript: string | null;
+  /**
+   * Debounced "stop being marked as speaking" timer. Handing audio to
+   * enqueuePcm/publishPcm finishes far faster than the audio itself takes
+   * to actually play (the room's playback queue buffers many seconds
+   * ahead), so isAgentSpeaking must not flip false the instant a
+   * sentence's bytes are handed off — see scheduleEndAgentSpeech. Each
+   * sentence in a turn reschedules this to its own real (later) end time,
+   * so it only actually fires once the LAST sentence's audio has truly
+   * finished.
+   */
+  pendingEndSpeechTimer: ReturnType<typeof setTimeout> | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -221,6 +232,7 @@ export class VoiceAgentService {
       turnCount: 0,
       currentTurnAbort: null,
       speculativeTranscript: null,
+      pendingEndSpeechTimer: null,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -373,6 +385,10 @@ export class VoiceAgentService {
     const { session, sttStream } = context;
     context.currentTurnAbort?.abort();
     this.clearBargeInConfirm(context);
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+      context.pendingEndSpeechTimer = null;
+    }
     this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
 
@@ -600,18 +616,62 @@ export class VoiceAgentService {
     context: ActiveSessionContext,
     generationId: number,
   ): void {
+    // A multi-sentence turn calls this once per sentence (see speakToRoom/
+    // publishPrefetchedSpeech) — only the FIRST one is a real transition
+    // from not-speaking to speaking; later sentences must not reset the
+    // start timestamp, or barge-in's start-holdoff window would incorrectly
+    // restart on every sentence instead of measuring from the turn's true
+    // beginning.
+    const wasAlreadySpeaking = context.isAgentSpeaking;
     context.isAgentSpeaking = true;
     context.playbackGenerationId = generationId;
-    context.agentSpeechStartedAtMs = Date.now();
-    this.setStatus(context, 'speaking');
-    void this.callLogsService.appendLog(
-      context.session.callId,
-      'agent_speech_start',
-      { roomName: context.session.roomName, data: { generationId } },
-    );
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+      context.pendingEndSpeechTimer = null;
+    }
+    if (!wasAlreadySpeaking) {
+      context.agentSpeechStartedAtMs = Date.now();
+      this.setStatus(context, 'speaking');
+      void this.callLogsService.appendLog(
+        context.session.callId,
+        'agent_speech_start',
+        { roomName: context.session.roomName, data: { generationId } },
+      );
+    }
+  }
+
+  /**
+   * Debounced end-of-speech: reschedules rather than firing immediately,
+   * because enqueuePcm/publishPcm resolving only means a sentence's audio
+   * was handed to the room's playback queue, not that it's actually been
+   * heard yet (the queue buffers many real seconds ahead). Each sentence in
+   * a turn calls this with ITS OWN real end time; since a later sentence's
+   * end time is always later, calling this again simply pushes the pending
+   * timer out — so it only actually fires once after the true LAST
+   * sentence's audio has finished, however many sentences the turn had.
+   */
+  private scheduleEndAgentSpeech(
+    context: ActiveSessionContext,
+    generationId: number,
+    realEndAtMs: number,
+  ): void {
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+    }
+    const delay = Math.max(0, realEndAtMs - Date.now());
+    context.pendingEndSpeechTimer = setTimeout(() => {
+      context.pendingEndSpeechTimer = null;
+      if (context.playbackGenerationId === generationId) {
+        this.endAgentSpeech(context);
+      }
+    }, delay);
   }
 
   private endAgentSpeech(context: ActiveSessionContext): void {
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+      context.pendingEndSpeechTimer = null;
+    }
     const durationMs = context.agentSpeechStartedAtMs
       ? Date.now() - context.agentSpeechStartedAtMs
       : undefined;
@@ -740,6 +800,11 @@ export class VoiceAgentService {
 
     this.beginAgentSpeech(context, gen);
 
+    // Declared outside try/finally so the finally block below can see them
+    // regardless of which branch (or an early throw) set them.
+    let audioAnchorMs: number | null = null;
+    let totalDurationMs = 0;
+
     try {
       if (gen !== context.responseGenerationId) {
         return 'skipped';
@@ -776,6 +841,7 @@ export class VoiceAgentService {
           bytesStreamed += chunk.length;
           if (!chunksStreamed) {
             chunksStreamed = true;
+            audioAnchorMs = Date.now();
             this.performanceService.recordMilestone(
               context.session.callId,
               'tts_first_chunk',
@@ -816,7 +882,8 @@ export class VoiceAgentService {
         this.logger.log(
           `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}) chunks=${chunkCount} bytes=${bytesStreamed}`,
         );
-        onDurationKnown?.(Math.floor((bytesStreamed / 2 / sampleRate) * 1000));
+        totalDurationMs = Math.floor((bytesStreamed / 2 / sampleRate) * 1000);
+        onDurationKnown?.(totalDurationMs);
         return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
@@ -831,14 +898,15 @@ export class VoiceAgentService {
       this.logger.log(
         `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}, non-streaming — no chunk callback fired) bytes=${ttsResult.audio.length}`,
       );
+      audioAnchorMs = Date.now();
       onFirstChunk?.();
       if (ttsResult.wordTimestamps?.length) {
         onWordTimestamps?.(ttsResult.wordTimestamps);
       }
-      onDurationKnown?.(
+      totalDurationMs =
         ttsResult.durationMs ??
-          Math.floor((ttsResult.audio.length / 2 / (ttsResult.sampleRate ?? 24000)) * 1000),
-      );
+        Math.floor((ttsResult.audio.length / 2 / (ttsResult.sampleRate ?? 24000)) * 1000);
+      onDurationKnown?.(totalDurationMs);
 
       const result = await this.livekitRtcService.publishPcm(
         roomName,
@@ -849,7 +917,13 @@ export class VoiceAgentService {
     } finally {
       const active = this.sessions.get(roomName);
       if (active && active.playbackGenerationId === gen) {
-        this.endAgentSpeech(active);
+        // Debounced, not immediate — see scheduleEndAgentSpeech. Falls back
+        // to "now" if audio never actually started (e.g. every attempt failed).
+        this.scheduleEndAgentSpeech(
+          active,
+          gen,
+          (audioAnchorMs ?? Date.now()) + totalDurationMs,
+        );
       }
     }
   }
@@ -931,6 +1005,10 @@ export class VoiceAgentService {
     prefetch: Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null>,
     generationId: number,
     context: ActiveSessionContext,
+    /** The virtual-clock moment this sentence's audio actually begins — see
+     *  speakChunk's anchorMs computation. Used both to trigger onFirstChunk
+     *  and to schedule this sentence's own real end-of-speech time. */
+    audioAnchorMs: number,
     onFirstChunk?: () => void,
     onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
     onDurationKnown?: (durationMs: number) => void,
@@ -940,6 +1018,7 @@ export class VoiceAgentService {
     if (Date.now() < context.bargeInUntilMs) return 'skipped';
 
     this.beginAgentSpeech(context, generationId);
+    let totalDurationMs = 0;
     try {
       if (generationId !== context.responseGenerationId) return 'skipped';
       this.performanceService.recordMilestone(
@@ -954,7 +1033,8 @@ export class VoiceAgentService {
         onWordTimestamps?.(result.wordTimestamps);
       }
       const totalBytes = result.chunks.reduce((sum, c) => sum + c.length, 0);
-      onDurationKnown?.(Math.floor((totalBytes / 2 / result.sampleRate) * 1000));
+      totalDurationMs = Math.floor((totalBytes / 2 / result.sampleRate) * 1000);
+      onDurationKnown?.(totalDurationMs);
       for (const chunk of result.chunks) {
         if (generationId !== context.responseGenerationId) return 'interrupted';
         await this.livekitRtcService.enqueuePcm(roomName, chunk, result.sampleRate);
@@ -963,7 +1043,8 @@ export class VoiceAgentService {
     } finally {
       const active = this.sessions.get(roomName);
       if (active && active.playbackGenerationId === generationId) {
-        this.endAgentSpeech(active);
+        // Debounced, not immediate — see scheduleEndAgentSpeech.
+        this.scheduleEndAgentSpeech(active, generationId, audioAnchorMs + totalDurationMs);
       }
     }
   }
@@ -1404,6 +1485,7 @@ export class VoiceAgentService {
           prefetch,
           generationId,
           context,
+          anchorMs,
           () => scheduler.onAudioStart(anchorMs),
           scheduler.onWordTimestamps,
           (durationMs) => {
