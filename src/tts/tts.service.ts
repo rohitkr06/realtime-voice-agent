@@ -4,6 +4,7 @@ import { TtsRequest, TtsResult } from '../common/types/tts.types';
 import { CartesiaTtsProvider } from './providers/cartesia-tts.provider';
 import { ElevenLabsTtsProvider } from './providers/elevenlabs-tts.provider';
 import { OpenAiTtsProvider } from './providers/openai-tts.provider';
+import { PyaiTtsProvider } from './providers/pyai-tts.provider';
 import { TtsProvider } from './interfaces/tts-provider.interface';
 
 @Injectable()
@@ -16,11 +17,13 @@ export class TtsService {
     private readonly elevenLabsProvider: ElevenLabsTtsProvider,
     private readonly openAiTtsProvider: OpenAiTtsProvider,
     private readonly cartesiaProvider: CartesiaTtsProvider,
+    private readonly pyaiProvider: PyaiTtsProvider,
   ) {
     this.providers = new Map<string, TtsProvider>([
       [elevenLabsProvider.name, elevenLabsProvider],
       [openAiTtsProvider.name, openAiTtsProvider],
       [cartesiaProvider.name, cartesiaProvider],
+      [pyaiProvider.name, pyaiProvider],
     ]);
   }
 

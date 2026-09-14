@@ -17,6 +17,7 @@ export interface ProviderOption {
 
 export const STT_PROVIDERS: ProviderOption[] = [
   { id: 'deepgram', label: 'Deepgram', note: 'Streaming, lowest latency' },
+  { id: 'pyai', label: 'PyAI', note: 'Hear — streaming, $0.001/min', requiresKey: true },
 ];
 
 export const LLM_PROVIDERS: ProviderOption[] = [
@@ -28,6 +29,7 @@ export const TTS_PROVIDERS: ProviderOption[] = [
   { id: 'openai', label: 'OpenAI', note: 'Six preset voices' },
   { id: 'cartesia', label: 'Cartesia', note: 'Native PCM, fastest playback', requiresKey: true },
   { id: 'elevenlabs', label: 'ElevenLabs', note: 'Highest voice quality', requiresKey: true },
+  { id: 'pyai', label: 'PyAI', note: 'Speak — streaming', requiresKey: true },
 ];
 
 /** Server defaults, used to label the "Default" option honestly. */

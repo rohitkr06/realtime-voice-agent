@@ -13,6 +13,7 @@ export const PROVIDER_NAMES = [
   'elevenlabs',
   'cartesia',
   'deepgram',
+  'pyai',
 ] as const;
 
 @Injectable()
