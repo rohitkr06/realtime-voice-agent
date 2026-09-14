@@ -106,7 +106,9 @@ export class PerformanceService {
   ): {
     sttLatencyMs?: number;
     llmLatencyMs?: number;
+    llmTimeToFirstTokenMs?: number;
     ttsLatencyMs?: number;
+    ttsTimeToFirstChunkMs?: number;
     totalResponseLatencyMs?: number;
   } {
     const record = this.records.get(callId);
@@ -136,7 +138,9 @@ export class PerformanceService {
     return {
       sttLatencyMs: metrics.sttLatencyMs,
       llmLatencyMs: metrics.llmLatencyMs,
+      llmTimeToFirstTokenMs: metrics.llmTimeToFirstTokenMs,
       ttsLatencyMs: metrics.ttsLatencyMs,
+      ttsTimeToFirstChunkMs: metrics.ttsTimeToFirstChunkMs,
       totalResponseLatencyMs: metrics.totalResponseLatencyMs,
     };
   }
@@ -175,7 +179,14 @@ export class PerformanceService {
     const metrics: LatencyMetrics = { ...record.latencyMetrics };
 
     if (m.user_speech_end && m.stt_final_transcript) {
-      metrics.sttLatencyMs = m.stt_final_transcript - m.user_speech_end;
+      // Deepgram bundles the final transcript and the speech_final (end-of-
+      // speech) decision into the same message — there's no real gap to
+      // measure. Our own event-processing order (transcript must commit
+      // before turn-completion dispatch, see turn-detection.service.ts)
+      // always records stt_final_transcript a fraction of a ms before
+      // user_speech_end, producing a meaningless negative delta. Floor at 0
+      // rather than surface a latency that can't physically be negative.
+      metrics.sttLatencyMs = Math.max(0, m.stt_final_transcript - m.user_speech_end);
     }
 
     if (m.llm_start && m.llm_end) {
