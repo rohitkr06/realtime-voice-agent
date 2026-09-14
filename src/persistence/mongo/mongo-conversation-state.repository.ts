@@ -55,6 +55,7 @@ export class MongoConversationStateRepository
       toolConfigs: params.toolConfigs,
       systemPrompt: params.systemPrompt,
       llmProvider: params.llmProvider,
+      disallowedTopics: params.disallowedTopics,
       startedAt: now,
       updatedAt: now,
     };
@@ -93,6 +94,7 @@ export class MongoConversationStateRepository
             toolConfigs: state.toolConfigs,
             systemPrompt: state.systemPrompt,
             llmProvider: state.llmProvider,
+            disallowedTopics: state.disallowedTopics,
             transcriptHistory: state.transcriptHistory,
             llmMessages: state.llmMessages,
             toolCallHistory: state.toolCallHistory,
@@ -173,6 +175,9 @@ export class MongoConversationStateRepository
     }
     if (params.systemPrompt) patch.systemPrompt = params.systemPrompt;
     if (params.llmProvider) patch.llmProvider = params.llmProvider;
+    if (params.disallowedTopics !== undefined) {
+      patch.disallowedTopics = params.disallowedTopics;
+    }
     if (params.dynamicVariables) {
       patch.dynamicVariables = {
         ...existing.dynamicVariables,
@@ -200,6 +205,7 @@ export class MongoConversationStateRepository
     toolConfigs?: Record<string, Record<string, unknown>>;
     systemPrompt?: string;
     llmProvider?: string;
+    disallowedTopics?: string[];
     startedAt: number;
     updatedAt: number;
   }): ConversationState {
@@ -220,6 +226,7 @@ export class MongoConversationStateRepository
       toolConfigs: doc.toolConfigs,
       systemPrompt: doc.systemPrompt,
       llmProvider: doc.llmProvider,
+      disallowedTopics: doc.disallowedTopics,
       startedAt: doc.startedAt,
       updatedAt: doc.updatedAt,
     };

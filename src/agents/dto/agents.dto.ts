@@ -1,4 +1,5 @@
 import {
+  ArrayMaxSize,
   IsArray,
   IsBoolean,
   IsNumber,
@@ -67,6 +68,21 @@ export class CreateAgentDto {
   @IsString()
   language?: string;
 
+  /** Topics this agent must never discuss — enforced by GuardrailService. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  disallowedTopics?: string[];
+
+  /** 0-1, higher = interrupts the agent faster/more readily. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  interruptionSensitivity?: number;
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -111,6 +127,21 @@ export class UpdateAgentDto {
   @IsOptional()
   @IsString()
   language?: string;
+
+  /** Topics this agent must never discuss — enforced by GuardrailService. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @IsString({ each: true })
+  @MaxLength(80, { each: true })
+  disallowedTopics?: string[];
+
+  /** 0-1, higher = interrupts the agent faster/more readily. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  interruptionSensitivity?: number;
 
   /**
    * E.164 phone number to assign to this agent.

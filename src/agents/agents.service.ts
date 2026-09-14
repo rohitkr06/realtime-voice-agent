@@ -312,6 +312,8 @@ export class AgentsService {
       voiceId: agent.voiceId,
       voiceSpeed: agent.voiceSpeed,
       language: agent.language,
+      disallowedTopics: agent.disallowedTopics,
+      interruptionSensitivity: agent.interruptionSensitivity,
       enabledTools,
       toolConfigs,
     };

@@ -54,6 +54,15 @@ export class AgentConfigDto implements AgentConfig {
   @IsArray()
   @IsString({ each: true })
   enabledTools?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @IsString({ each: true })
+  disallowedTopics?: string[];
+
+  @IsOptional()
+  @IsNumber()
+  interruptionSensitivity?: number;
 }
 
 export class StartVoiceAgentDto {

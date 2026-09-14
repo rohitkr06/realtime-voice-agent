@@ -22,6 +22,9 @@ import { PerformanceService } from '../performance/performance.service';
 import { CostService } from '../cost/cost.service';
 import { SttService } from '../stt/stt.service';
 import { TtsService } from '../tts/tts.service';
+import { TtsWordTimestamp } from '../common/types/tts.types';
+import { SentenceCaptionScheduler } from './caption-scheduler';
+import { BargeInPolicy, resolveBargeInPolicy } from './barge-in-policy';
 import { OrchestratorService } from '../orchestration/orchestrator.service';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
@@ -61,6 +64,16 @@ interface ActiveSessionContext {
   /** Until this timestamp, agent must not speak again (post-interrupt backoff). */
   bargeInUntilMs: number;
   pendingBargeInConfirm: ReturnType<typeof setTimeout> | null;
+  /**
+   * True once the STT provider has reported ANY interim transcript since
+   * the current speech_start — even one with no content word. Gates the
+   * speech_duration barge-in fallback: a speech_start with zero transcript
+   * output for the whole minVoiceMs window is much more likely VAD
+   * mistaking noise/breathing for speech than a real utterance, so that
+   * case is left to resolve on its own (content-word or a later cycle)
+   * instead of confirming a false-positive interruption.
+   */
+  bargeInSawInterimSinceSpeechStart: boolean;
   /** Number of completed (non-interrupted) agent response turns. */
   turnCount: number;
   /**
@@ -79,6 +92,17 @@ interface ActiveSessionContext {
    * output — don't start a second, redundant pipeline run for it.
    */
   speculativeTranscript: string | null;
+  /**
+   * Debounced "stop being marked as speaking" timer. Handing audio to
+   * enqueuePcm/publishPcm finishes far faster than the audio itself takes
+   * to actually play (the room's playback queue buffers many seconds
+   * ahead), so isAgentSpeaking must not flip false the instant a
+   * sentence's bytes are handed off — see scheduleEndAgentSpeech. Each
+   * sentence in a turn reschedules this to its own real (later) end time,
+   * so it only actually fires once the LAST sentence's audio has truly
+   * finished.
+   */
+  pendingEndSpeechTimer: ReturnType<typeof setTimeout> | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -219,6 +243,8 @@ export class VoiceAgentService {
       turnCount: 0,
       currentTurnAbort: null,
       speculativeTranscript: null,
+      pendingEndSpeechTimer: null,
+      bargeInSawInterimSinceSpeechStart: false,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -371,6 +397,10 @@ export class VoiceAgentService {
     const { session, sttStream } = context;
     context.currentTurnAbort?.abort();
     this.clearBargeInConfirm(context);
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+      context.pendingEndSpeechTimer = null;
+    }
     this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
 
@@ -575,16 +605,24 @@ export class VoiceAgentService {
     return this.configService.get<boolean>('bargeIn.enabled') !== false;
   }
 
-  private getBargeInMinVoiceMs(): number {
-    return this.configService.get<number>('bargeIn.minVoiceMs') ?? 300;
+  private resolveBargeInPolicy(context: ActiveSessionContext): BargeInPolicy {
+    return resolveBargeInPolicy(context.session.agentConfig.interruptionSensitivity, {
+      minVoiceMs: this.configService.get<number>('bargeIn.minVoiceMs') ?? 300,
+      startHoldoffMs: this.configService.get<number>('bargeIn.startHoldoffMs') ?? 400,
+      backoffMs: this.configService.get<number>('bargeIn.backoffMs') ?? 700,
+    });
   }
 
-  private getBargeInStartHoldoffMs(): number {
-    return this.configService.get<number>('bargeIn.startHoldoffMs') ?? 400;
+  private getBargeInMinVoiceMs(context: ActiveSessionContext): number {
+    return this.resolveBargeInPolicy(context).minVoiceMs;
   }
 
-  private getBargeInBackoffMs(): number {
-    return this.configService.get<number>('bargeIn.backoffMs') ?? 700;
+  private getBargeInStartHoldoffMs(context: ActiveSessionContext): number {
+    return this.resolveBargeInPolicy(context).startHoldoffMs;
+  }
+
+  private getBargeInBackoffMs(context: ActiveSessionContext): number {
+    return this.resolveBargeInPolicy(context).backoffMs;
   }
 
   private clearBargeInConfirm(context: ActiveSessionContext): void {
@@ -598,18 +636,62 @@ export class VoiceAgentService {
     context: ActiveSessionContext,
     generationId: number,
   ): void {
+    // A multi-sentence turn calls this once per sentence (see speakToRoom/
+    // publishPrefetchedSpeech) — only the FIRST one is a real transition
+    // from not-speaking to speaking; later sentences must not reset the
+    // start timestamp, or barge-in's start-holdoff window would incorrectly
+    // restart on every sentence instead of measuring from the turn's true
+    // beginning.
+    const wasAlreadySpeaking = context.isAgentSpeaking;
     context.isAgentSpeaking = true;
     context.playbackGenerationId = generationId;
-    context.agentSpeechStartedAtMs = Date.now();
-    this.setStatus(context, 'speaking');
-    void this.callLogsService.appendLog(
-      context.session.callId,
-      'agent_speech_start',
-      { roomName: context.session.roomName, data: { generationId } },
-    );
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+      context.pendingEndSpeechTimer = null;
+    }
+    if (!wasAlreadySpeaking) {
+      context.agentSpeechStartedAtMs = Date.now();
+      this.setStatus(context, 'speaking');
+      void this.callLogsService.appendLog(
+        context.session.callId,
+        'agent_speech_start',
+        { roomName: context.session.roomName, data: { generationId } },
+      );
+    }
+  }
+
+  /**
+   * Debounced end-of-speech: reschedules rather than firing immediately,
+   * because enqueuePcm/publishPcm resolving only means a sentence's audio
+   * was handed to the room's playback queue, not that it's actually been
+   * heard yet (the queue buffers many real seconds ahead). Each sentence in
+   * a turn calls this with ITS OWN real end time; since a later sentence's
+   * end time is always later, calling this again simply pushes the pending
+   * timer out — so it only actually fires once after the true LAST
+   * sentence's audio has finished, however many sentences the turn had.
+   */
+  private scheduleEndAgentSpeech(
+    context: ActiveSessionContext,
+    generationId: number,
+    realEndAtMs: number,
+  ): void {
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+    }
+    const delay = Math.max(0, realEndAtMs - Date.now());
+    context.pendingEndSpeechTimer = setTimeout(() => {
+      context.pendingEndSpeechTimer = null;
+      if (context.playbackGenerationId === generationId) {
+        this.endAgentSpeech(context);
+      }
+    }, delay);
   }
 
   private endAgentSpeech(context: ActiveSessionContext): void {
+    if (context.pendingEndSpeechTimer) {
+      clearTimeout(context.pendingEndSpeechTimer);
+      context.pendingEndSpeechTimer = null;
+    }
     const durationMs = context.agentSpeechStartedAtMs
       ? Date.now() - context.agentSpeechStartedAtMs
       : undefined;
@@ -636,7 +718,7 @@ export class VoiceAgentService {
 
     this.clearBargeInConfirm(context);
 
-    const holdoffMs = this.getBargeInStartHoldoffMs();
+    const holdoffMs = this.getBargeInStartHoldoffMs(context);
     const elapsed = Date.now() - context.agentSpeechStartedAtMs;
     if (elapsed < holdoffMs) {
       this.logger.debug(
@@ -649,7 +731,7 @@ export class VoiceAgentService {
     const interruptedGeneration = context.responseGenerationId;
     context.responseGenerationId += 1;
     context.currentTurnAbort?.abort();
-    context.bargeInUntilMs = Date.now() + this.getBargeInBackoffMs();
+    context.bargeInUntilMs = Date.now() + this.getBargeInBackoffMs(context);
 
     this.logger.log(
       `[${context.session.callId}] Barge-in confirmed (${reason}) gen ${interruptedGeneration} → ${context.responseGenerationId}`,
@@ -677,10 +759,23 @@ export class VoiceAgentService {
     const context = this.sessions.get(roomName);
     if (!context || context.pendingBargeInConfirm) return;
 
-    const delay = delayMs ?? this.getBargeInMinVoiceMs();
+    const delay = delayMs ?? this.getBargeInMinVoiceMs(context);
     context.pendingBargeInConfirm = setTimeout(() => {
       context.pendingBargeInConfirm = null;
-      void this.confirmBargeIn(roomName, 'speech_duration');
+      const active = this.sessions.get(roomName);
+      // A speech_start that produced zero transcript output for the whole
+      // window is much more likely VAD tripping on noise/breathing than a
+      // real utterance — don't confirm on elapsed time alone in that case.
+      // A genuine interruption still confirms immediately via the
+      // content-word path below, or on the next speech_start cycle once
+      // the STT actually starts transcribing something.
+      if (active?.bargeInSawInterimSinceSpeechStart) {
+        void this.confirmBargeIn(roomName, 'speech_duration');
+      } else {
+        this.logger.debug(
+          `[${active?.session.callId}] Barge-in speech_duration skipped — no transcript seen since speech_start (likely noise)`,
+        );
+      }
     }, delay);
   }
 
@@ -694,13 +789,17 @@ export class VoiceAgentService {
     }
 
     if (event.type === 'speech_start') {
+      context.bargeInSawInterimSinceSpeechStart = false;
       this.scheduleBargeInConfirm(roomName);
       return;
     }
 
-    if (event.type === 'interim' && event.transcript && hasContentWord(event.transcript)) {
-      void this.confirmBargeIn(roomName, 'content_word');
-      return;
+    if (event.type === 'interim' && event.transcript) {
+      context.bargeInSawInterimSinceSpeechStart = true;
+      if (hasContentWord(event.transcript)) {
+        void this.confirmBargeIn(roomName, 'content_word');
+        return;
+      }
     }
 
     if (event.type === 'speech_end') {
@@ -715,6 +814,8 @@ export class VoiceAgentService {
     provider?: string,
     generationId?: number,
     onFirstChunk?: () => void,
+    onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
+    onDurationKnown?: (durationMs: number) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const context = this.sessions.get(roomName);
     if (!context || !text.trim()) return 'skipped';
@@ -735,6 +836,11 @@ export class VoiceAgentService {
     }
 
     this.beginAgentSpeech(context, gen);
+
+    // Declared outside try/finally so the finally block below can see them
+    // regardless of which branch (or an early throw) set them.
+    let audioAnchorMs: number | null = null;
+    let totalDurationMs = 0;
 
     try {
       if (gen !== context.responseGenerationId) {
@@ -772,6 +878,7 @@ export class VoiceAgentService {
           bytesStreamed += chunk.length;
           if (!chunksStreamed) {
             chunksStreamed = true;
+            audioAnchorMs = Date.now();
             this.performanceService.recordMilestone(
               context.session.callId,
               'tts_first_chunk',
@@ -794,6 +901,7 @@ export class VoiceAgentService {
           }
           void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
         },
+        onWordTimestamps,
       );
       const ttsCallDuration = Date.now() - ttsCallStart;
 
@@ -811,6 +919,8 @@ export class VoiceAgentService {
         this.logger.log(
           `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}) chunks=${chunkCount} bytes=${bytesStreamed}`,
         );
+        totalDurationMs = Math.floor((bytesStreamed / 2 / sampleRate) * 1000);
+        onDurationKnown?.(totalDurationMs);
         return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
@@ -825,7 +935,15 @@ export class VoiceAgentService {
       this.logger.log(
         `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}, non-streaming — no chunk callback fired) bytes=${ttsResult.audio.length}`,
       );
+      audioAnchorMs = Date.now();
       onFirstChunk?.();
+      if (ttsResult.wordTimestamps?.length) {
+        onWordTimestamps?.(ttsResult.wordTimestamps);
+      }
+      totalDurationMs =
+        ttsResult.durationMs ??
+        Math.floor((ttsResult.audio.length / 2 / (ttsResult.sampleRate ?? 24000)) * 1000);
+      onDurationKnown?.(totalDurationMs);
 
       const result = await this.livekitRtcService.publishPcm(
         roomName,
@@ -836,7 +954,13 @@ export class VoiceAgentService {
     } finally {
       const active = this.sessions.get(roomName);
       if (active && active.playbackGenerationId === gen) {
-        this.endAgentSpeech(active);
+        // Debounced, not immediate — see scheduleEndAgentSpeech. Falls back
+        // to "now" if audio never actually started (e.g. every attempt failed).
+        this.scheduleEndAgentSpeech(
+          active,
+          gen,
+          (audioAnchorMs ?? Date.now()) + totalDurationMs,
+        );
       }
     }
   }
@@ -853,7 +977,7 @@ export class VoiceAgentService {
     provider: string | undefined,
     generationId: number,
     context: ActiveSessionContext,
-  ): Promise<{ chunks: Buffer[]; sampleRate: number } | null> {
+  ): Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null> {
     if (!text.trim() || generationId !== context.responseGenerationId) return null;
 
     const ttsProvider = provider ?? context.session.agentConfig.ttsProvider;
@@ -888,7 +1012,11 @@ export class VoiceAgentService {
       this.logger.log(
         `[${context.session.callId}] TTS prefetch complete after ${Date.now() - start}ms (provider=${ttsProvider}) bytes=${result.audio.length}`,
       );
-      return { chunks, sampleRate: result.sampleRate ?? 24000 };
+      return {
+        chunks,
+        sampleRate: result.sampleRate ?? 24000,
+        wordTimestamps: result.wordTimestamps ?? [],
+      };
     } catch (error) {
       const err = error as Error;
       if (err.name === 'AbortError') return null;
@@ -911,16 +1039,23 @@ export class VoiceAgentService {
    */
   private async publishPrefetchedSpeech(
     roomName: string,
-    prefetch: Promise<{ chunks: Buffer[]; sampleRate: number } | null>,
+    prefetch: Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null>,
     generationId: number,
     context: ActiveSessionContext,
+    /** The virtual-clock moment this sentence's audio actually begins — see
+     *  speakChunk's anchorMs computation. Used both to trigger onFirstChunk
+     *  and to schedule this sentence's own real end-of-speech time. */
+    audioAnchorMs: number,
     onFirstChunk?: () => void,
+    onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
+    onDurationKnown?: (durationMs: number) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const result = await prefetch;
     if (!result || generationId !== context.responseGenerationId) return 'interrupted';
     if (Date.now() < context.bargeInUntilMs) return 'skipped';
 
     this.beginAgentSpeech(context, generationId);
+    let totalDurationMs = 0;
     try {
       if (generationId !== context.responseGenerationId) return 'skipped';
       this.performanceService.recordMilestone(
@@ -929,6 +1064,14 @@ export class VoiceAgentService {
         { firstWins: true },
       );
       onFirstChunk?.();
+      // Prefetch already fully resolved, so every word timestamp — and the
+      // total duration — for this sentence is already known upfront.
+      if (result.wordTimestamps.length) {
+        onWordTimestamps?.(result.wordTimestamps);
+      }
+      const totalBytes = result.chunks.reduce((sum, c) => sum + c.length, 0);
+      totalDurationMs = Math.floor((totalBytes / 2 / result.sampleRate) * 1000);
+      onDurationKnown?.(totalDurationMs);
       for (const chunk of result.chunks) {
         if (generationId !== context.responseGenerationId) return 'interrupted';
         await this.livekitRtcService.enqueuePcm(roomName, chunk, result.sampleRate);
@@ -937,7 +1080,8 @@ export class VoiceAgentService {
     } finally {
       const active = this.sessions.get(roomName);
       if (active && active.playbackGenerationId === generationId) {
-        this.endAgentSpeech(active);
+        // Debounced, not immediate — see scheduleEndAgentSpeech.
+        this.scheduleEndAgentSpeech(active, generationId, audioAnchorMs + totalDurationMs);
       }
     }
   }
@@ -1241,28 +1385,48 @@ export class VoiceAgentService {
     let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
       Promise.resolve('skipped');
 
-    // Caption reveal is per-sentence, synced to that sentence's own real
-    // audio start — never the whole final answer at once. Two bugs came
-    // from the old "reveal the whole final text once triggered" approach:
-    // (1) a fixed word-by-word typing animation isn't tied to actual TTS
-    // playback, so for anything longer than one short sentence the caption
-    // finished "typing" well before the agent finished — or even started —
-    // speaking later sentences; (2) on barge-in, the animation's `finally`
-    // block committed the FULL final text regardless of how much audio
-    // actually played, so an interrupted reply still showed as fully said.
-    // Fix: each sentence's text is only appended to the room's live
-    // transcript at the exact moment that sentence's audio starts
-    // publishing — so the caption can never get ahead of what's actually
-    // been heard, and a barge-in mid-reply leaves the transcript showing
-    // only the sentences that truly played.
+    // Caption reveal is per-WORD, scheduled to fire at the exact moment
+    // that word's audio is actually due to play — not per-sentence, and
+    // not a fixed-cadence typing animation. Three approaches were tried
+    // before this one and all had the same underlying flaw: revealing text
+    // ahead of what's actually been heard. (1) The whole final answer at
+    // once — the original bug. (2) A word-by-word animation timed by word
+    // length, unrelated to real TTS duration — still finished "typing" well
+    // before the agent finished speaking. (3) Whole-sentence-at-once,
+    // synced to that sentence's own audio start — better, but a long
+    // sentence's full text still appeared instantly while only its first
+    // word had played, so a barge-in mid-sentence still showed unspoken
+    // words. This is how pipecat/dograh actually solve it: when the TTS
+    // provider reports real per-word start/end offsets (Cartesia, via
+    // `add_timestamps`), each word is scheduled to reveal at
+    // (sentenceAudioStartedAt + word.startMs) using a real timer, and any
+    // word whose timer hasn't fired yet is simply never revealed if a
+    // barge-in/supersede cancels it first — so the transcript can never
+    // show more than what was actually heard. A provider with no word
+    // timestamps falls back to revealing the whole sentence at once (the
+    // best available granularity without real timing data).
     let captionSoFar = '';
     let captionFinalized = false;
-    const revealSentenceCaption = (text: string) => {
+    // Virtual playback clock: the room's audio queue buffers many seconds
+    // ahead of real playback (see enqueuePcm's AUDIO_QUEUE_SIZE_MS), so a
+    // sentence's publish call resolving does NOT mean its audio has
+    // actually finished being heard — only that it's been handed off.
+    // Sentence 2+'s caption anchor must be turnPlaybackStartedAt (the real
+    // moment sentence 1's audio began) plus the cumulative real duration of
+    // every sentence queued before it, not "now" — otherwise sentence 2's
+    // words start revealing while sentence 1 is still several real seconds
+    // from finishing, interleaving both sentences' words on screen exactly
+    // as happened in production before this fix.
+    let turnPlaybackStartedAt: number | null = null;
+    let cumulativeAudioMs = 0;
+    const pendingWordTimers: ReturnType<typeof setTimeout>[] = [];
+    const clearPendingWordTimers = () => {
+      for (const timer of pendingWordTimers) clearTimeout(timer);
+      pendingWordTimers.length = 0;
+    };
+    const revealWord = (word: string) => {
       if (generationId !== context.responseGenerationId) return;
-      captionSoFar = captionSoFar ? `${captionSoFar} ${text}` : text;
-      this.logger.debug(
-        `[${session.callId}] Caption reveal (sentence) at ${Date.now()} (gen=${generationId}): "${captionSoFar}"`,
-      );
+      captionSoFar = captionSoFar ? `${captionSoFar} ${word}` : word;
       void this.livekitRtcService.publishLiveTranscript(roomName, {
         role: 'assistant',
         text: captionSoFar,
@@ -1271,8 +1435,9 @@ export class VoiceAgentService {
     };
     // Closes the transcript line with whatever was actually revealed —
     // fires on a clean finish AND on interruption (via the abort listener
-    // below), so a barge-in mid-reply still closes the line at the true
-    // spoken point instead of leaving it open to be overwritten or stuck.
+    // below, which also cancels every not-yet-due word timer first), so a
+    // barge-in mid-reply closes the line at the true spoken point instead
+    // of leaving stale pending reveals to fire later or the line stuck open.
     const finalizeCaption = () => {
       if (captionFinalized) return;
       captionFinalized = true;
@@ -1283,27 +1448,50 @@ export class VoiceAgentService {
         isFinal: true,
       });
     };
-    turnSignal.addEventListener('abort', finalizeCaption, { once: true });
+    turnSignal.addEventListener(
+      'abort',
+      () => {
+        clearPendingWordTimers();
+        finalizeCaption();
+      },
+      { once: true },
+    );
+
+    const createSentenceCaptionScheduler = (fallbackText: string) =>
+      new SentenceCaptionScheduler(fallbackText, revealWord, (timer) =>
+        pendingWordTimers.push(timer),
+      );
 
     const speakChunk = (text: string) => {
       const isFirstSentence = !chunkedSpeechUsed;
       chunkedSpeechUsed = true;
-      const onSentenceAudioStart = () => revealSentenceCaption(text);
+      const scheduler = createSentenceCaptionScheduler(text);
 
       if (isFirstSentence) {
         // First sentence of the turn: stream live so the lowest possible
-        // time-to-first-audio is preserved, exactly as before.
+        // time-to-first-audio is preserved, exactly as before. Its anchor
+        // is the real moment its first audio byte reaches the room — this
+        // also seeds the virtual clock every later sentence anchors off of.
         ttsChain = ttsChain.then(async () => {
           if (generationId !== context.responseGenerationId) {
             return 'interrupted' as const;
           }
-          return this.speakToRoom(
+          const result = await this.speakToRoom(
             roomName,
             text,
             agentConfig.ttsProvider,
             generationId,
-            onSentenceAudioStart,
+            () => {
+              turnPlaybackStartedAt = Date.now();
+              scheduler.onAudioStart(turnPlaybackStartedAt);
+            },
+            scheduler.onWordTimestamps,
+            (durationMs) => {
+              cumulativeAudioMs += durationMs;
+            },
           );
+          scheduler.onSentenceSettled();
+          return result;
         });
         return;
       }
@@ -1323,13 +1511,26 @@ export class VoiceAgentService {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
-        return this.publishPrefetchedSpeech(
+        // Anchored to the virtual clock, not real time — by the time this
+        // link in the chain runs, every earlier sentence's onDurationKnown
+        // has already advanced cumulativeAudioMs (ttsChain is sequential),
+        // so this is genuinely "when this sentence's audio will actually
+        // begin," not "when its publish call happened to start."
+        const anchorMs = (turnPlaybackStartedAt ?? Date.now()) + cumulativeAudioMs;
+        const result = await this.publishPrefetchedSpeech(
           roomName,
           prefetch,
           generationId,
           context,
-          onSentenceAudioStart,
+          anchorMs,
+          () => scheduler.onAudioStart(anchorMs),
+          scheduler.onWordTimestamps,
+          (durationMs) => {
+            cumulativeAudioMs += durationMs;
+          },
         );
+        scheduler.onSentenceSettled();
+        return result;
       });
     };
 
@@ -1346,6 +1547,7 @@ export class VoiceAgentService {
         dynamicVariables: agentConfig.dynamicVariables,
         enabledTools: agentConfig.enabledTools,
         toolConfigs: agentConfig.toolConfigs,
+        disallowedTopics: agentConfig.disallowedTopics,
       },
       {
         onBeforeToolExecution: async ({ fillerText, toolNames }) => {
@@ -1492,13 +1694,16 @@ export class VoiceAgentService {
       }
       speakResult = await ttsChain;
     } else {
+      const scheduler = createSentenceCaptionScheduler(orchestration.speakableText);
       speakResult = await this.speakToRoom(
         roomName,
         orchestration.speakableText,
         agentConfig.ttsProvider,
         generationId,
-        () => revealSentenceCaption(orchestration.speakableText),
+        () => scheduler.onAudioStart(Date.now()),
+        scheduler.onWordTimestamps,
       );
+      scheduler.onSentenceSettled();
     }
     const ttsDuration = Date.now() - ttsStart;
     finalizeCaption();

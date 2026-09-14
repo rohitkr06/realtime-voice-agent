@@ -1,6 +1,6 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { TtsRequest, TtsResult } from '../common/types/tts.types';
+import { TtsRequest, TtsResult, TtsWordTimestamp } from '../common/types/tts.types';
 import { CartesiaTtsProvider } from './providers/cartesia-tts.provider';
 import { ElevenLabsTtsProvider } from './providers/elevenlabs-tts.provider';
 import { OpenAiTtsProvider } from './providers/openai-tts.provider';
@@ -48,13 +48,14 @@ export class TtsService {
     apiKey?: string,
     signal?: AbortSignal,
     onChunk?: (chunk: Buffer) => void,
+    onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
   ): Promise<TtsResult> {
     const provider = this.getProvider(providerName);
     this.logger.log(
       `Synthesizing speech (${request.text.length} chars) with provider: ${provider.name}`,
     );
     return withProviderErrorClassification(Boolean(apiKey), () =>
-      provider.synthesizeSpeech(request, apiKey, signal, onChunk),
+      provider.synthesizeSpeech(request, apiKey, signal, onChunk, onWordTimestamps),
     );
   }
 }

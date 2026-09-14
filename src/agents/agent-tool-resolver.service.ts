@@ -49,6 +49,9 @@ export class AgentToolResolverService {
       voiceId: partial.voiceId ?? resolved.voiceId,
       voiceSpeed: partial.voiceSpeed ?? resolved.voiceSpeed,
       language: partial.language ?? resolved.language,
+      disallowedTopics: partial.disallowedTopics ?? resolved.disallowedTopics,
+      interruptionSensitivity:
+        partial.interruptionSensitivity ?? resolved.interruptionSensitivity,
       enabledTools,
       toolConfigs,
     };

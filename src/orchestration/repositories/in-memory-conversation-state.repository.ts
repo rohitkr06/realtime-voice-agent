@@ -40,6 +40,7 @@ export class InMemoryConversationStateRepository
       toolConfigs: params.toolConfigs,
       systemPrompt: params.systemPrompt,
       llmProvider: params.llmProvider,
+      disallowedTopics: params.disallowedTopics,
       startedAt: now,
       updatedAt: now,
     };
@@ -117,6 +118,9 @@ export class InMemoryConversationStateRepository
     }
     if (params.llmProvider) {
       state.llmProvider = params.llmProvider;
+    }
+    if (params.disallowedTopics !== undefined) {
+      state.disallowedTopics = params.disallowedTopics;
     }
     if (params.agentId) {
       state.agentId = params.agentId;
