@@ -1129,9 +1129,15 @@ export class VoiceAgentService {
     const maybeStartCaption = () => {
       if (captionTriggered || !audioStarted || finalCaptionText === null) return;
       captionTriggered = true;
+      this.logger.debug(
+        `[${session.callId}] Caption reveal starting at ${Date.now()} (gen=${generationId})`,
+      );
       void this.livekitRtcService.streamAssistantCaption(roomName, finalCaptionText);
     };
     const onFirstAudioChunk = () => {
+      this.logger.debug(
+        `[${session.callId}] First audio chunk reached the room at ${Date.now()} (gen=${generationId})`,
+      );
       audioStarted = true;
       maybeStartCaption();
     };
@@ -1291,6 +1297,9 @@ export class VoiceAgentService {
     // Text is ready — caption starts now only if audio already began (the
     // common chunked-speech case, where sentence 1 may already be playing);
     // otherwise it waits for onFirstAudioChunk to fire below.
+    this.logger.debug(
+      `[${session.callId}] Final text ready at ${Date.now()} (gen=${generationId}) audioStarted=${audioStarted}`,
+    );
     finalCaptionText = orchestration.speakableText;
     maybeStartCaption();
 
