@@ -88,6 +88,34 @@ describe('TurnDetectionService', () => {
     );
   });
 
+  it('fires onInferenceTriggered when speech_end collapses a pending fallback timer', () => {
+    const service = new TurnDetectionService();
+    const onTurnComplete = jest.fn();
+    const onInferenceTriggered = jest.fn();
+
+    service.detectFromSttEvent(
+      'call-6',
+      finalEvent('book a table for two'),
+      1200,
+      onTurnComplete,
+      onInferenceTriggered,
+    );
+    expect(onInferenceTriggered).not.toHaveBeenCalled();
+
+    service.detectFromSttEvent('call-6', speechEndEvent, 1200, onTurnComplete, onInferenceTriggered);
+    expect(onInferenceTriggered).toHaveBeenCalledWith('call-6');
+    expect(onInferenceTriggered).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire onInferenceTriggered for a speech_end with nothing pending', () => {
+    const service = new TurnDetectionService();
+    const onTurnComplete = jest.fn();
+    const onInferenceTriggered = jest.fn();
+
+    service.detectFromSttEvent('call-7', speechEndEvent, 1200, onTurnComplete, onInferenceTriggered);
+    expect(onInferenceTriggered).not.toHaveBeenCalled();
+  });
+
   it('does not let a stale interim hypothesis overwrite an already-committed final', () => {
     const service = new TurnDetectionService();
     const onTurnComplete = jest.fn();

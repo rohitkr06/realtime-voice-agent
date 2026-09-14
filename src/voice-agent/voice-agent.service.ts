@@ -71,6 +71,14 @@ interface ActiveSessionContext {
    * underlying work is still running).
    */
   currentTurnAbort: AbortController | null;
+  /**
+   * Set while a speculative turn (started on `triggerInference`, before the
+   * real turn-stop confirm buffer elapses) is in flight, to the exact
+   * transcript it was started with. If the real turn-complete decision's
+   * transcript matches, the speculative run already produced the right
+   * output — don't start a second, redundant pipeline run for it.
+   */
+  speculativeTranscript: string | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -210,6 +218,7 @@ export class VoiceAgentService {
       pendingBargeInConfirm: null,
       turnCount: 0,
       currentTurnAbort: null,
+      speculativeTranscript: null,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -319,34 +328,12 @@ export class VoiceAgentService {
       context.currentTurnAbort?.abort();
     }
 
-    context.isProcessingTurn = true;
-    const { session } = context;
-    this.setStatus(context, 'processing');
-    await this.callLogsService.appendLog(session.callId, 'user_turn_end', {
+    await this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
       roomName,
       data: { decision: { transcript: utterance, source: 'text_input' } },
     });
 
-    try {
-      await this.processUserUtterance(roomName, utterance);
-    } catch (error) {
-      const err = error as Error;
-      if (err.name === 'AbortError') {
-        this.logger.log(`[${session.callId}] Text turn cancelled (${err.message}) — expected`);
-      } else {
-        const message = err.message;
-        this.setStatus(context, 'error');
-        session.error = message;
-        await this.callLogsService.appendLog(session.callId, 'error', { roomName, error: message });
-        this.logger.error(`[${session.callId}] Pipeline error on text turn: ${message}`);
-      }
-    } finally {
-      context.isProcessingTurn = false;
-      if (session.status !== 'error' && session.status !== 'stopped') {
-        this.setStatus(context, 'listening');
-      }
-      session.updatedAt = Date.now();
-    }
+    await this.runUserTurn(roomName, utterance);
   }
 
   /**
@@ -960,6 +947,7 @@ export class VoiceAgentService {
         if (active?.isAgentSpeaking) return;
         void this.onUserTurnComplete(roomName, decision);
       },
+      (callId) => this.triggerSpeculativeTurn(roomName, callId),
     );
 
     if (turnDecision) {
@@ -979,6 +967,19 @@ export class VoiceAgentService {
     const context = this.sessions.get(roomName);
     if (!context || context.isAgentSpeaking) return;
 
+    const utterance = decision.transcript?.trim();
+    if (!utterance) return;
+
+    // A speculative turn already started for this exact transcript while
+    // the confirm buffer was running (see triggerSpeculativeTurn) — it's
+    // already producing the right output, so let it finish instead of
+    // bumping the generation id and restarting the pipeline for nothing.
+    if (context.speculativeTranscript === utterance) {
+      context.speculativeTranscript = null;
+      return;
+    }
+    context.speculativeTranscript = null;
+
     // Allow a new turn after barge-in even if previous orch is still finishing
     // (stale result will be discarded via generation id).
     if (context.isProcessingTurn) {
@@ -989,17 +990,48 @@ export class VoiceAgentService {
       context.currentTurnAbort?.abort();
     }
 
-    const utterance = decision.transcript?.trim();
+    await this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
+      roomName: roomName,
+      data: { decision },
+    });
+
+    await this.runUserTurn(roomName, utterance);
+  }
+
+  /**
+   * Phase 4 — speculative/eager LLM invocation. Fired the moment a
+   * TurnStopStrategy signals enough confidence the turn is ending to start
+   * work early (see ProviderEndpointingStrategy.triggerInference), well
+   * before the confirm buffer it just scheduled actually elapses. Runs the
+   * exact same turn pipeline used for a confirmed turn — if a real STT
+   * event lands before the buffer fires and changes the committed
+   * transcript, `onUserTurnComplete`'s mismatch branch bumps the
+   * generation id and aborts this run exactly like any other superseded
+   * turn; nothing speculative-specific is needed for that path.
+   */
+  private triggerSpeculativeTurn(roomName: string, callId: string): void {
+    const context = this.sessions.get(roomName);
+    if (!context || context.isAgentSpeaking || context.isProcessingTurn) return;
+
+    const utterance = this.turnDetectionService.getPendingTranscript(callId).trim();
     if (!utterance) return;
+
+    context.speculativeTranscript = utterance;
+    this.performanceService.recordMilestone(callId, 'turn_inference_triggered');
+    void this.runUserTurn(roomName, utterance);
+  }
+
+  /** Shared turn-execution wrapper: status/processing-flag bookkeeping and
+   *  error handling around one call to processUserUtterance. Used by a
+   *  confirmed STT turn, a speculative early-started one, and the
+   *  text-input fallback alike. */
+  private async runUserTurn(roomName: string, utterance: string): Promise<void> {
+    const context = this.sessions.get(roomName);
+    if (!context) return;
 
     context.isProcessingTurn = true;
     const { session } = context;
     this.setStatus(context, 'processing');
-
-    await this.callLogsService.appendLog(session.callId, 'user_turn_end', {
-      roomName: roomName,
-      data: { decision },
-    });
 
     try {
       await this.processUserUtterance(roomName, utterance);
