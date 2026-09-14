@@ -749,6 +749,12 @@ export class VoiceAgentService {
 
       const sampleRate = 24000;
       let chunksStreamed = false;
+      let chunkCount = 0;
+      let bytesStreamed = 0;
+      const ttsCallStart = Date.now();
+      this.logger.log(
+        `[${context.session.callId}] TTS request start: provider=${ttsProvider} textLen=${text.length} gen=${gen}`,
+      );
       const ttsResult = await this.ttsService.synthesizeSpeech(
         {
           text,
@@ -762,6 +768,8 @@ export class VoiceAgentService {
         context.currentTurnAbort?.signal,
         (chunk) => {
           if (gen !== context.responseGenerationId) return;
+          chunkCount += 1;
+          bytesStreamed += chunk.length;
           if (!chunksStreamed) {
             chunksStreamed = true;
             this.performanceService.recordMilestone(
@@ -779,11 +787,15 @@ export class VoiceAgentService {
               'agent_playback_start',
               { firstWins: true },
             );
+            this.logger.log(
+              `[${context.session.callId}] TTS first byte after ${Date.now() - ttsCallStart}ms (provider=${ttsProvider})`,
+            );
             onFirstChunk?.();
           }
           void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
         },
       );
+      const ttsCallDuration = Date.now() - ttsCallStart;
 
       if (gen !== context.responseGenerationId) {
         this.logger.log(
@@ -796,6 +808,9 @@ export class VoiceAgentService {
       // response with no key configured) never called the onChunk callback
       // above — fall back to the original single-buffer publish path.
       if (chunksStreamed) {
+        this.logger.log(
+          `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}) chunks=${chunkCount} bytes=${bytesStreamed}`,
+        );
         return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
@@ -806,6 +821,9 @@ export class VoiceAgentService {
         context.session.callId,
         'agent_playback_start',
         { firstWins: true },
+      );
+      this.logger.log(
+        `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}, non-streaming — no chunk callback fired) bytes=${ttsResult.audio.length}`,
       );
       onFirstChunk?.();
 
@@ -1200,6 +1218,9 @@ export class VoiceAgentService {
           if (!firstContentSeen) {
             firstContentSeen = true;
             this.performanceService.recordMilestone(session.callId, 'llm_first_token');
+            this.logger.log(
+              `[${session.callId}] LLM first token after ${Date.now() - orchStart}ms (provider=${agentConfig.llmProvider})`,
+            );
             // ponytail: only the very first delta is checked for a
             // JSON-shaped response; a reply that starts as prose and pivots
             // to JSON mid-stream would slip through. Re-checking
