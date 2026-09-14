@@ -6,6 +6,7 @@ import { ElevenLabsTtsProvider } from './providers/elevenlabs-tts.provider';
 import { OpenAiTtsProvider } from './providers/openai-tts.provider';
 import { PyaiTtsProvider } from './providers/pyai-tts.provider';
 import { TtsProvider } from './interfaces/tts-provider.interface';
+import { withProviderErrorClassification } from '../common/utils/classify-provider-error';
 
 @Injectable()
 export class TtsService {
@@ -52,6 +53,8 @@ export class TtsService {
     this.logger.log(
       `Synthesizing speech (${request.text.length} chars) with provider: ${provider.name}`,
     );
-    return provider.synthesizeSpeech(request, apiKey, signal, onChunk);
+    return withProviderErrorClassification(Boolean(apiKey), () =>
+      provider.synthesizeSpeech(request, apiKey, signal, onChunk),
+    );
   }
 }

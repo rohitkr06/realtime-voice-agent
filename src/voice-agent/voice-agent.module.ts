@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { VoiceAgentController } from './voice-agent.controller';
 import { VoiceAgentService } from './voice-agent.service';
 import { TurnDetectionService } from './turn-detection.service';
+import { SessionConcurrencyService } from './session-concurrency.service';
 import { SttModule } from '../stt/stt.module';
 import { TtsModule } from '../tts/tts.module';
 import { CallLogsModule } from '../call-logs/call-logs.module';
@@ -29,7 +30,7 @@ import { AccountModule } from '../account/account.module';
     ...(isMongoPersistence() ? [AccountModule] : []),
   ],
   controllers: [VoiceAgentController],
-  providers: [VoiceAgentService, TurnDetectionService],
+  providers: [VoiceAgentService, TurnDetectionService, SessionConcurrencyService],
   exports: [VoiceAgentService],
 })
 export class VoiceAgentModule {}
