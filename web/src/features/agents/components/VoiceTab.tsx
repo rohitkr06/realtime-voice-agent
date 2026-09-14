@@ -37,7 +37,7 @@ export function VoiceTab({
   const speedSupport: Record<string, string> = {
     openai: 'Supported — 0.25x to 4x.',
     elevenlabs: 'Supported — clamped to 0.7x–1.2x for voice quality.',
-    cartesia: 'Not wired yet for this provider — has no effect.',
+    cartesia: 'Supported — clamped to 0.6x–1.5x.',
     pyai: "Not supported by PyAI's Speak API — has no effect.",
   };
   const speedHint =
