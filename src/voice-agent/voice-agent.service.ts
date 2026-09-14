@@ -22,6 +22,8 @@ import { PerformanceService } from '../performance/performance.service';
 import { CostService } from '../cost/cost.service';
 import { SttService } from '../stt/stt.service';
 import { TtsService } from '../tts/tts.service';
+import { TtsWordTimestamp } from '../common/types/tts.types';
+import { SentenceCaptionScheduler } from './caption-scheduler';
 import { OrchestratorService } from '../orchestration/orchestrator.service';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
@@ -715,6 +717,7 @@ export class VoiceAgentService {
     provider?: string,
     generationId?: number,
     onFirstChunk?: () => void,
+    onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const context = this.sessions.get(roomName);
     if (!context || !text.trim()) return 'skipped';
@@ -794,6 +797,7 @@ export class VoiceAgentService {
           }
           void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
         },
+        onWordTimestamps,
       );
       const ttsCallDuration = Date.now() - ttsCallStart;
 
@@ -826,6 +830,9 @@ export class VoiceAgentService {
         `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}, non-streaming — no chunk callback fired) bytes=${ttsResult.audio.length}`,
       );
       onFirstChunk?.();
+      if (ttsResult.wordTimestamps?.length) {
+        onWordTimestamps?.(ttsResult.wordTimestamps);
+      }
 
       const result = await this.livekitRtcService.publishPcm(
         roomName,
@@ -853,7 +860,7 @@ export class VoiceAgentService {
     provider: string | undefined,
     generationId: number,
     context: ActiveSessionContext,
-  ): Promise<{ chunks: Buffer[]; sampleRate: number } | null> {
+  ): Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null> {
     if (!text.trim() || generationId !== context.responseGenerationId) return null;
 
     const ttsProvider = provider ?? context.session.agentConfig.ttsProvider;
@@ -888,7 +895,11 @@ export class VoiceAgentService {
       this.logger.log(
         `[${context.session.callId}] TTS prefetch complete after ${Date.now() - start}ms (provider=${ttsProvider}) bytes=${result.audio.length}`,
       );
-      return { chunks, sampleRate: result.sampleRate ?? 24000 };
+      return {
+        chunks,
+        sampleRate: result.sampleRate ?? 24000,
+        wordTimestamps: result.wordTimestamps ?? [],
+      };
     } catch (error) {
       const err = error as Error;
       if (err.name === 'AbortError') return null;
@@ -911,10 +922,11 @@ export class VoiceAgentService {
    */
   private async publishPrefetchedSpeech(
     roomName: string,
-    prefetch: Promise<{ chunks: Buffer[]; sampleRate: number } | null>,
+    prefetch: Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null>,
     generationId: number,
     context: ActiveSessionContext,
     onFirstChunk?: () => void,
+    onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const result = await prefetch;
     if (!result || generationId !== context.responseGenerationId) return 'interrupted';
@@ -929,6 +941,12 @@ export class VoiceAgentService {
         { firstWins: true },
       );
       onFirstChunk?.();
+      // Prefetch already fully resolved, so every word timestamp for this
+      // sentence is already known — deliver them all at once rather than
+      // pretending they arrive incrementally.
+      if (result.wordTimestamps.length) {
+        onWordTimestamps?.(result.wordTimestamps);
+      }
       for (const chunk of result.chunks) {
         if (generationId !== context.responseGenerationId) return 'interrupted';
         await this.livekitRtcService.enqueuePcm(roomName, chunk, result.sampleRate);
@@ -1241,28 +1259,36 @@ export class VoiceAgentService {
     let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
       Promise.resolve('skipped');
 
-    // Caption reveal is per-sentence, synced to that sentence's own real
-    // audio start — never the whole final answer at once. Two bugs came
-    // from the old "reveal the whole final text once triggered" approach:
-    // (1) a fixed word-by-word typing animation isn't tied to actual TTS
-    // playback, so for anything longer than one short sentence the caption
-    // finished "typing" well before the agent finished — or even started —
-    // speaking later sentences; (2) on barge-in, the animation's `finally`
-    // block committed the FULL final text regardless of how much audio
-    // actually played, so an interrupted reply still showed as fully said.
-    // Fix: each sentence's text is only appended to the room's live
-    // transcript at the exact moment that sentence's audio starts
-    // publishing — so the caption can never get ahead of what's actually
-    // been heard, and a barge-in mid-reply leaves the transcript showing
-    // only the sentences that truly played.
+    // Caption reveal is per-WORD, scheduled to fire at the exact moment
+    // that word's audio is actually due to play — not per-sentence, and
+    // not a fixed-cadence typing animation. Three approaches were tried
+    // before this one and all had the same underlying flaw: revealing text
+    // ahead of what's actually been heard. (1) The whole final answer at
+    // once — the original bug. (2) A word-by-word animation timed by word
+    // length, unrelated to real TTS duration — still finished "typing" well
+    // before the agent finished speaking. (3) Whole-sentence-at-once,
+    // synced to that sentence's own audio start — better, but a long
+    // sentence's full text still appeared instantly while only its first
+    // word had played, so a barge-in mid-sentence still showed unspoken
+    // words. This is how pipecat/dograh actually solve it: when the TTS
+    // provider reports real per-word start/end offsets (Cartesia, via
+    // `add_timestamps`), each word is scheduled to reveal at
+    // (sentenceAudioStartedAt + word.startMs) using a real timer, and any
+    // word whose timer hasn't fired yet is simply never revealed if a
+    // barge-in/supersede cancels it first — so the transcript can never
+    // show more than what was actually heard. A provider with no word
+    // timestamps falls back to revealing the whole sentence at once (the
+    // best available granularity without real timing data).
     let captionSoFar = '';
     let captionFinalized = false;
-    const revealSentenceCaption = (text: string) => {
+    const pendingWordTimers: ReturnType<typeof setTimeout>[] = [];
+    const clearPendingWordTimers = () => {
+      for (const timer of pendingWordTimers) clearTimeout(timer);
+      pendingWordTimers.length = 0;
+    };
+    const revealWord = (word: string) => {
       if (generationId !== context.responseGenerationId) return;
-      captionSoFar = captionSoFar ? `${captionSoFar} ${text}` : text;
-      this.logger.debug(
-        `[${session.callId}] Caption reveal (sentence) at ${Date.now()} (gen=${generationId}): "${captionSoFar}"`,
-      );
+      captionSoFar = captionSoFar ? `${captionSoFar} ${word}` : word;
       void this.livekitRtcService.publishLiveTranscript(roomName, {
         role: 'assistant',
         text: captionSoFar,
@@ -1271,8 +1297,9 @@ export class VoiceAgentService {
     };
     // Closes the transcript line with whatever was actually revealed —
     // fires on a clean finish AND on interruption (via the abort listener
-    // below), so a barge-in mid-reply still closes the line at the true
-    // spoken point instead of leaving it open to be overwritten or stuck.
+    // below, which also cancels every not-yet-due word timer first), so a
+    // barge-in mid-reply closes the line at the true spoken point instead
+    // of leaving stale pending reveals to fire later or the line stuck open.
     const finalizeCaption = () => {
       if (captionFinalized) return;
       captionFinalized = true;
@@ -1283,12 +1310,24 @@ export class VoiceAgentService {
         isFinal: true,
       });
     };
-    turnSignal.addEventListener('abort', finalizeCaption, { once: true });
+    turnSignal.addEventListener(
+      'abort',
+      () => {
+        clearPendingWordTimers();
+        finalizeCaption();
+      },
+      { once: true },
+    );
+
+    const createSentenceCaptionScheduler = (fallbackText: string) =>
+      new SentenceCaptionScheduler(fallbackText, revealWord, (timer) =>
+        pendingWordTimers.push(timer),
+      );
 
     const speakChunk = (text: string) => {
       const isFirstSentence = !chunkedSpeechUsed;
       chunkedSpeechUsed = true;
-      const onSentenceAudioStart = () => revealSentenceCaption(text);
+      const scheduler = createSentenceCaptionScheduler(text);
 
       if (isFirstSentence) {
         // First sentence of the turn: stream live so the lowest possible
@@ -1297,13 +1336,16 @@ export class VoiceAgentService {
           if (generationId !== context.responseGenerationId) {
             return 'interrupted' as const;
           }
-          return this.speakToRoom(
+          const result = await this.speakToRoom(
             roomName,
             text,
             agentConfig.ttsProvider,
             generationId,
-            onSentenceAudioStart,
+            scheduler.onAudioStart,
+            scheduler.onWordTimestamps,
           );
+          scheduler.onSentenceSettled();
+          return result;
         });
         return;
       }
@@ -1323,13 +1365,16 @@ export class VoiceAgentService {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
-        return this.publishPrefetchedSpeech(
+        const result = await this.publishPrefetchedSpeech(
           roomName,
           prefetch,
           generationId,
           context,
-          onSentenceAudioStart,
+          scheduler.onAudioStart,
+          scheduler.onWordTimestamps,
         );
+        scheduler.onSentenceSettled();
+        return result;
       });
     };
 
@@ -1492,13 +1537,16 @@ export class VoiceAgentService {
       }
       speakResult = await ttsChain;
     } else {
+      const scheduler = createSentenceCaptionScheduler(orchestration.speakableText);
       speakResult = await this.speakToRoom(
         roomName,
         orchestration.speakableText,
         agentConfig.ttsProvider,
         generationId,
-        () => revealSentenceCaption(orchestration.speakableText),
+        scheduler.onAudioStart,
+        scheduler.onWordTimestamps,
       );
+      scheduler.onSentenceSettled();
     }
     const ttsDuration = Date.now() - ttsStart;
     finalizeCaption();

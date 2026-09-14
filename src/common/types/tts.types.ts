@@ -9,9 +9,18 @@ export interface TtsRequest {
   speed?: number;
 }
 
+export interface TtsWordTimestamp {
+  word: string;
+  /** Offset from the start of THIS synthesis call's audio, in ms. */
+  startMs: number;
+  endMs: number;
+}
+
 export interface TtsResult {
   audio: Buffer;
   format: TtsAudioFormat;
   durationMs?: number;
   sampleRate?: number;
+  /** Present only for providers that support word-level timing (currently Cartesia). */
+  wordTimestamps?: TtsWordTimestamp[];
 }
