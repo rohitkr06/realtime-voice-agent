@@ -5,12 +5,18 @@ import { TtsProvider } from '../interfaces/tts-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 import { readBodyChunks } from '../../common/utils/read-body-chunks';
 
-const CARTESIA_API_VERSION = '2024-06-10';
+// 2024-06-10 and the 'sonic-english' model it shipped with were both
+// sunsetted server-side ("Model sunsetted" 400s in production) — bumped to
+// the current documented version/model per Cartesia's API reference.
+const CARTESIA_API_VERSION = '2026-08-14';
 const CARTESIA_TTS_URL = 'https://api.cartesia.ai/tts/bytes';
 const CARTESIA_DEFAULT_VOICE_ID = 'a0e99841-438c-4a64-b679-ae501e7d6091'; // Barbershop Man
-// `request.speed` is not wired here: Cartesia's generation_config.speed
-// control requires the sonic-3+ model family, but this integration still
-// targets sonic-english — wire it together with a model upgrade, not silently.
+const CARTESIA_MODEL_ID = 'sonic-3.6';
+// generation_config.speed is only valid on sonic-3+ models — sonic-english
+// (the old default) never supported it, which is why this wasn't wired up
+// before. Range per docs: 0.6-1.5.
+const MIN_SPEED = 0.6;
+const MAX_SPEED = 1.5;
 
 @Injectable()
 export class CartesiaTtsProvider implements TtsProvider {
@@ -44,10 +50,9 @@ export class CartesiaTtsProvider implements TtsProvider {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model_id: 'sonic-english',
+          model_id: CARTESIA_MODEL_ID,
           transcript: request.text,
           voice: {
-            mode: 'id',
             id: voiceId,
           },
           output_format: {
@@ -55,6 +60,9 @@ export class CartesiaTtsProvider implements TtsProvider {
             encoding: 'pcm_s16le',
             sample_rate: sampleRate,
           },
+          ...(request.speed !== undefined
+            ? { generation_config: { speed: Math.min(MAX_SPEED, Math.max(MIN_SPEED, request.speed)) } }
+            : {}),
         }),
       },
       { signal },

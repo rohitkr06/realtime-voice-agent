@@ -842,6 +842,107 @@ export class VoiceAgentService {
   }
 
   /**
+   * Fetch one sentence's full TTS audio without publishing it — used to
+   * overlap a later sentence's synthesis with an earlier sentence's
+   * playback (see speakChunk). Returns null on any failure or if the turn
+   * was superseded while fetching, so the caller can just skip publishing
+   * rather than throwing mid-chain.
+   */
+  private async prefetchSpeech(
+    text: string,
+    provider: string | undefined,
+    generationId: number,
+    context: ActiveSessionContext,
+  ): Promise<{ chunks: Buffer[]; sampleRate: number } | null> {
+    if (!text.trim() || generationId !== context.responseGenerationId) return null;
+
+    const ttsProvider = provider ?? context.session.agentConfig.ttsProvider;
+    const start = Date.now();
+    this.logger.log(
+      `[${context.session.callId}] TTS prefetch start: provider=${ttsProvider} textLen=${text.length} gen=${generationId}`,
+    );
+    try {
+      this.costService.addTtsUsage(context.session.callId, text.length, ttsProvider);
+      // Collect chunks as they arrive (same granularity a live-streamed
+      // sentence would use) instead of the merged buffer — replaying them
+      // individually via enqueuePcm at publish time (never publishPcm, which
+      // clears the room's audio queue and would cut off whatever sentence is
+      // still draining out from an earlier enqueuePcm call).
+      const chunks: Buffer[] = [];
+      const result = await this.ttsService.synthesizeSpeech(
+        {
+          text,
+          voiceId: context.session.agentConfig.voiceId,
+          speed: context.session.agentConfig.voiceSpeed,
+          format: 'pcm',
+          sampleRate: 24000,
+        },
+        ttsProvider,
+        context.providerKeys[ttsProvider ?? ''],
+        context.currentTurnAbort?.signal,
+        (chunk) => chunks.push(chunk),
+      );
+      // A non-streaming provider (or silent-fallback) never called onChunk —
+      // fall back to the single merged buffer as one "chunk".
+      if (chunks.length === 0 && result.audio.length > 0) chunks.push(result.audio);
+      this.logger.log(
+        `[${context.session.callId}] TTS prefetch complete after ${Date.now() - start}ms (provider=${ttsProvider}) bytes=${result.audio.length}`,
+      );
+      return { chunks, sampleRate: result.sampleRate ?? 24000 };
+    } catch (error) {
+      const err = error as Error;
+      if (err.name === 'AbortError') return null;
+      this.logger.warn(
+        `[${context.session.callId}] TTS prefetch failed (provider=${ttsProvider}): ${err.message}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * Publish a sentence that was already fetched via prefetchSpeech. Waits
+   * for the fetch if it hasn't finished yet (rare — only when network is
+   * unusually slow relative to the prior sentence's playback), otherwise
+   * publishes near-instantly since the audio is already in memory. Always
+   * uses enqueuePcm (append-only) rather than publishPcm (which clears the
+   * room's audio queue) — sentences share one continuous playback queue, so
+   * clearing it mid-turn would cut off whatever's still draining from a
+   * previous sentence.
+   */
+  private async publishPrefetchedSpeech(
+    roomName: string,
+    prefetch: Promise<{ chunks: Buffer[]; sampleRate: number } | null>,
+    generationId: number,
+    context: ActiveSessionContext,
+    onFirstChunk?: () => void,
+  ): Promise<'completed' | 'interrupted' | 'skipped'> {
+    const result = await prefetch;
+    if (!result || generationId !== context.responseGenerationId) return 'interrupted';
+    if (Date.now() < context.bargeInUntilMs) return 'skipped';
+
+    this.beginAgentSpeech(context, generationId);
+    try {
+      if (generationId !== context.responseGenerationId) return 'skipped';
+      this.performanceService.recordMilestone(
+        context.session.callId,
+        'agent_playback_start',
+        { firstWins: true },
+      );
+      onFirstChunk?.();
+      for (const chunk of result.chunks) {
+        if (generationId !== context.responseGenerationId) return 'interrupted';
+        await this.livekitRtcService.enqueuePcm(roomName, chunk, result.sampleRate);
+      }
+      return 'completed';
+    } finally {
+      const active = this.sessions.get(roomName);
+      if (active && active.playbackGenerationId === generationId) {
+        this.endAgentSpeech(active);
+      }
+    }
+  }
+
+  /**
    * Start filler speech for tool execution. Returns a promise for playback
    * completion so the caller can overlap tools and then await before the final answer.
    */
@@ -1067,8 +1168,13 @@ export class VoiceAgentService {
       // turn, or the session tearing down because the participant left)
       // rejects with AbortError — that's cancellation working as intended,
       // not a pipeline failure. Don't mark the session/call errored for it,
-      // and don't log it at error severity.
-      if (err.name === 'AbortError') {
+      // and don't log it at error severity. Don't rely on err.name alone:
+      // a native LiveKit audio-source call (captureFrame) racing against
+      // stopPlayback's clearQueue() during a barge-in can throw a plain
+      // Error whose name isn't 'AbortError' even though it's the exact same
+      // expected cancellation — checking whether this turn's own abort
+      // signal is the one that fired catches that case too.
+      if (err.name === 'AbortError' || context.currentTurnAbort?.signal.aborted) {
         this.logger.log(
           `[${session.callId}] Turn cancelled (${err.message}) — expected, not a pipeline error`,
         );
@@ -1135,43 +1241,94 @@ export class VoiceAgentService {
     let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
       Promise.resolve('skipped');
 
-    // The caption reveal used to start the instant the LLM text was ready —
-    // well before the agent's audio actually started (TTS synthesis has its
-    // own real latency on top). That's why the transcript line could appear
-    // before the first word was audible. Now it waits for whichever comes
-    // last: the final text being known, and the first real audio chunk
-    // actually reaching the room.
-    let audioStarted = false;
-    let finalCaptionText: string | null = null;
-    let captionTriggered = false;
-    const maybeStartCaption = () => {
-      if (captionTriggered || !audioStarted || finalCaptionText === null) return;
-      captionTriggered = true;
+    // Caption reveal is per-sentence, synced to that sentence's own real
+    // audio start — never the whole final answer at once. Two bugs came
+    // from the old "reveal the whole final text once triggered" approach:
+    // (1) a fixed word-by-word typing animation isn't tied to actual TTS
+    // playback, so for anything longer than one short sentence the caption
+    // finished "typing" well before the agent finished — or even started —
+    // speaking later sentences; (2) on barge-in, the animation's `finally`
+    // block committed the FULL final text regardless of how much audio
+    // actually played, so an interrupted reply still showed as fully said.
+    // Fix: each sentence's text is only appended to the room's live
+    // transcript at the exact moment that sentence's audio starts
+    // publishing — so the caption can never get ahead of what's actually
+    // been heard, and a barge-in mid-reply leaves the transcript showing
+    // only the sentences that truly played.
+    let captionSoFar = '';
+    let captionFinalized = false;
+    const revealSentenceCaption = (text: string) => {
+      if (generationId !== context.responseGenerationId) return;
+      captionSoFar = captionSoFar ? `${captionSoFar} ${text}` : text;
       this.logger.debug(
-        `[${session.callId}] Caption reveal starting at ${Date.now()} (gen=${generationId})`,
+        `[${session.callId}] Caption reveal (sentence) at ${Date.now()} (gen=${generationId}): "${captionSoFar}"`,
       );
-      void this.livekitRtcService.streamAssistantCaption(roomName, finalCaptionText);
+      void this.livekitRtcService.publishLiveTranscript(roomName, {
+        role: 'assistant',
+        text: captionSoFar,
+        isFinal: false,
+      });
     };
-    const onFirstAudioChunk = () => {
-      this.logger.debug(
-        `[${session.callId}] First audio chunk reached the room at ${Date.now()} (gen=${generationId})`,
-      );
-      audioStarted = true;
-      maybeStartCaption();
+    // Closes the transcript line with whatever was actually revealed —
+    // fires on a clean finish AND on interruption (via the abort listener
+    // below), so a barge-in mid-reply still closes the line at the true
+    // spoken point instead of leaving it open to be overwritten or stuck.
+    const finalizeCaption = () => {
+      if (captionFinalized) return;
+      captionFinalized = true;
+      if (!captionSoFar) return;
+      void this.livekitRtcService.publishLiveTranscript(roomName, {
+        role: 'assistant',
+        text: captionSoFar,
+        isFinal: true,
+      });
     };
+    turnSignal.addEventListener('abort', finalizeCaption, { once: true });
 
     const speakChunk = (text: string) => {
+      const isFirstSentence = !chunkedSpeechUsed;
       chunkedSpeechUsed = true;
+      const onSentenceAudioStart = () => revealSentenceCaption(text);
+
+      if (isFirstSentence) {
+        // First sentence of the turn: stream live so the lowest possible
+        // time-to-first-audio is preserved, exactly as before.
+        ttsChain = ttsChain.then(async () => {
+          if (generationId !== context.responseGenerationId) {
+            return 'interrupted' as const;
+          }
+          return this.speakToRoom(
+            roomName,
+            text,
+            agentConfig.ttsProvider,
+            generationId,
+            onSentenceAudioStart,
+          );
+        });
+        return;
+      }
+
+      // Every sentence after the first: start synthesizing NOW, in parallel
+      // with whatever's currently playing/fetching, instead of waiting for
+      // the previous sentence's playback chain to reach this point before
+      // even starting this one's network request. That serial stacking —
+      // each sentence separately paying the provider's full TTFB one after
+      // another — is what produced the audible per-sentence stalls ("feels
+      // like an API call happening" mid-reply). Only publish order stays
+      // serialized (via ttsChain); fetching overlaps with playback, so by
+      // the time a sentence's turn to play arrives, it's usually already
+      // downloaded and plays with near-zero added latency.
+      const prefetch = this.prefetchSpeech(text, agentConfig.ttsProvider, generationId, context);
       ttsChain = ttsChain.then(async () => {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
-        return this.speakToRoom(
+        return this.publishPrefetchedSpeech(
           roomName,
-          text,
-          agentConfig.ttsProvider,
+          prefetch,
           generationId,
-          onFirstAudioChunk,
+          context,
+          onSentenceAudioStart,
         );
       });
     };
@@ -1315,14 +1472,9 @@ export class VoiceAgentService {
       data: { textLength: orchestration.speakableText.length },
     });
 
-    // Text is ready — caption starts now only if audio already began (the
-    // common chunked-speech case, where sentence 1 may already be playing);
-    // otherwise it waits for onFirstAudioChunk to fire below.
     this.logger.debug(
-      `[${session.callId}] Final text ready at ${Date.now()} (gen=${generationId}) audioStarted=${audioStarted}`,
+      `[${session.callId}] Final text ready at ${Date.now()} (gen=${generationId})`,
     );
-    finalCaptionText = orchestration.speakableText;
-    maybeStartCaption();
 
     const ttsStart = Date.now();
     let speakResult: 'completed' | 'interrupted' | 'skipped';
@@ -1345,10 +1497,11 @@ export class VoiceAgentService {
         orchestration.speakableText,
         agentConfig.ttsProvider,
         generationId,
-        onFirstAudioChunk,
+        () => revealSentenceCaption(orchestration.speakableText),
       );
     }
     const ttsDuration = Date.now() - ttsStart;
+    finalizeCaption();
 
     this.performanceService.recordMilestone(session.callId, 'tts_end');
 

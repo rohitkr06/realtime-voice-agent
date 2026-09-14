@@ -103,9 +103,15 @@ export default () => ({
     ),
     backoffMs: Number.parseInt(process.env.BARGE_IN_BACKOFF_MS ?? '700', 10),
   },
-  /** Pre-STT amplitude noise gate — off by default until validated live. */
+  /**
+   * Pre-STT amplitude noise gate. Defaults on: repeated live testing showed
+   * background noise reaching STT and hallucinating into real-looking
+   * transcripts ("okay", "hi", full sentences from silence) is a basic
+   * expectation gap, not an edge case. Set NOISE_GATE_ENABLED=false to
+   * disable if it ever proves too aggressive against real quiet speech.
+   */
   noiseGate: {
-    enabled: process.env.NOISE_GATE_ENABLED === 'true',
+    enabled: process.env.NOISE_GATE_ENABLED !== 'false',
   },
   concurrency: {
     /** Max simultaneous voice sessions a single owner (account) may run. */
