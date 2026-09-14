@@ -27,6 +27,7 @@ import { ConversationStateService } from '../orchestration/conversation-state.se
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
 import { SessionConcurrencyService } from './session-concurrency.service';
+import { AudioGateService } from './audio-gate.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
 import { AccountService } from '../account/account.service';
@@ -70,6 +71,14 @@ interface ActiveSessionContext {
    * underlying work is still running).
    */
   currentTurnAbort: AbortController | null;
+  /**
+   * Set while a speculative turn (started on `triggerInference`, before the
+   * real turn-stop confirm buffer elapses) is in flight, to the exact
+   * transcript it was started with. If the real turn-complete decision's
+   * transcript matches, the speculative run already produced the right
+   * output — don't start a second, redundant pipeline run for it.
+   */
+  speculativeTranscript: string | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -98,6 +107,7 @@ export class VoiceAgentService {
     private readonly costService: CostService,
     private readonly turnDetectionService: TurnDetectionService,
     private readonly sessionConcurrencyService: SessionConcurrencyService,
+    private readonly audioGateService: AudioGateService,
     private readonly livekitRtcService: LivekitRtcService,
     private readonly orchestratorService: OrchestratorService,
     private readonly conversationStateService: ConversationStateService,
@@ -208,6 +218,7 @@ export class VoiceAgentService {
       pendingBargeInConfirm: null,
       turnCount: 0,
       currentTurnAbort: null,
+      speculativeTranscript: null,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -317,34 +328,12 @@ export class VoiceAgentService {
       context.currentTurnAbort?.abort();
     }
 
-    context.isProcessingTurn = true;
-    const { session } = context;
-    this.setStatus(context, 'processing');
-    await this.callLogsService.appendLog(session.callId, 'user_turn_end', {
+    await this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
       roomName,
       data: { decision: { transcript: utterance, source: 'text_input' } },
     });
 
-    try {
-      await this.processUserUtterance(roomName, utterance);
-    } catch (error) {
-      const err = error as Error;
-      if (err.name === 'AbortError') {
-        this.logger.log(`[${session.callId}] Text turn cancelled (${err.message}) — expected`);
-      } else {
-        const message = err.message;
-        this.setStatus(context, 'error');
-        session.error = message;
-        await this.callLogsService.appendLog(session.callId, 'error', { roomName, error: message });
-        this.logger.error(`[${session.callId}] Pipeline error on text turn: ${message}`);
-      }
-    } finally {
-      context.isProcessingTurn = false;
-      if (session.status !== 'error' && session.status !== 'stopped') {
-        this.setStatus(context, 'listening');
-      }
-      session.updatedAt = Date.now();
-    }
+    await this.runUserTurn(roomName, utterance);
   }
 
   /**
@@ -394,6 +383,7 @@ export class VoiceAgentService {
     }
 
     this.turnDetectionService.clearCall(session.callId);
+    this.audioGateService.clearCall(session.callId);
     await this.conversationStateService.release(session.callId);
 
     const turnCount = context.turnCount;
@@ -554,7 +544,10 @@ export class VoiceAgentService {
           void this.callLogsService.setParticipantId(callId, participantId);
         }
 
-        active.sttStream.writeAudio(pcm);
+        const gated = this.configService.get<boolean>('noiseGate.enabled')
+          ? this.audioGateService.process(callId, pcm)
+          : pcm;
+        active.sttStream.writeAudio(gated);
       },
       // Fires once the browser subscribes to the agent track — only then can
       // the greeting actually be heard, so we defer it to this callback.
@@ -721,6 +714,7 @@ export class VoiceAgentService {
     text: string,
     provider?: string,
     generationId?: number,
+    onFirstChunk?: () => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const context = this.sessions.get(roomName);
     if (!context || !text.trim()) return 'skipped';
@@ -755,10 +749,17 @@ export class VoiceAgentService {
 
       const sampleRate = 24000;
       let chunksStreamed = false;
+      let chunkCount = 0;
+      let bytesStreamed = 0;
+      const ttsCallStart = Date.now();
+      this.logger.log(
+        `[${context.session.callId}] TTS request start: provider=${ttsProvider} textLen=${text.length} gen=${gen}`,
+      );
       const ttsResult = await this.ttsService.synthesizeSpeech(
         {
           text,
           voiceId: context.session.agentConfig.voiceId,
+          speed: context.session.agentConfig.voiceSpeed,
           format: 'pcm',
           sampleRate,
         },
@@ -767,6 +768,8 @@ export class VoiceAgentService {
         context.currentTurnAbort?.signal,
         (chunk) => {
           if (gen !== context.responseGenerationId) return;
+          chunkCount += 1;
+          bytesStreamed += chunk.length;
           if (!chunksStreamed) {
             chunksStreamed = true;
             this.performanceService.recordMilestone(
@@ -784,10 +787,15 @@ export class VoiceAgentService {
               'agent_playback_start',
               { firstWins: true },
             );
+            this.logger.log(
+              `[${context.session.callId}] TTS first byte after ${Date.now() - ttsCallStart}ms (provider=${ttsProvider})`,
+            );
+            onFirstChunk?.();
           }
           void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
         },
       );
+      const ttsCallDuration = Date.now() - ttsCallStart;
 
       if (gen !== context.responseGenerationId) {
         this.logger.log(
@@ -800,6 +808,9 @@ export class VoiceAgentService {
       // response with no key configured) never called the onChunk callback
       // above — fall back to the original single-buffer publish path.
       if (chunksStreamed) {
+        this.logger.log(
+          `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}) chunks=${chunkCount} bytes=${bytesStreamed}`,
+        );
         return gen === context.responseGenerationId ? 'completed' : 'interrupted';
       }
 
@@ -811,6 +822,10 @@ export class VoiceAgentService {
         'agent_playback_start',
         { firstWins: true },
       );
+      this.logger.log(
+        `[${context.session.callId}] TTS synthesis complete after ${ttsCallDuration}ms (provider=${ttsProvider}, non-streaming — no chunk callback fired) bytes=${ttsResult.audio.length}`,
+      );
+      onFirstChunk?.();
 
       const result = await this.livekitRtcService.publishPcm(
         roomName,
@@ -869,8 +884,12 @@ export class VoiceAgentService {
 
     if (greeting === '') return;
 
-    void this.livekitRtcService.streamAssistantCaption(roomName, greeting);
-    await this.speakToRoom(roomName, greeting);
+    // Same fix as the main turn path: wait for the first real audio chunk
+    // before revealing the caption, instead of starting it the instant the
+    // text is known (which used to outrace TTS synthesis latency).
+    await this.speakToRoom(roomName, greeting, undefined, undefined, () =>
+      this.livekitRtcService.streamAssistantCaption(roomName, greeting),
+    );
 
     await this.callLogsService.appendLog(
       context.session.callId,
@@ -954,6 +973,7 @@ export class VoiceAgentService {
         if (active?.isAgentSpeaking) return;
         void this.onUserTurnComplete(roomName, decision);
       },
+      (callId) => this.triggerSpeculativeTurn(roomName, callId),
     );
 
     if (turnDecision) {
@@ -973,6 +993,19 @@ export class VoiceAgentService {
     const context = this.sessions.get(roomName);
     if (!context || context.isAgentSpeaking) return;
 
+    const utterance = decision.transcript?.trim();
+    if (!utterance) return;
+
+    // A speculative turn already started for this exact transcript while
+    // the confirm buffer was running (see triggerSpeculativeTurn) — it's
+    // already producing the right output, so let it finish instead of
+    // bumping the generation id and restarting the pipeline for nothing.
+    if (context.speculativeTranscript === utterance) {
+      context.speculativeTranscript = null;
+      return;
+    }
+    context.speculativeTranscript = null;
+
     // Allow a new turn after barge-in even if previous orch is still finishing
     // (stale result will be discarded via generation id).
     if (context.isProcessingTurn) {
@@ -983,17 +1016,48 @@ export class VoiceAgentService {
       context.currentTurnAbort?.abort();
     }
 
-    const utterance = decision.transcript?.trim();
+    await this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
+      roomName: roomName,
+      data: { decision },
+    });
+
+    await this.runUserTurn(roomName, utterance);
+  }
+
+  /**
+   * Phase 4 — speculative/eager LLM invocation. Fired the moment a
+   * TurnStopStrategy signals enough confidence the turn is ending to start
+   * work early (see ProviderEndpointingStrategy.triggerInference), well
+   * before the confirm buffer it just scheduled actually elapses. Runs the
+   * exact same turn pipeline used for a confirmed turn — if a real STT
+   * event lands before the buffer fires and changes the committed
+   * transcript, `onUserTurnComplete`'s mismatch branch bumps the
+   * generation id and aborts this run exactly like any other superseded
+   * turn; nothing speculative-specific is needed for that path.
+   */
+  private triggerSpeculativeTurn(roomName: string, callId: string): void {
+    const context = this.sessions.get(roomName);
+    if (!context || context.isAgentSpeaking || context.isProcessingTurn) return;
+
+    const utterance = this.turnDetectionService.getPendingTranscript(callId).trim();
     if (!utterance) return;
+
+    context.speculativeTranscript = utterance;
+    this.performanceService.recordMilestone(callId, 'turn_inference_triggered');
+    void this.runUserTurn(roomName, utterance);
+  }
+
+  /** Shared turn-execution wrapper: status/processing-flag bookkeeping and
+   *  error handling around one call to processUserUtterance. Used by a
+   *  confirmed STT turn, a speculative early-started one, and the
+   *  text-input fallback alike. */
+  private async runUserTurn(roomName: string, utterance: string): Promise<void> {
+    const context = this.sessions.get(roomName);
+    if (!context) return;
 
     context.isProcessingTurn = true;
     const { session } = context;
     this.setStatus(context, 'processing');
-
-    await this.callLogsService.appendLog(session.callId, 'user_turn_end', {
-      roomName: roomName,
-      data: { decision },
-    });
 
     try {
       await this.processUserUtterance(roomName, utterance);
@@ -1071,13 +1135,44 @@ export class VoiceAgentService {
     let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
       Promise.resolve('skipped');
 
+    // The caption reveal used to start the instant the LLM text was ready —
+    // well before the agent's audio actually started (TTS synthesis has its
+    // own real latency on top). That's why the transcript line could appear
+    // before the first word was audible. Now it waits for whichever comes
+    // last: the final text being known, and the first real audio chunk
+    // actually reaching the room.
+    let audioStarted = false;
+    let finalCaptionText: string | null = null;
+    let captionTriggered = false;
+    const maybeStartCaption = () => {
+      if (captionTriggered || !audioStarted || finalCaptionText === null) return;
+      captionTriggered = true;
+      this.logger.debug(
+        `[${session.callId}] Caption reveal starting at ${Date.now()} (gen=${generationId})`,
+      );
+      void this.livekitRtcService.streamAssistantCaption(roomName, finalCaptionText);
+    };
+    const onFirstAudioChunk = () => {
+      this.logger.debug(
+        `[${session.callId}] First audio chunk reached the room at ${Date.now()} (gen=${generationId})`,
+      );
+      audioStarted = true;
+      maybeStartCaption();
+    };
+
     const speakChunk = (text: string) => {
       chunkedSpeechUsed = true;
       ttsChain = ttsChain.then(async () => {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
-        return this.speakToRoom(roomName, text, agentConfig.ttsProvider, generationId);
+        return this.speakToRoom(
+          roomName,
+          text,
+          agentConfig.ttsProvider,
+          generationId,
+          onFirstAudioChunk,
+        );
       });
     };
 
@@ -1123,6 +1218,9 @@ export class VoiceAgentService {
           if (!firstContentSeen) {
             firstContentSeen = true;
             this.performanceService.recordMilestone(session.callId, 'llm_first_token');
+            this.logger.log(
+              `[${session.callId}] LLM first token after ${Date.now() - orchStart}ms (provider=${agentConfig.llmProvider})`,
+            );
             // ponytail: only the very first delta is checked for a
             // JSON-shaped response; a reply that starts as prose and pivots
             // to JSON mid-stream would slip through. Re-checking
@@ -1217,10 +1315,14 @@ export class VoiceAgentService {
       data: { textLength: orchestration.speakableText.length },
     });
 
-    void this.livekitRtcService.streamAssistantCaption(
-      roomName,
-      orchestration.speakableText,
+    // Text is ready — caption starts now only if audio already began (the
+    // common chunked-speech case, where sentence 1 may already be playing);
+    // otherwise it waits for onFirstAudioChunk to fire below.
+    this.logger.debug(
+      `[${session.callId}] Final text ready at ${Date.now()} (gen=${generationId}) audioStarted=${audioStarted}`,
     );
+    finalCaptionText = orchestration.speakableText;
+    maybeStartCaption();
 
     const ttsStart = Date.now();
     let speakResult: 'completed' | 'interrupted' | 'skipped';
@@ -1243,6 +1345,7 @@ export class VoiceAgentService {
         orchestration.speakableText,
         agentConfig.ttsProvider,
         generationId,
+        onFirstAudioChunk,
       );
     }
     const ttsDuration = Date.now() - ttsStart;

@@ -28,6 +28,7 @@ export const agentSchema = z.object({
     })
     .optional(),
   voiceId: z.string().optional(),
+  voiceSpeed: z.number().optional(),
   language: z.string().optional(),
   phoneNumber: z.string().optional(),
   createdAt: z.number(),
@@ -93,6 +94,7 @@ export async function updateAgent(
     greeting?: string;
     defaultProviders?: { stt?: string; llm?: string; tts?: string };
     voiceId?: string;
+    voiceSpeed?: number;
     language?: string;
     /** Pass null to explicitly clear a previously set phone number. */
     phoneNumber?: string | null;

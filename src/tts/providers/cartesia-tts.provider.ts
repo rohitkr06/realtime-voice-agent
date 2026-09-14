@@ -8,6 +8,9 @@ import { readBodyChunks } from '../../common/utils/read-body-chunks';
 const CARTESIA_API_VERSION = '2024-06-10';
 const CARTESIA_TTS_URL = 'https://api.cartesia.ai/tts/bytes';
 const CARTESIA_DEFAULT_VOICE_ID = 'a0e99841-438c-4a64-b679-ae501e7d6091'; // Barbershop Man
+// `request.speed` is not wired here: Cartesia's generation_config.speed
+// control requires the sonic-3+ model family, but this integration still
+// targets sonic-english — wire it together with a model upgrade, not silently.
 
 @Injectable()
 export class CartesiaTtsProvider implements TtsProvider {

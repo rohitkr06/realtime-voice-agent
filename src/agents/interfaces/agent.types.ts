@@ -12,6 +12,8 @@ export interface AgentRecord {
   greeting?: string;
   defaultProviders?: AgentDefaultProviders;
   voiceId?: string;
+  /** Playback speed multiplier (1.0 = normal). Provider-dependent range; see speed.util.ts. */
+  voiceSpeed?: number;
   language?: string;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
@@ -37,6 +39,7 @@ export interface CreateAgentInput {
   greeting?: string;
   defaultProviders?: AgentDefaultProviders;
   voiceId?: string;
+  voiceSpeed?: number;
   language?: string;
   phoneNumber?: string;
 }
@@ -47,6 +50,7 @@ export interface UpdateAgentInput {
   greeting?: string;
   defaultProviders?: AgentDefaultProviders;
   voiceId?: string;
+  voiceSpeed?: number;
   language?: string;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
@@ -67,6 +71,7 @@ export interface ResolvedAgentSessionConfig {
   llmProvider?: string;
   ttsProvider?: string;
   voiceId?: string;
+  voiceSpeed?: number;
   language?: string;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];

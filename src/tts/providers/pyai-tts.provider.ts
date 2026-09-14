@@ -14,6 +14,11 @@ const MAX_INPUT_CHARS = 2000;
  * PyAI "Speak" TTS — a standalone product, distinct from PyAI's bundled Omni
  * speech+LLM engine (only Hear/STT and Speak/TTS are integrated here).
  * Protocol: https://docs.pyai.com/guides/speak-overview
+ *
+ * `request.speed` is intentionally ignored: the docs explicitly say
+ * "speed, seed, and temperature are not active Speak controls. Sending
+ * them returns 400 unsupported_parameter" — sending it would break every
+ * call, not just no-op.
  */
 @Injectable()
 export class PyaiTtsProvider implements TtsProvider {
@@ -67,6 +72,19 @@ export class PyaiTtsProvider implements TtsProvider {
     if (!response.ok) {
       const body = await response.text();
       throw new Error(`PyAI Speak error (${response.status}): ${body}`);
+    }
+
+    // Most catalog voices stream (bytes forwarded via onChunk as they
+    // arrive); a few (today: Hindi and some es/fr/de voices) have no
+    // streaming lane and are always rendered fully before responding,
+    // regardless of the `stream` flag we sent — same body, higher TTFB.
+    // Logged so a slow-feeling call is traceable to "this voice has no
+    // streaming lane" rather than looking like a bug in our chunk forwarding.
+    const streamMode = response.headers.get('x-pyai-stream');
+    if (streamMode && streamMode !== 'true') {
+      this.logger.debug(
+        `PyAI voice "${request.voiceId ?? PYAI_DEFAULT_VOICE_ID}" served on the buffered lane (x-pyai-stream: ${streamMode}) — no incremental audio for this call`,
+      );
     }
 
     const audio = response.body

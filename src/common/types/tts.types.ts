@@ -5,6 +5,8 @@ export interface TtsRequest {
   voiceId?: string;
   format?: TtsAudioFormat;
   sampleRate?: number;
+  /** Playback speed multiplier (1.0 = normal). Providers clamp to their own supported range. */
+  speed?: number;
 }
 
 export interface TtsResult {

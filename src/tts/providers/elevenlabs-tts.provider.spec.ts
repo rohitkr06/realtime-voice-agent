@@ -66,6 +66,32 @@ describe('ElevenLabsTtsProvider', () => {
     expect(result.sampleRate).toBe(24000);
   });
 
+  it('clamps a requested speed outside 0.7-1.2 into voice_settings.speed', async () => {
+    let capturedBody: any;
+    global.fetch = jest.fn(async (_url: any, init: any) => {
+      capturedBody = JSON.parse(init.body);
+      return pcmStreamResponse([[0, 0]]);
+    }) as any;
+
+    const provider = new ElevenLabsTtsProvider(configService);
+    await provider.synthesizeSpeech({ text: 'hello', speed: 2.0 }, 'sk-el-test');
+
+    expect(capturedBody.voice_settings.speed).toBe(1.2);
+  });
+
+  it('omits voice_settings.speed entirely when no speed is requested', async () => {
+    let capturedBody: any;
+    global.fetch = jest.fn(async (_url: any, init: any) => {
+      capturedBody = JSON.parse(init.body);
+      return pcmStreamResponse([[0, 0]]);
+    }) as any;
+
+    const provider = new ElevenLabsTtsProvider(configService);
+    await provider.synthesizeSpeech({ text: 'hello' }, 'sk-el-test');
+
+    expect(capturedBody.voice_settings.speed).toBeUndefined();
+  });
+
   it('returns silent audio with no fetch call when no API key is configured', async () => {
     global.fetch = jest.fn() as any;
     const noKeyConfig = { get: () => undefined } as any;

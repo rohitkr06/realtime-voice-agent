@@ -1,7 +1,7 @@
 'use client';
 
 import { Ear, BrainCircuit, AudioLines, Languages, Check } from 'lucide-react';
-import { Field, Input, Select } from '@/components/ui/Field';
+import { Field, Input, Select, SegmentedControl } from '@/components/ui/Field';
 import { Section, Panel } from '@/components/ui/Section';
 import type { AgentDraft } from '../useAgentConfig';
 import {
@@ -13,6 +13,13 @@ import {
   LANGUAGES,
   type ProviderOption,
 } from '../providers';
+
+const SPEED_OPTIONS: { value: string; label: string }[] = [
+  { value: '0.85', label: 'Slower' },
+  { value: '', label: 'Default' },
+  { value: '1.15', label: 'Faster' },
+  { value: '1.3', label: 'Fastest' },
+];
 
 /**
  * Voice pipeline configuration, ordered to match the actual signal path:
@@ -26,6 +33,15 @@ export function VoiceTab({
   setField: <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => void;
 }) {
   const presets = PRESET_VOICES[draft.ttsProvider || PLATFORM_DEFAULTS.tts];
+  const activeTtsProvider = draft.ttsProvider || PLATFORM_DEFAULTS.tts;
+  const speedSupport: Record<string, string> = {
+    openai: 'Supported — 0.25x to 4x.',
+    elevenlabs: 'Supported — clamped to 0.7x–1.2x for voice quality.',
+    cartesia: 'Not wired yet for this provider — has no effect.',
+    pyai: "Not supported by PyAI's Speak API — has no effect.",
+  };
+  const speedHint =
+    speedSupport[activeTtsProvider] ?? 'Provider support varies — verify by listening.';
 
   return (
     <div className="flex flex-col gap-8">
@@ -107,6 +123,15 @@ export function VoiceTab({
               </Select>
             </Field>
           </div>
+
+          <Field label="Speaking speed" hint={speedHint} className="mt-4">
+            <SegmentedControl
+              label="Speaking speed"
+              value={draft.voiceSpeed}
+              options={SPEED_OPTIONS}
+              onChange={(v) => setField('voiceSpeed', v)}
+            />
+          </Field>
 
           <div
             className="mt-4 flex items-center gap-2 pt-4"
