@@ -38,6 +38,7 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
   elevenlabs: 'elevenlabs.apiKey',
   cartesia: 'cartesia.apiKey',
   deepgram: 'deepgram.apiKey',
+  pyai: 'pyai.apiKey',
 };
 
 interface ActiveSessionContext {

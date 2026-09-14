@@ -1,6 +1,7 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DeepgramSttProvider } from './providers/deepgram-stt.provider';
+import { PyaiSttProvider } from './providers/pyai-stt.provider';
 import { SttProvider } from './interfaces/stt-provider.interface';
 import { SttStreamHandle, SttStreamOptions } from '../common/types/stt.types';
 
@@ -12,8 +13,12 @@ export class SttService {
   constructor(
     private readonly configService: ConfigService,
     private readonly deepgramProvider: DeepgramSttProvider,
+    private readonly pyaiProvider: PyaiSttProvider,
   ) {
-    this.providers = new Map([[deepgramProvider.name, deepgramProvider]]);
+    this.providers = new Map<string, SttProvider>([
+      [deepgramProvider.name, deepgramProvider],
+      [pyaiProvider.name, pyaiProvider],
+    ]);
     // Future: register OpenAI, AssemblyAI providers here
   }
 
