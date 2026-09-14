@@ -63,6 +63,16 @@ interface ActiveSessionContext {
   /** Until this timestamp, agent must not speak again (post-interrupt backoff). */
   bargeInUntilMs: number;
   pendingBargeInConfirm: ReturnType<typeof setTimeout> | null;
+  /**
+   * True once the STT provider has reported ANY interim transcript since
+   * the current speech_start — even one with no content word. Gates the
+   * speech_duration barge-in fallback: a speech_start with zero transcript
+   * output for the whole minVoiceMs window is much more likely VAD
+   * mistaking noise/breathing for speech than a real utterance, so that
+   * case is left to resolve on its own (content-word or a later cycle)
+   * instead of confirming a false-positive interruption.
+   */
+  bargeInSawInterimSinceSpeechStart: boolean;
   /** Number of completed (non-interrupted) agent response turns. */
   turnCount: number;
   /**
@@ -233,6 +243,7 @@ export class VoiceAgentService {
       currentTurnAbort: null,
       speculativeTranscript: null,
       pendingEndSpeechTimer: null,
+      bargeInSawInterimSinceSpeechStart: false,
     };
     this.sessions.set(roomName, context);
     this.logger.log(
@@ -742,7 +753,20 @@ export class VoiceAgentService {
     const delay = delayMs ?? this.getBargeInMinVoiceMs();
     context.pendingBargeInConfirm = setTimeout(() => {
       context.pendingBargeInConfirm = null;
-      void this.confirmBargeIn(roomName, 'speech_duration');
+      const active = this.sessions.get(roomName);
+      // A speech_start that produced zero transcript output for the whole
+      // window is much more likely VAD tripping on noise/breathing than a
+      // real utterance — don't confirm on elapsed time alone in that case.
+      // A genuine interruption still confirms immediately via the
+      // content-word path below, or on the next speech_start cycle once
+      // the STT actually starts transcribing something.
+      if (active?.bargeInSawInterimSinceSpeechStart) {
+        void this.confirmBargeIn(roomName, 'speech_duration');
+      } else {
+        this.logger.debug(
+          `[${active?.session.callId}] Barge-in speech_duration skipped — no transcript seen since speech_start (likely noise)`,
+        );
+      }
     }, delay);
   }
 
@@ -756,13 +780,17 @@ export class VoiceAgentService {
     }
 
     if (event.type === 'speech_start') {
+      context.bargeInSawInterimSinceSpeechStart = false;
       this.scheduleBargeInConfirm(roomName);
       return;
     }
 
-    if (event.type === 'interim' && event.transcript && hasContentWord(event.transcript)) {
-      void this.confirmBargeIn(roomName, 'content_word');
-      return;
+    if (event.type === 'interim' && event.transcript) {
+      context.bargeInSawInterimSinceSpeechStart = true;
+      if (hasContentWord(event.transcript)) {
+        void this.confirmBargeIn(roomName, 'content_word');
+        return;
+      }
     }
 
     if (event.type === 'speech_end') {
