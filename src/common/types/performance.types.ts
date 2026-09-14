@@ -42,7 +42,10 @@ export type PerformanceMilestone =
   | 'tts_start'
   | 'tts_end'
   | 'tts_first_chunk'
-  | 'agent_playback_start';
+  | 'agent_playback_start'
+  /** Phase 4: a TurnStopStrategy started the LLM turn speculatively, before
+   *  the confirm buffer it scheduled actually elapsed. */
+  | 'turn_inference_triggered';
 
 export interface PerformanceRecord {
   callId: string;

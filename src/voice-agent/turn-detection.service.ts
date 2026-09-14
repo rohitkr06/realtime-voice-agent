@@ -1,25 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { TurnDecision } from '../common/types/turn.types';
 import { SttEvent } from '../common/types/stt.types';
+import { TurnStopScheduler, TurnStopStrategy } from './turn-strategies/types';
+import { SilenceTimeoutStrategy } from './turn-strategies/silence-timeout.strategy';
+import { ProviderEndpointingStrategy } from './turn-strategies/provider-endpointing.strategy';
 
 /**
- * Once the STT provider's own endpointing (Deepgram: `speech_final` /
- * `endpointing: 200ms`) has already confirmed the utterance ended, waiting
- * out the *full* fallback silence window on top of that is exactly the
- * stacked-timer delay that made turns feel slow — the provider already did
- * the hard work of deciding "done," we just need a short buffer for a
- * trailing word or an immediate continuation, not another full wait.
- */
-const FAST_CONFIRM_MS = 250;
-
-/**
- * Turn detector based on STT speech_start/speech_end/final events. A
- * provider's own low-latency endpointing signal (`speech_end`, fired from
- * Deepgram's `speech_final`) is the primary trigger — it collapses an
- * already-scheduled wait down to FAST_CONFIRM_MS. The flat `silenceMs`
- * timer is the fallback for turns where the provider never confirms
- * endpointing (background noise, uncertain audio), so behavior there is
- * unchanged.
+ * Turn detector based on STT speech_start/speech_end/final events. *When* a
+ * turn is considered complete is decided by a pluggable chain of
+ * `TurnStopStrategy` objects (default: silence-timeout fallback + the
+ * provider-endpointing fast-confirm) — this service owns transcript
+ * aggregation and the single per-call completion schedule the strategies
+ * share, and dispatches every event to each strategy in turn.
  */
 @Injectable()
 export class TurnDetectionService {
@@ -35,11 +27,17 @@ export class TurnDetectionService {
    *  instead of silently discarding whatever was already said. */
   private readonly interimTranscripts = new Map<string, string>();
 
+  private readonly stopStrategies: TurnStopStrategy[] = [
+    new SilenceTimeoutStrategy(),
+    new ProviderEndpointingStrategy(),
+  ];
+
   detectFromSttEvent(
     callId: string,
     event: SttEvent,
     silenceMs: number,
     onTurnComplete: (decision: TurnDecision) => void,
+    onInferenceTriggered?: (callId: string) => void,
   ): TurnDecision | null {
     switch (event.type) {
       case 'speech_start':
@@ -60,7 +58,7 @@ export class TurnDetectionService {
         if (event.transcript) {
           this.appendCommitted(callId, event.transcript);
         }
-        this.scheduleTurnComplete(callId, silenceMs, onTurnComplete);
+        this.dispatchToStrategies(callId, event, silenceMs, onTurnComplete, onInferenceTriggered);
         return {
           type: 'user_speech_end',
           timestamp: event.timestamp,
@@ -70,13 +68,7 @@ export class TurnDetectionService {
         };
 
       case 'speech_end':
-        // The provider just confirmed endpointing on its own — if we're
-        // already sitting out the fallback timer for this call's final
-        // transcript, collapse it to a short confirm buffer instead of
-        // waiting out the rest of `silenceMs`.
-        if (this.silenceTimers.has(callId)) {
-          this.scheduleTurnComplete(callId, FAST_CONFIRM_MS, onTurnComplete);
-        }
+        this.dispatchToStrategies(callId, event, silenceMs, onTurnComplete, onInferenceTriggered);
         return {
           type: 'user_speech_end',
           timestamp: event.timestamp,
@@ -96,6 +88,27 @@ export class TurnDetectionService {
     this.clearSilenceTimer(callId);
     this.committedTranscripts.delete(callId);
     this.interimTranscripts.delete(callId);
+  }
+
+  private dispatchToStrategies(
+    callId: string,
+    event: SttEvent,
+    silenceMs: number,
+    onTurnComplete: (decision: TurnDecision) => void,
+    onInferenceTriggered?: (callId: string) => void,
+  ): void {
+    const scheduler: TurnStopScheduler = {
+      schedule: (ms) => this.scheduleTurnComplete(callId, ms, onTurnComplete),
+      cancel: () => this.clearSilenceTimer(callId),
+      isPending: () => this.silenceTimers.has(callId),
+    };
+    for (const strategy of this.stopStrategies) {
+      strategy.onEvent(event, {
+        silenceMs,
+        scheduler,
+        triggerInference: () => onInferenceTriggered?.(callId),
+      });
+    }
   }
 
   /** Committed segments so far, plus whatever's still in-flight — this is
