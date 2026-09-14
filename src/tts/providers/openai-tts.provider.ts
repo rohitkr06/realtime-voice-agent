@@ -8,6 +8,9 @@ import { readBodyChunks } from '../../common/utils/read-body-chunks';
 const OPENAI_VALID_VOICES = new Set([
   'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'ash', 'sage', 'coral',
 ]);
+// OpenAI's documented bounds for the `speed` param on /v1/audio/speech.
+const MIN_SPEED = 0.25;
+const MAX_SPEED = 4.0;
 
 @Injectable()
 export class OpenAiTtsProvider implements TtsProvider {
@@ -56,6 +59,9 @@ export class OpenAiTtsProvider implements TtsProvider {
             return request.voiceId ?? 'alloy';
           })(),
           response_format: 'pcm',
+          ...(request.speed !== undefined
+            ? { speed: Math.min(MAX_SPEED, Math.max(MIN_SPEED, request.speed)) }
+            : {}),
         }),
       },
       { signal },

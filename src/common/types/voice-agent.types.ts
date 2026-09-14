@@ -17,6 +17,8 @@ export interface AgentConfig {
   llmProvider?: string;
   ttsProvider?: string;
   voiceId?: string;
+  /** Playback speed multiplier (1.0 = normal). Provider-dependent range; clamped per-provider at synth time. */
+  voiceSpeed?: number;
   language?: string;
   /** Silence duration (ms) before declaring user turn complete */
   turnSilenceMs?: number;

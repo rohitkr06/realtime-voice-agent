@@ -9,6 +9,10 @@ const ELEVENLABS_DEFAULT_VOICE_ID = '21m00Tcm4TlvDq8ikWAM'; // Rachel
 const ELEVENLABS_TTS_URL = 'https://api.elevenlabs.io/v1/text-to-speech';
 // ElevenLabs only accepts these exact PCM output rates.
 const SUPPORTED_PCM_RATES = [8000, 16000, 22050, 24000, 44100];
+// ElevenLabs docs note quality degrades noticeably outside this range, even
+// though voice_settings.speed itself accepts a wider span.
+const MIN_SPEED = 0.7;
+const MAX_SPEED = 1.2;
 
 @Injectable()
 export class ElevenLabsTtsProvider implements TtsProvider {
@@ -51,6 +55,9 @@ export class ElevenLabsTtsProvider implements TtsProvider {
           voice_settings: {
             stability: 0.5,
             similarity_boost: 0.75,
+            ...(request.speed !== undefined
+              ? { speed: Math.min(MAX_SPEED, Math.max(MIN_SPEED, request.speed)) }
+              : {}),
           },
         }),
       },

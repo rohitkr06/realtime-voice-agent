@@ -14,6 +14,11 @@ const MAX_INPUT_CHARS = 2000;
  * PyAI "Speak" TTS — a standalone product, distinct from PyAI's bundled Omni
  * speech+LLM engine (only Hear/STT and Speak/TTS are integrated here).
  * Protocol: https://docs.pyai.com/guides/speak-overview
+ *
+ * `request.speed` is intentionally ignored: the docs explicitly say
+ * "speed, seed, and temperature are not active Speak controls. Sending
+ * them returns 400 unsupported_parameter" — sending it would break every
+ * call, not just no-op.
  */
 @Injectable()
 export class PyaiTtsProvider implements TtsProvider {

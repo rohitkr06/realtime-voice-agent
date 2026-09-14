@@ -310,6 +310,7 @@ export class AgentsService {
       llmProvider: agent.defaultProviders?.llm,
       ttsProvider: agent.defaultProviders?.tts,
       voiceId: agent.voiceId,
+      voiceSpeed: agent.voiceSpeed,
       language: agent.language,
       enabledTools,
       toolConfigs,

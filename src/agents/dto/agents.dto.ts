@@ -1,11 +1,14 @@
 import {
   IsArray,
   IsBoolean,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
   Matches,
+  Max,
   MaxLength,
+  Min,
   MinLength,
   ValidateIf,
   ValidateNested,
@@ -53,6 +56,13 @@ export class CreateAgentDto {
   @IsString()
   voiceId?: string;
 
+  /** Playback speed multiplier. 1.0 = normal; clamped further per-provider at synth time. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.5)
+  @Max(2.0)
+  voiceSpeed?: number;
+
   @IsOptional()
   @IsString()
   language?: string;
@@ -90,6 +100,13 @@ export class UpdateAgentDto {
   @IsOptional()
   @IsString()
   voiceId?: string;
+
+  /** Playback speed multiplier. 1.0 = normal; clamped further per-provider at synth time. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0.5)
+  @Max(2.0)
+  voiceSpeed?: number;
 
   @IsOptional()
   @IsString()

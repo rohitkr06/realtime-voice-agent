@@ -714,6 +714,7 @@ export class VoiceAgentService {
     text: string,
     provider?: string,
     generationId?: number,
+    onFirstChunk?: () => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const context = this.sessions.get(roomName);
     if (!context || !text.trim()) return 'skipped';
@@ -752,6 +753,7 @@ export class VoiceAgentService {
         {
           text,
           voiceId: context.session.agentConfig.voiceId,
+          speed: context.session.agentConfig.voiceSpeed,
           format: 'pcm',
           sampleRate,
         },
@@ -777,6 +779,7 @@ export class VoiceAgentService {
               'agent_playback_start',
               { firstWins: true },
             );
+            onFirstChunk?.();
           }
           void this.livekitRtcService.enqueuePcm(roomName, chunk, sampleRate);
         },
@@ -804,6 +807,7 @@ export class VoiceAgentService {
         'agent_playback_start',
         { firstWins: true },
       );
+      onFirstChunk?.();
 
       const result = await this.livekitRtcService.publishPcm(
         roomName,
@@ -862,8 +866,12 @@ export class VoiceAgentService {
 
     if (greeting === '') return;
 
-    void this.livekitRtcService.streamAssistantCaption(roomName, greeting);
-    await this.speakToRoom(roomName, greeting);
+    // Same fix as the main turn path: wait for the first real audio chunk
+    // before revealing the caption, instead of starting it the instant the
+    // text is known (which used to outrace TTS synthesis latency).
+    await this.speakToRoom(roomName, greeting, undefined, undefined, () =>
+      this.livekitRtcService.streamAssistantCaption(roomName, greeting),
+    );
 
     await this.callLogsService.appendLog(
       context.session.callId,
@@ -1109,13 +1117,38 @@ export class VoiceAgentService {
     let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
       Promise.resolve('skipped');
 
+    // The caption reveal used to start the instant the LLM text was ready —
+    // well before the agent's audio actually started (TTS synthesis has its
+    // own real latency on top). That's why the transcript line could appear
+    // before the first word was audible. Now it waits for whichever comes
+    // last: the final text being known, and the first real audio chunk
+    // actually reaching the room.
+    let audioStarted = false;
+    let finalCaptionText: string | null = null;
+    let captionTriggered = false;
+    const maybeStartCaption = () => {
+      if (captionTriggered || !audioStarted || finalCaptionText === null) return;
+      captionTriggered = true;
+      void this.livekitRtcService.streamAssistantCaption(roomName, finalCaptionText);
+    };
+    const onFirstAudioChunk = () => {
+      audioStarted = true;
+      maybeStartCaption();
+    };
+
     const speakChunk = (text: string) => {
       chunkedSpeechUsed = true;
       ttsChain = ttsChain.then(async () => {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
-        return this.speakToRoom(roomName, text, agentConfig.ttsProvider, generationId);
+        return this.speakToRoom(
+          roomName,
+          text,
+          agentConfig.ttsProvider,
+          generationId,
+          onFirstAudioChunk,
+        );
       });
     };
 
@@ -1255,10 +1288,11 @@ export class VoiceAgentService {
       data: { textLength: orchestration.speakableText.length },
     });
 
-    void this.livekitRtcService.streamAssistantCaption(
-      roomName,
-      orchestration.speakableText,
-    );
+    // Text is ready — caption starts now only if audio already began (the
+    // common chunked-speech case, where sentence 1 may already be playing);
+    // otherwise it waits for onFirstAudioChunk to fire below.
+    finalCaptionText = orchestration.speakableText;
+    maybeStartCaption();
 
     const ttsStart = Date.now();
     let speakResult: 'completed' | 'interrupted' | 'skipped';
@@ -1281,6 +1315,7 @@ export class VoiceAgentService {
         orchestration.speakableText,
         agentConfig.ttsProvider,
         generationId,
+        onFirstAudioChunk,
       );
     }
     const ttsDuration = Date.now() - ttsStart;

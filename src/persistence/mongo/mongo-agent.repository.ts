@@ -34,6 +34,7 @@ export class MongoAgentRepository implements AgentRepository {
       greeting: input.greeting,
       defaultProviders: input.defaultProviders,
       voiceId: input.voiceId,
+      voiceSpeed: input.voiceSpeed,
       language: input.language,
       phoneNumber: input.phoneNumber,
       createdAt: now,
@@ -175,6 +176,7 @@ export class MongoAgentRepository implements AgentRepository {
     greeting?: string;
     defaultProviders?: AgentRecord['defaultProviders'];
     voiceId?: string;
+    voiceSpeed?: number;
     language?: string;
     phoneNumber?: string;
     createdAt: number;
@@ -188,6 +190,7 @@ export class MongoAgentRepository implements AgentRepository {
       greeting: doc.greeting,
       defaultProviders: doc.defaultProviders,
       voiceId: doc.voiceId,
+      voiceSpeed: doc.voiceSpeed,
       language: doc.language,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
