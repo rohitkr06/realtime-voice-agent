@@ -56,4 +56,56 @@ describe('TurnDetectionService', () => {
 
     expect(onTurnComplete).not.toHaveBeenCalled();
   });
+
+  it('appends a second final within the same turn instead of discarding the first', () => {
+    // Regression for a real transcript: "Can you tell me more about this
+    // company?" followed, before the turn actually committed, by a
+    // noise-triggered "Okay." final from a chattier STT provider. The old
+    // implementation replaced the pending transcript on every 'final',
+    // silently dropping the real question and sending only "Okay." to the
+    // LLM — which is exactly why the agent answered a question that was
+    // never actually asked that turn.
+    const service = new TurnDetectionService();
+    const onTurnComplete = jest.fn();
+
+    service.detectFromSttEvent(
+      'call-4',
+      finalEvent('Can you tell me more about this company?'),
+      1200,
+      onTurnComplete,
+    );
+    // A second final lands before the first one's timer fires.
+    jest.advanceTimersByTime(500);
+    service.detectFromSttEvent('call-4', finalEvent('Okay.'), 1200, onTurnComplete);
+
+    jest.advanceTimersByTime(1200);
+    expect(onTurnComplete).toHaveBeenCalledTimes(1);
+    expect(onTurnComplete).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'user_turn_complete',
+        transcript: 'Can you tell me more about this company? Okay.',
+      }),
+    );
+  });
+
+  it('does not let a stale interim hypothesis overwrite an already-committed final', () => {
+    const service = new TurnDetectionService();
+    const onTurnComplete = jest.fn();
+
+    service.detectFromSttEvent('call-5', finalEvent('first segment'), 1200, onTurnComplete);
+    service.detectFromSttEvent(
+      'call-5',
+      { type: 'interim', transcript: 'still talking', timestamp: Date.now(), isFinal: false },
+      1200,
+      onTurnComplete,
+    );
+
+    jest.advanceTimersByTime(1200);
+    // The interim never finalized, so it's provisional and shouldn't be
+    // spoken to the LLM as something the caller actually said — but it
+    // must not have clobbered the already-committed segment either.
+    expect(onTurnComplete).toHaveBeenCalledWith(
+      expect.objectContaining({ transcript: 'first segment' }),
+    );
+  });
 });

@@ -26,7 +26,14 @@ export class TurnDetectionService {
   private readonly logger = new Logger(TurnDetectionService.name);
 
   private readonly silenceTimers = new Map<string, NodeJS.Timeout>();
-  private readonly pendingTranscripts = new Map<string, string>();
+  /** Finalized segments already committed for the turn in progress, joined with spaces. */
+  private readonly committedTranscripts = new Map<string, string>();
+  /** The provider's current in-flight hypothesis — replaced by each new interim,
+   *  cleared (superseded) the moment it's finalized. Kept separate from
+   *  `committedTranscripts` so a second `final` within the same turn (a
+   *  second finalized segment, or a stray noise-triggered one) appends
+   *  instead of silently discarding whatever was already said. */
+  private readonly interimTranscripts = new Map<string, string>();
 
   detectFromSttEvent(
     callId: string,
@@ -45,13 +52,13 @@ export class TurnDetectionService {
 
       case 'interim':
         if (event.transcript) {
-          this.pendingTranscripts.set(callId, event.transcript);
+          this.interimTranscripts.set(callId, event.transcript);
         }
         return null;
 
       case 'final':
         if (event.transcript) {
-          this.pendingTranscripts.set(callId, event.transcript);
+          this.appendCommitted(callId, event.transcript);
         }
         this.scheduleTurnComplete(callId, silenceMs, onTurnComplete);
         return {
@@ -82,12 +89,30 @@ export class TurnDetectionService {
   }
 
   getPendingTranscript(callId: string): string {
-    return this.pendingTranscripts.get(callId) ?? '';
+    return this.pendingText(callId);
   }
 
   clearCall(callId: string): void {
     this.clearSilenceTimer(callId);
-    this.pendingTranscripts.delete(callId);
+    this.committedTranscripts.delete(callId);
+    this.interimTranscripts.delete(callId);
+  }
+
+  /** Committed segments so far, plus whatever's still in-flight — this is
+   *  what a caller reading "the transcript right now" should see. */
+  private pendingText(callId: string): string {
+    const committed = this.committedTranscripts.get(callId) ?? '';
+    const interim = this.interimTranscripts.get(callId) ?? '';
+    if (committed && interim) return `${committed} ${interim}`;
+    return committed || interim;
+  }
+
+  /** Finalize one segment: append it to what's already committed for this
+   *  turn (rather than replacing it) and drop the interim it superseded. */
+  private appendCommitted(callId: string, segment: string): void {
+    const prev = this.committedTranscripts.get(callId);
+    this.committedTranscripts.set(callId, prev ? `${prev} ${segment}` : segment);
+    this.interimTranscripts.delete(callId);
   }
 
   private scheduleTurnComplete(
@@ -97,7 +122,10 @@ export class TurnDetectionService {
   ): void {
     this.clearSilenceTimer(callId);
     const timer = setTimeout(() => {
-      const transcript = this.pendingTranscripts.get(callId) ?? '';
+      // Only the committed segments count as the turn — a trailing interim
+      // that never finalized is provisional by definition and shouldn't be
+      // spoken to the LLM as something the caller actually said.
+      const transcript = this.committedTranscripts.get(callId) ?? '';
       if (transcript.trim()) {
         const decision: TurnDecision = {
           type: 'user_turn_complete',
@@ -107,7 +135,8 @@ export class TurnDetectionService {
         };
         this.logger.debug(`[${callId}] Turn complete: "${transcript}"`);
         onTurnComplete(decision);
-        this.pendingTranscripts.delete(callId);
+        this.committedTranscripts.delete(callId);
+        this.interimTranscripts.delete(callId);
       }
     }, silenceMs);
     this.silenceTimers.set(callId, timer);
