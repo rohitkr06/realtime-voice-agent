@@ -62,7 +62,12 @@ export class PyaiSttProvider implements SttProvider {
       const params = new URLSearchParams({
         protocol: 'pyai-hear-v1',
         model: 'pyai-hear',
-        language: options.language ?? 'auto',
+        // Default 'en', not PyAI's own 'auto' default — auto-detect
+        // mis-fired on real English speech (transcribed phonetically into
+        // Devanagari/Hindi instead), and the agent config UI's "Default
+        // (English)" label already promises English unless a language is
+        // explicitly chosen. Matches DeepgramSttProvider's own 'en' default.
+        language: options.language ?? 'en',
         sample_rate: String(sampleRate),
         encoding: 'pcm16',
         interim_results: 'true',
