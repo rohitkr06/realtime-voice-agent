@@ -27,6 +27,7 @@ import { ConversationStateService } from '../orchestration/conversation-state.se
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
 import { SessionConcurrencyService } from './session-concurrency.service';
+import { AudioGateService } from './audio-gate.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
 import { AccountService } from '../account/account.service';
@@ -98,6 +99,7 @@ export class VoiceAgentService {
     private readonly costService: CostService,
     private readonly turnDetectionService: TurnDetectionService,
     private readonly sessionConcurrencyService: SessionConcurrencyService,
+    private readonly audioGateService: AudioGateService,
     private readonly livekitRtcService: LivekitRtcService,
     private readonly orchestratorService: OrchestratorService,
     private readonly conversationStateService: ConversationStateService,
@@ -394,6 +396,7 @@ export class VoiceAgentService {
     }
 
     this.turnDetectionService.clearCall(session.callId);
+    this.audioGateService.clearCall(session.callId);
     await this.conversationStateService.release(session.callId);
 
     const turnCount = context.turnCount;
@@ -554,7 +557,10 @@ export class VoiceAgentService {
           void this.callLogsService.setParticipantId(callId, participantId);
         }
 
-        active.sttStream.writeAudio(pcm);
+        const gated = this.configService.get<boolean>('noiseGate.enabled')
+          ? this.audioGateService.process(callId, pcm)
+          : pcm;
+        active.sttStream.writeAudio(gated);
       },
       // Fires once the browser subscribes to the agent track — only then can
       // the greeting actually be heard, so we defer it to this callback.
