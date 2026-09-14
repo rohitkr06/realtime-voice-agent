@@ -43,12 +43,17 @@ export const TTS_RATES: Record<string, TtsRate> = {
   openai: 15, // tts-1
   elevenlabs: 100, // turbo tier, ~$0.10 / 1k chars
   cartesia: 40,
+  // pyai/Speak deliberately has no entry — docs.pyai.com lists standalone
+  // Speak pricing as "included in bundled pricing" with no published
+  // per-character rate, so this falls through to DEFAULT_TTS_RATE with
+  // `matched: false` (cost.estimated = true) rather than guessing a number.
 };
 
 export const DEFAULT_TTS_RATE: TtsRate = 15;
 
 export const STT_RATES: Record<string, SttRate> = {
   deepgram: 0.0043, // nova-2 streaming, USD/min
+  pyai: 0.001, // Hear streaming, USD/min (docs.pyai.com)
 };
 
 export const DEFAULT_STT_RATE: SttRate = 0.0043;

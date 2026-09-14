@@ -4,7 +4,9 @@ import { TtsRequest, TtsResult } from '../common/types/tts.types';
 import { CartesiaTtsProvider } from './providers/cartesia-tts.provider';
 import { ElevenLabsTtsProvider } from './providers/elevenlabs-tts.provider';
 import { OpenAiTtsProvider } from './providers/openai-tts.provider';
+import { PyaiTtsProvider } from './providers/pyai-tts.provider';
 import { TtsProvider } from './interfaces/tts-provider.interface';
+import { withProviderErrorClassification } from '../common/utils/classify-provider-error';
 
 @Injectable()
 export class TtsService {
@@ -16,11 +18,13 @@ export class TtsService {
     private readonly elevenLabsProvider: ElevenLabsTtsProvider,
     private readonly openAiTtsProvider: OpenAiTtsProvider,
     private readonly cartesiaProvider: CartesiaTtsProvider,
+    private readonly pyaiProvider: PyaiTtsProvider,
   ) {
     this.providers = new Map<string, TtsProvider>([
       [elevenLabsProvider.name, elevenLabsProvider],
       [openAiTtsProvider.name, openAiTtsProvider],
       [cartesiaProvider.name, cartesiaProvider],
+      [pyaiProvider.name, pyaiProvider],
     ]);
   }
 
@@ -49,6 +53,8 @@ export class TtsService {
     this.logger.log(
       `Synthesizing speech (${request.text.length} chars) with provider: ${provider.name}`,
     );
-    return provider.synthesizeSpeech(request, apiKey, signal, onChunk);
+    return withProviderErrorClassification(Boolean(apiKey), () =>
+      provider.synthesizeSpeech(request, apiKey, signal, onChunk),
+    );
   }
 }

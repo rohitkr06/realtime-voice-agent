@@ -20,4 +20,8 @@ export class UpdateKeysDto {
   @IsOptional()
   @IsString()
   deepgram?: string | null;
+
+  @IsOptional()
+  @IsString()
+  pyai?: string | null;
 }

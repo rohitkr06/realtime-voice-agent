@@ -48,6 +48,9 @@ export default () => ({
   cartesia: {
     apiKey: process.env.CARTESIA_API_KEY ?? '',
   },
+  pyai: {
+    apiKey: process.env.PYAI_API_KEY ?? '',
+  },
   orchestration: {
     maxToolLoops: Number.parseInt(process.env.ORCHESTRATION_MAX_TOOL_LOOPS ?? '3', 10),
     toolTimeoutMs: Number.parseInt(
@@ -99,5 +102,12 @@ export default () => ({
       10,
     ),
     backoffMs: Number.parseInt(process.env.BARGE_IN_BACKOFF_MS ?? '700', 10),
+  },
+  concurrency: {
+    /** Max simultaneous voice sessions a single owner (account) may run. */
+    maxSessionsPerOwner: Number.parseInt(
+      process.env.MAX_SESSIONS_PER_OWNER ?? '10',
+      10,
+    ),
   },
 });

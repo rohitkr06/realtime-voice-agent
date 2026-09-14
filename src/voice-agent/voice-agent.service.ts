@@ -26,6 +26,7 @@ import { OrchestratorService } from '../orchestration/orchestrator.service';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
+import { SessionConcurrencyService } from './session-concurrency.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
 import { AccountService } from '../account/account.service';
@@ -38,10 +39,12 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
   elevenlabs: 'elevenlabs.apiKey',
   cartesia: 'cartesia.apiKey',
   deepgram: 'deepgram.apiKey',
+  pyai: 'pyai.apiKey',
 };
 
 interface ActiveSessionContext {
   session: VoiceAgentSession;
+  ownerId: string;
   /** Caller's decrypted BYOK provider keys, keyed by provider name. Never logged or persisted. */
   providerKeys: Record<string, string>;
   sttStream: SttStreamHandle | null;
@@ -94,6 +97,7 @@ export class VoiceAgentService {
     private readonly performanceService: PerformanceService,
     private readonly costService: CostService,
     private readonly turnDetectionService: TurnDetectionService,
+    private readonly sessionConcurrencyService: SessionConcurrencyService,
     private readonly livekitRtcService: LivekitRtcService,
     private readonly orchestratorService: OrchestratorService,
     private readonly conversationStateService: ConversationStateService,
@@ -138,6 +142,7 @@ export class VoiceAgentService {
       ? await this.accountService.getDecryptedKeys(ownerId)
       : {};
     this.assertProvidersConfigured(providerKeys, config);
+    this.sessionConcurrencyService.acquire(ownerId);
 
     // Register the STT provider so streaming audio can be priced at finalize
     // (Deepgram reports no per-request usage — we bill the call duration).
@@ -190,6 +195,7 @@ export class VoiceAgentService {
 
     const context: ActiveSessionContext = {
       session,
+      ownerId,
       providerKeys,
       sttStream: null,
       isProcessingTurn: false,
@@ -207,7 +213,13 @@ export class VoiceAgentService {
     this.logger.log(
       `Session context created: room=${roomName} sttProvider=${config.sttProvider} llmProvider=${config.llmProvider} ttsProvider=${config.ttsProvider}`,
     );
-    await this.connectAgentToRoom(roomName, callId, config);
+    try {
+      await this.connectAgentToRoom(roomName, callId, config);
+    } catch (err) {
+      this.sessions.delete(roomName);
+      this.sessionConcurrencyService.release(ownerId);
+      throw err;
+    }
 
     this.setStatus(context, 'listening');
     this.logger.log(`Voice agent session started: room=${roomName} call=${callId}`);
@@ -397,6 +409,7 @@ export class VoiceAgentService {
     this.costService.clearRecord(session.callId);
 
     this.sessions.delete(roomName);
+    this.sessionConcurrencyService.release(context.ownerId);
 
     session.status = 'stopped';
     session.updatedAt = Date.now();
