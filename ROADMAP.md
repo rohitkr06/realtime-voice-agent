@@ -1,0 +1,73 @@
+# Roadmap
+
+Prioritized by impact on real calls divided by effort. IDs refer to [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Effort: S < ½ day, M 1–3 days, L > 1 week.
+
+## Phase 1: make every call correct and fast (current)
+
+| # | Item | Fixes | Effort | Status |
+|---|---|---|---|---|
+| 1 | Take MongoDB off the turn's critical path: cheap `appendLog` (no event reload), fire-and-forget logging that can't crash the process | L1, R1 | S | ✅ 2026-09-23 |
+| 2 | Bound the LLM context where the prompt is actually built | T3 | S | ✅ 2026-09-23 |
+| 3 | Let the goodbye finish before `end_call` hangs up | T4 | S | ✅ 2026-09-23 |
+| 4 | Remove the demo-tool rule from every system prompt | Q1 | S | ✅ 2026-09-23 |
+| 5 | Idle timeout on streamed LLM/TTS bodies | R2 | S | ✅ 2026-09-23 |
+| 6 | Validate before returning from `/session/start`; show an error if the agent never joins | R3 | S | ✅ backend; console timeout open |
+| 7 | Drain live calls on SIGTERM; close stale `in_progress` call records on boot | R4 | S | ✅ drain; boot sweep open |
+| 8 | `GET /health` (liveness) and `/health/ready` (Mongo) | O1 | S | ✅ 2026-09-23 |
+| 9 | Record what the caller actually heard as the LLM's memory after a barge-in | T2 | M | ✅ 2026-09-23 |
+| 10 | Cancel the speculative turn when the caller resumes speaking | T5 | S | ✅ 2026-09-23 |
+| 11 | Barge-in on by default | T1 | S | enabled via env in the deployment; code default still `false` |
+| 12 | Per-sentence rule-tier guardrail before streamed speech | Q2 | S | ✅ 2026-09-23 |
+| 13 | Delete `POST /voice-agent/start` | X4 | S | ✅ 2026-09-23 |
+| 14 | Backend Dockerfile, built in CI | D3 | S | ✅ 2026-09-23 (web image open) |
+| 15 | Boot-time sweep of stale `in_progress` call records | R4 | S | open |
+| 16 | Voice console: error if the agent hasn't joined within N seconds | R3 | S | open |
+| 17 | Characterization tests for the turn loop (fake STT/LLM/TTS) | D1 | M | open |
+
+## Phase 2: production operations
+
+- **Container + deploy:** Dockerfile for api and web, compose file with Mongo, documented single-replica deploy (D3).
+- **Recordings off-box:** LiveKit Egress (room composite, audio-only) to S3/GCS, with signed URLs and retention. This removes the in-RAM buffering too (S2, S3).
+- **Structured logs + metrics:** JSON logs with `callId`, Prometheus histograms for STT/LLM-TTFT/TTS-TTFB/voice-to-voice, OTel spans per turn, Sentry. Redact utterances at `info` (O2, X5).
+- **Error taxonomy:** extend `classify-provider-error.ts` into source × type × owner (see AUDIT P2-10).
+- **Characterization tests for the turn loop** with fake STT/LLM/TTS: barge-in, supersede, end_call, fallback (D1). Then make lint blocking in CI (D2).
+- **Outbound webhooks** (`call.started`, `call.ended`, `call.analyzed`): HMAC-signed, durable delivery rows with retry.
+
+## Phase 3: latency and conversation quality
+
+- **Persistent Cartesia socket per call** using `context_id` multiplexing (L2). Expected to save one handshake (~100–300 ms) per sentence.
+- **Semantic turn detection:** Deepgram Flux / `nova-3` with end-of-turn events, or a small turn-detector model scoring the transcript before committing (L3). This matters more for turn-taking than any other single change.
+- **Per-agent LLM model choice** plus a latency-tier default (L4). Warm the provider connection (HTTP keep-alive agent) at call start.
+- **LLM fallback** (secondary model on 5xx, timeout or first-token timeout) and **STT fallback** (reopen the stream on a second provider) (R5).
+- **Idle handling:** reprompt after N seconds of silence, hang up after M (T6). STT reconnect ring buffer (T7).
+- **Backchannel suppression:** treat "uh-huh / yeah / okay" during agent speech as non-interrupting (partly present in `barge-in.util.ts`).
+
+## Phase 4: scale
+
+- **Move the agent runtime out of the API process** (S1): either LiveKit Agents workers (the dispatch API assigns rooms to workers, and deploys drain gracefully) or a custom worker pool reading a Redis job queue. The API keeps CRUD, auth and webhooks.
+- Shared state in Redis: concurrency counters, throttler storage, live-session registry.
+- `call_events` → one TTL'd collection, or batch-insert per turn instead of per event.
+- Per-owner spend caps and usage metering (the operator key is the billing exposure).
+
+## Phase 5: feature parity (Retell / Vapi / Dograh)
+
+In rough order of customer demand:
+
+1. **Outbound calls + batch campaigns** (Twilio/LiveKit `CreateSIPParticipant`), call windows, retry.
+2. **Call transfer** (SIP REFER cold transfer, then warm transfer with a summary).
+3. **Voicemail / IVR detection:** regex-first, LLM on unknown, duration shortcut (Dograh's design, AUDIT P2-16).
+4. **DTMF** send and receive.
+5. **Knowledge base / RAG:** document upload, chunk + embed, retrieval as a tool with a latency budget.
+6. **Structured post-call extraction** + success criteria. **Eval / simulation harness** (scripted caller → scored transcript).
+7. **Agent versioning** (draft / publish / rollback).
+8. **More providers:** Deepgram Aura / Azure / Google TTS, AssemblyAI / Speechmatics STT, Gemini / Groq LLM. A custom-LLM websocket for customers who own their brain.
+9. **Public API keys + SDK** generated from an OpenAPI spec.
+10. Compliance: PII redaction, per-agent retention, HIPAA-mode (no recording, no transcript storage).
+
+## Cost levers
+
+- Tighter default `MAX_HISTORY_MESSAGES` plus summarising old turns (tokens scale with history).
+- Cache the static system prompt prefix (OpenAI automatic prompt caching needs a stable prefix: keep dynamic variables at the end, which the prompt builder already does).
+- Stop billing STT for the whole call: send silence frames less often, or pause the stream while the gate is closed (Deepgram bills per streamed second).
+- Keep the guardrail classifier off the hot path, or run it on a cheaper model.
