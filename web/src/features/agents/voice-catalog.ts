@@ -1,0 +1,188 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import {
+  fetchVoiceCatalog,
+  type StageProviderEntry,
+  type TtsModelEntry,
+  type TtsProviderEntry,
+  type VoiceCatalog,
+  type VoiceConfig,
+} from '@/lib/api/agents';
+
+/**
+ * Client access to the server's provider/voice/language catalogue.
+ *
+ * This file replaces the old hand-maintained `providers.ts`, which duplicated
+ * the backend's provider list and drifted from it. Nothing here declares a
+ * provider, voice, model or speed range — it only reads what the server sent.
+ */
+
+const ANY_LANGUAGE = '*';
+
+let cached: Promise<VoiceCatalog> | null = null;
+
+/** One fetch per page load, shared by every component that asks. */
+export function loadVoiceCatalog(): Promise<VoiceCatalog> {
+  cached ??= fetchVoiceCatalog();
+  return cached;
+}
+
+/**
+ * Returns null until the catalogue arrives. Callers render the raw id in the
+ * meantime rather than blocking — these are labels, not data.
+ */
+export function useVoiceCatalog(): VoiceCatalog | null {
+  const [catalog, setCatalog] = useState<VoiceCatalog | null>(null);
+  useEffect(() => {
+    let active = true;
+    loadVoiceCatalog()
+      .then((c) => active && setCatalog(c))
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+  return catalog;
+}
+
+export function providerLabel(
+  list: (StageProviderEntry | TtsProviderEntry)[] | undefined,
+  id: string | undefined,
+): string {
+  if (!id) return '';
+  return list?.find((p) => p.id === id)?.label ?? id;
+}
+
+export function languageLabel(
+  catalog: VoiceCatalog | null,
+  id: string | undefined,
+): string {
+  if (!id) return '';
+  return catalog?.languages.find((l) => l.id === id)?.label ?? id.toUpperCase();
+}
+
+export function getTtsProvider(
+  catalog: VoiceCatalog | null,
+  providerId: string | undefined,
+): TtsProviderEntry | undefined {
+  return catalog?.tts.find((p) => p.id === providerId);
+}
+
+function covers(languages: string[], language: string | undefined): boolean {
+  return !language || languages.includes(ANY_LANGUAGE) || languages.includes(language);
+}
+
+/** Models of `provider` that can speak `language`. */
+export function modelsFor(
+  provider: TtsProviderEntry | undefined,
+  language: string | undefined,
+): TtsModelEntry[] {
+  return (provider?.models ?? []).filter((m) => covers(m.languages, language));
+}
+
+/** Voices of `model` that can speak `language`. */
+export function voicesFor(
+  model: TtsModelEntry | undefined,
+  language: string | undefined,
+): TtsModelEntry['voices'] {
+  return (model?.voices ?? []).filter((v) => covers(v.languages ?? model!.languages, language));
+}
+
+export function voiceLabel(
+  catalog: VoiceCatalog | null,
+  voice: VoiceConfig | undefined,
+): string {
+  if (!voice) return '';
+  const provider = getTtsProvider(catalog, voice.provider);
+  for (const model of provider?.models ?? []) {
+    const match = model.voices.find((v) => v.id === voice.voiceId);
+    if (match) return match.label;
+  }
+  return voice.voiceId; // A custom/cloned id the catalogue doesn't list.
+}
+
+export interface DraftVoiceResult {
+  voice: VoiceConfig;
+  /** What this reconciliation changed, for surfacing to the user. */
+  notes: string[];
+}
+
+/**
+ * Keep the voice form coherent as the provider, model or language changes:
+ * drop a model or voice that the new selection cannot use, and re-clamp speed.
+ *
+ * Deliberately a lighter pass than the server's `reconcileVoiceConfig` — this
+ * exists so the form doesn't display an impossible combination, not to decide
+ * what is legal. The server re-runs its own rules on save and its answer wins,
+ * which is why this does not try to reproduce them.
+ */
+export function reconcileDraftVoice(
+  catalog: VoiceCatalog | null,
+  voice: VoiceConfig,
+  language: string | undefined,
+): DraftVoiceResult {
+  const provider = getTtsProvider(catalog, voice.provider);
+  if (!catalog || !provider) return { voice, notes: [] };
+
+  const notes: string[] = [];
+  const models = modelsFor(provider, language);
+
+  let model = models.find((m) => m.id === voice.model);
+  if (!model) {
+    model = models.find((m) => m.id === provider.defaultModel) ?? models[0];
+    if (voice.model && model) {
+      notes.push(`Model set to ${model.label} — it supports the selected language.`);
+    }
+  }
+  if (!model) {
+    return {
+      voice,
+      notes: [`${provider.label} has no model for this language.`],
+    };
+  }
+
+  const usable = voicesFor(model, language);
+  let voiceId = voice.voiceId;
+  const isKnownHere = usable.some((v) => v.id === voiceId);
+  const isKnownElsewhere = catalog.tts.some(
+    (p) => p.id !== provider.id && p.models.some((m) => m.voices.some((v) => v.id === voiceId)),
+  );
+  if (!isKnownHere && (isKnownElsewhere || !provider.allowCustomVoiceId || !voiceId)) {
+    const next = usable[0] ?? model.voices[0];
+    if (next) {
+      if (voiceId) notes.push(`Voice set to ${next.label}.`);
+      voiceId = next.id;
+    }
+  }
+
+  let speed = voice.speed;
+  if (speed !== undefined) {
+    if (!provider.speedRange) {
+      speed = undefined;
+      notes.push(`${provider.label} has no speed control.`);
+    } else {
+      const clamped = Math.min(provider.speedRange.max, Math.max(provider.speedRange.min, speed));
+      if (clamped !== speed) {
+        notes.push(`Speed clamped to ${clamped}x.`);
+      }
+      speed = clamped;
+    }
+  }
+
+  const allowed = new Set(provider.options.map((o) => String(o.key)));
+  const options = Object.fromEntries(
+    Object.entries(voice.options ?? {}).filter(([k]) => allowed.has(k)),
+  );
+
+  return {
+    voice: {
+      provider: provider.id,
+      voiceId: voiceId ?? '',
+      model: model.id,
+      ...(speed !== undefined ? { speed } : {}),
+      ...(Object.keys(options).length ? { options } : {}),
+    },
+    notes,
+  };
+}

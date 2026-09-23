@@ -1,0 +1,480 @@
+import { BadRequestException } from '@nestjs/common';
+import { VoiceConfig } from '../common/types/voice-config.types';
+
+/**
+ * The single source of truth for which TTS providers, models, voices and
+ * tuning knobs exist. The providers in `providers/` import their defaults and
+ * bounds from here, the agents API validates against it, and the web app
+ * renders its pickers from it via GET /voice-catalog — so a new provider is
+ * one entry here plus its implementation, and nothing else duplicates the list.
+ *
+ * Deliberately static rather than a live per-provider voice API: with four
+ * providers, a proxy would add a cache and a failure mode to save an
+ * occasional edit. The shape below is what a live fetch would return, so
+ * swapping the source later is a handler change and nothing else.
+ */
+
+/** Language codes are ISO 639-1, matching what Deepgram/PyAI STT already receive. */
+export const ANY_LANGUAGE = '*';
+
+export interface VoiceCatalogEntry {
+  id: string;
+  label: string;
+  gender?: 'male' | 'female' | 'neutral';
+  /** Omitted = inherits the model's languages. */
+  languages?: string[];
+}
+
+export interface TtsModelEntry {
+  id: string;
+  label: string;
+  /** ISO 639-1 codes, or [ANY_LANGUAGE] when the model handles any language. */
+  languages: string[];
+  voices: VoiceCatalogEntry[];
+}
+
+export type TtsOptionSpec =
+  | {
+      key: string;
+      label: string;
+      hint?: string;
+      type: 'number';
+      min: number;
+      max: number;
+      step: number;
+      default: number;
+    }
+  | { key: string; label: string; hint?: string; type: 'enum'; values: string[]; default: string }
+  | { key: string; label: string; hint?: string; type: 'boolean'; default: boolean };
+
+export interface TtsProviderCatalogEntry {
+  id: string;
+  label: string;
+  note: string;
+  requiresKey: boolean;
+  models: TtsModelEntry[];
+  defaultModel: string;
+  /** null = the provider has no speed control; the UI disables it and we never send one. */
+  speedRange: { min: number; max: number } | null;
+  options: TtsOptionSpec[];
+  /** True when a voice id outside the catalog (a cloned/custom voice) is usable. */
+  allowCustomVoiceId: boolean;
+}
+
+/** OpenAI's voices are model-independent, so the same list serves every model. */
+const OPENAI_VOICES: VoiceCatalogEntry[] = [
+  { id: 'alloy', label: 'Alloy — neutral, balanced', gender: 'neutral' },
+  { id: 'echo', label: 'Echo — warm, measured', gender: 'male' },
+  { id: 'fable', label: 'Fable — expressive, bright', gender: 'neutral' },
+  { id: 'onyx', label: 'Onyx — deep, authoritative', gender: 'male' },
+  { id: 'nova', label: 'Nova — energetic, youthful', gender: 'female' },
+  { id: 'shimmer', label: 'Shimmer — soft, airy', gender: 'female' },
+  { id: 'ash', label: 'Ash — calm, grounded', gender: 'male' },
+  { id: 'sage', label: 'Sage — even, unhurried', gender: 'female' },
+  { id: 'coral', label: 'Coral — friendly, upbeat', gender: 'female' },
+];
+
+/** ElevenLabs stock voices. Custom/cloned ids are allowed alongside these. */
+const ELEVENLABS_VOICES: VoiceCatalogEntry[] = [
+  { id: '21m00Tcm4TlvDq8ikWAM', label: 'Rachel — calm, narrative', gender: 'female' },
+  { id: 'AZnzlk1XvdvUeBnXmlld', label: 'Domi — strong, confident', gender: 'female' },
+  { id: 'EXAVITQu4vr4xnSDxMaL', label: 'Bella — soft, young', gender: 'female' },
+  { id: 'ErXwobaYiN019PkySvjV', label: 'Antoni — warm, well-rounded', gender: 'male' },
+  { id: 'MF3mGyEYCl7XYWbV9V6O', label: 'Elli — bright, emotional', gender: 'female' },
+  { id: 'TxGEqnHWrfWFTfGW9XjX', label: 'Josh — deep, young', gender: 'male' },
+  { id: 'VR6AewLTigWG4xSOukaG', label: 'Arnold — crisp, assertive', gender: 'male' },
+  { id: 'pNInz6obpgDQGcFmaJgB', label: 'Adam — deep, narrative', gender: 'male' },
+  { id: 'yoZ06aMxZJJ28mfd3POQ', label: 'Sam — dynamic, casual', gender: 'male' },
+];
+
+export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    note: 'Nine preset voices',
+    requiresKey: false,
+    defaultModel: 'tts-1',
+    models: [
+      { id: 'tts-1', label: 'tts-1 — fastest', languages: [ANY_LANGUAGE], voices: OPENAI_VOICES },
+      { id: 'tts-1-hd', label: 'tts-1-hd — higher fidelity', languages: [ANY_LANGUAGE], voices: OPENAI_VOICES },
+      {
+        id: 'gpt-4o-mini-tts',
+        label: 'gpt-4o-mini-tts — most natural',
+        languages: [ANY_LANGUAGE],
+        voices: OPENAI_VOICES,
+      },
+    ],
+    speedRange: { min: 0.25, max: 4.0 },
+    options: [],
+    allowCustomVoiceId: false,
+  },
+  {
+    id: 'cartesia',
+    label: 'Cartesia',
+    note: 'Native PCM, fastest playback, word timings',
+    requiresKey: true,
+    defaultModel: 'sonic-3.6',
+    models: [
+      {
+        id: 'sonic-3.6',
+        label: 'Sonic 3.6',
+        languages: [ANY_LANGUAGE],
+        voices: [
+          { id: 'a0e99841-438c-4a64-b679-ae501e7d6091', label: 'Barbershop Man', gender: 'male' },
+        ],
+      },
+      {
+        id: 'sonic-3.5',
+        label: 'Sonic 3.5',
+        languages: [ANY_LANGUAGE],
+        voices: [
+          { id: 'a0e99841-438c-4a64-b679-ae501e7d6091', label: 'Barbershop Man', gender: 'male' },
+        ],
+      },
+    ],
+    speedRange: { min: 0.6, max: 1.5 },
+    options: [],
+    allowCustomVoiceId: true,
+  },
+  {
+    id: 'elevenlabs',
+    label: 'ElevenLabs',
+    note: 'Highest voice quality',
+    requiresKey: true,
+    // eleven_turbo_v2 is English-only. Kept as the default because it is what
+    // this codebase has always sent; selecting a non-English agent language
+    // moves the model to a multilingual one via reconcileVoiceConfig.
+    defaultModel: 'eleven_turbo_v2',
+    models: [
+      { id: 'eleven_turbo_v2', label: 'Turbo v2 — English only, lowest latency', languages: ['en'], voices: ELEVENLABS_VOICES },
+      { id: 'eleven_turbo_v2_5', label: 'Turbo v2.5 — multilingual, low latency', languages: [ANY_LANGUAGE], voices: ELEVENLABS_VOICES },
+      { id: 'eleven_flash_v2_5', label: 'Flash v2.5 — multilingual, fastest', languages: [ANY_LANGUAGE], voices: ELEVENLABS_VOICES },
+      { id: 'eleven_multilingual_v2', label: 'Multilingual v2 — highest quality', languages: [ANY_LANGUAGE], voices: ELEVENLABS_VOICES },
+    ],
+    // Wider ranges are accepted by the API, but the docs note quality degrades
+    // noticeably outside this span.
+    speedRange: { min: 0.7, max: 1.2 },
+    options: [
+      {
+        key: 'stability',
+        label: 'Stability',
+        hint: 'Lower is more expressive and more variable between takes.',
+        type: 'number',
+        min: 0,
+        max: 1,
+        step: 0.05,
+        default: 0.5,
+      },
+      {
+        key: 'similarityBoost',
+        label: 'Similarity boost',
+        hint: 'How closely the output tracks the original voice.',
+        type: 'number',
+        min: 0,
+        max: 1,
+        step: 0.05,
+        default: 0.75,
+      },
+    ],
+    allowCustomVoiceId: true,
+  },
+  {
+    id: 'pyai',
+    label: 'PyAI',
+    note: 'Speak — streaming',
+    requiresKey: true,
+    defaultModel: 'pyai-speak',
+    models: [
+      {
+        id: 'pyai-speak',
+        label: 'Speak',
+        languages: [ANY_LANGUAGE],
+        voices: [{ id: 'stock_dorit_en_us', label: 'Dorit (en-US)', gender: 'female', languages: ['en'] }],
+      },
+    ],
+    // Speak rejects `speed` with 400 unsupported_parameter — not merely ignored.
+    speedRange: null,
+    options: [],
+    allowCustomVoiceId: true,
+  },
+];
+
+export const DEFAULT_TTS_PROVIDER = 'openai';
+
+/**
+ * The rest of the Voice tab's metadata. It lives here rather than in a second
+ * file because the tab fetches one payload, and splitting it would recreate
+ * the duplication this module exists to remove.
+ */
+export interface StageProviderEntry {
+  id: string;
+  label: string;
+  note: string;
+  requiresKey?: boolean;
+}
+
+export const STT_PROVIDERS: StageProviderEntry[] = [
+  { id: 'deepgram', label: 'Deepgram', note: 'Streaming, lowest latency' },
+  { id: 'pyai', label: 'PyAI', note: 'Hear — streaming, $0.001/min', requiresKey: true },
+];
+
+export const LLM_PROVIDERS: StageProviderEntry[] = [
+  { id: 'openai', label: 'OpenAI', note: 'GPT models, tool calling' },
+  { id: 'claude', label: 'Claude', note: 'Anthropic, strong instruction following' },
+];
+
+/** ISO 639-1, the codes Deepgram and PyAI STT already accept. */
+export const LANGUAGES: { id: string; label: string }[] = [
+  { id: 'en', label: 'English' },
+  { id: 'es', label: 'Spanish' },
+  { id: 'fr', label: 'French' },
+  { id: 'de', label: 'German' },
+  { id: 'pt', label: 'Portuguese' },
+  { id: 'hi', label: 'Hindi' },
+  { id: 'ja', label: 'Japanese' },
+  { id: 'ko', label: 'Korean' },
+  { id: 'zh', label: 'Chinese' },
+];
+
+export const DEFAULT_LANGUAGE = 'en';
+
+/** For prompting the LLM — "Hindi" reads better to a model than "hi". */
+export function languageName(id: string): string {
+  return LANGUAGES.find((l) => l.id === id)?.label ?? id;
+}
+
+export interface VoiceCatalogPayload {
+  tts: TtsProviderCatalogEntry[];
+  stt: StageProviderEntry[];
+  llm: StageProviderEntry[];
+  languages: { id: string; label: string }[];
+  defaults: { stt: string; llm: string; tts: string; language: string };
+}
+
+export function getProviderEntry(providerId: string): TtsProviderCatalogEntry | undefined {
+  return TTS_CATALOG.find((p) => p.id === providerId);
+}
+
+function coversLanguage(languages: string[], language: string | undefined): boolean {
+  if (!language) return true;
+  return languages.includes(ANY_LANGUAGE) || languages.includes(language);
+}
+
+function modelCoversLanguage(model: TtsModelEntry, language: string | undefined): boolean {
+  return coversLanguage(model.languages, language);
+}
+
+function voiceCoversLanguage(
+  voice: VoiceCatalogEntry,
+  model: TtsModelEntry,
+  language: string | undefined,
+): boolean {
+  return coversLanguage(voice.languages ?? model.languages, language);
+}
+
+/**
+ * True when `voiceId` is a catalog voice of some *other* provider — i.e. a
+ * leftover from before a provider switch rather than a deliberate custom id.
+ *
+ * ponytail: heuristic, not a flag on the record. It catches the real case
+ * (switching between providers whose voices we know) without another schema
+ * field; a cloned id that happens to collide with another provider's catalog
+ * would be reset wrongly. Add an explicit `customVoiceId` flag if that ever
+ * actually happens.
+ */
+function belongsToAnotherProvider(voiceId: string, providerId: string): boolean {
+  return TTS_CATALOG.some(
+    (p) =>
+      p.id !== providerId &&
+      p.models.some((m) => m.voices.some((v) => v.id === voiceId)),
+  );
+}
+
+export interface ReconcileResult {
+  voice: VoiceConfig;
+  /** Human-readable notes about every field this reconciliation changed. */
+  notes: string[];
+}
+
+/**
+ * Resolve a requested voice config against the catalog and the agent's
+ * language, returning a config that is guaranteed valid to synthesise with.
+ *
+ * Rebuild, don't merge: anything that no longer fits the selected provider,
+ * model or language is reset rather than carried forward, because a stale
+ * value produces a silently wrong voice (OpenAI) or a mid-call 4xx (everyone
+ * else). Every reset is reported in `notes` so the caller can surface it
+ * instead of changing the user's config behind their back.
+ *
+ * Pure and shared: the API calls it as the authority, the web app calls the
+ * same rules to keep the form live.
+ */
+export function reconcileVoiceConfig(
+  requested: Partial<VoiceConfig> | undefined,
+  language?: string,
+): ReconcileResult {
+  const notes: string[] = [];
+
+  const providerId = requested?.provider ?? DEFAULT_TTS_PROVIDER;
+  const provider = getProviderEntry(providerId);
+  if (!provider) {
+    throw new BadRequestException(
+      `Unknown TTS provider "${providerId}". Valid providers: ${TTS_CATALOG.map((p) => p.id).join(', ')}`,
+    );
+  }
+
+  // ── Model ────────────────────────────────────────────────────────────────
+  let model = provider.models.find((m) => m.id === requested?.model);
+  if (requested?.model && !model) {
+    notes.push(`Model "${requested.model}" is not a ${provider.label} model — reset.`);
+  }
+  if (model && !modelCoversLanguage(model, language)) {
+    notes.push(`${model.label} does not speak "${language}" — switched model.`);
+    model = undefined;
+  }
+  if (!model) {
+    const preferred = provider.models.find((m) => m.id === provider.defaultModel);
+    model =
+      preferred && modelCoversLanguage(preferred, language)
+        ? preferred
+        : provider.models.find((m) => modelCoversLanguage(m, language));
+  }
+  if (!model) {
+    throw new BadRequestException(
+      `${provider.label} has no TTS model that supports language "${language}". Choose another provider or language.`,
+    );
+  }
+
+  // ── Voice ────────────────────────────────────────────────────────────────
+  const requestedVoiceId = requested?.voiceId?.trim();
+  let voiceId: string | undefined;
+  if (requestedVoiceId) {
+    const known = model.voices.find((v) => v.id === requestedVoiceId);
+    if (known && voiceCoversLanguage(known, model, language)) {
+      voiceId = known.id;
+    } else if (known) {
+      notes.push(`Voice "${known.label}" does not speak "${language}" — reset.`);
+    } else if (belongsToAnotherProvider(requestedVoiceId, provider.id)) {
+      notes.push(`Voice "${requestedVoiceId}" belongs to a different provider — reset.`);
+    } else if (provider.allowCustomVoiceId) {
+      voiceId = requestedVoiceId; // A cloned or dashboard voice we don't list.
+    } else {
+      notes.push(`"${requestedVoiceId}" is not a ${provider.label} voice — reset.`);
+    }
+  }
+  if (!voiceId) {
+    const fallback =
+      model.voices.find((v) => voiceCoversLanguage(v, model, language)) ?? model.voices[0];
+    if (!fallback) {
+      throw new BadRequestException(
+        `${provider.label} lists no voice for model "${model.id}".`,
+      );
+    }
+    voiceId = fallback.id;
+    if (requestedVoiceId) notes.push(`Voice set to ${fallback.label}.`);
+  }
+
+  // ── Speed ────────────────────────────────────────────────────────────────
+  let speed: number | undefined;
+  if (requested?.speed !== undefined) {
+    if (!provider.speedRange) {
+      notes.push(`${provider.label} has no speed control — speed dropped.`);
+    } else {
+      const { min, max } = provider.speedRange;
+      speed = Math.min(max, Math.max(min, requested.speed));
+      if (speed !== requested.speed) {
+        notes.push(`Speed clamped to ${speed}x (${provider.label} supports ${min}x–${max}x).`);
+      }
+    }
+  }
+
+  // ── Provider-specific options ────────────────────────────────────────────
+  let options: Record<string, number | string | boolean> | undefined;
+  for (const [key, value] of Object.entries(requested?.options ?? {})) {
+    const spec = provider.options.find((o) => o.key === key);
+    if (!spec) {
+      notes.push(`"${key}" is not a ${provider.label} option — dropped.`);
+      continue;
+    }
+    const resolved = coerceOption(spec, value, notes, provider.label);
+    if (resolved === undefined) continue;
+    options = { ...options, [key]: resolved };
+  }
+
+  return {
+    voice: {
+      provider: provider.id,
+      voiceId,
+      model: model.id,
+      ...(speed !== undefined ? { speed } : {}),
+      ...(options ? { options } : {}),
+    },
+    notes,
+  };
+}
+
+/** The pre-catalog persisted shape, still present on documents not yet rewritten. */
+export interface LegacyVoiceFields {
+  voice?: Partial<VoiceConfig>;
+  voiceId?: string;
+  voiceSpeed?: number;
+  defaultProviders?: { tts?: string };
+}
+
+/**
+ * Read-path normalisation: present every stored agent as a valid VoiceConfig,
+ * whether it was written before or after the voice-config redesign. This is
+ * why the redesign needs no migration script — a legacy document is folded on
+ * read and rewritten in the new shape the next time it is saved.
+ *
+ * Never throws: a record that fails reconciliation (a provider we no longer
+ * ship, say) still has to load so the user can fix it in the UI.
+ */
+export function normalizeStoredVoice(
+  doc: LegacyVoiceFields,
+  language?: string,
+): VoiceConfig {
+  const requested: Partial<VoiceConfig> = doc.voice ?? {
+    provider: doc.defaultProviders?.tts ?? DEFAULT_TTS_PROVIDER,
+    ...(doc.voiceId ? { voiceId: doc.voiceId } : {}),
+    ...(doc.voiceSpeed !== undefined ? { speed: doc.voiceSpeed } : {}),
+  };
+  try {
+    return reconcileVoiceConfig(requested, language).voice;
+  } catch {
+    return reconcileVoiceConfig({ provider: DEFAULT_TTS_PROVIDER }, language).voice;
+  }
+}
+
+function coerceOption(
+  spec: TtsOptionSpec,
+  value: unknown,
+  notes: string[],
+  providerLabel: string,
+): number | string | boolean | undefined {
+  if (spec.type === 'number') {
+    if (typeof value !== 'number' || Number.isNaN(value)) {
+      notes.push(`"${spec.key}" must be a number — dropped.`);
+      return undefined;
+    }
+    const clamped = Math.min(spec.max, Math.max(spec.min, value));
+    if (clamped !== value) {
+      notes.push(`${spec.label} clamped to ${clamped} (${spec.min}–${spec.max}).`);
+    }
+    return clamped;
+  }
+  if (spec.type === 'boolean') {
+    if (typeof value !== 'boolean') {
+      notes.push(`"${spec.key}" must be true or false — dropped.`);
+      return undefined;
+    }
+    return value;
+  }
+  if (typeof value !== 'string' || !spec.values.includes(value)) {
+    notes.push(
+      `"${String(value)}" is not a valid ${providerLabel} ${spec.label} — dropped. Valid: ${spec.values.join(', ')}`,
+    );
+    return undefined;
+  }
+  return value;
+}

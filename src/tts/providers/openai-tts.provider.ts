@@ -4,13 +4,18 @@ import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 import { readBodyChunks } from '../../common/utils/read-body-chunks';
+import { getProviderEntry } from '../voice-catalog';
 
-const OPENAI_VALID_VOICES = new Set([
-  'alloy', 'echo', 'fable', 'onyx', 'nova', 'shimmer', 'ash', 'sage', 'coral',
-]);
+// The voice list, default model and speed range come from the voice catalog so
+// the API, the UI and this provider cannot disagree about them.
+const CATALOG = getProviderEntry('openai');
+const OPENAI_VALID_VOICES = new Set(
+  (CATALOG?.models[0]?.voices ?? []).map((v) => v.id),
+);
+const OPENAI_DEFAULT_MODEL = CATALOG?.defaultModel ?? 'tts-1';
 // OpenAI's documented bounds for the `speed` param on /v1/audio/speech.
-const MIN_SPEED = 0.25;
-const MAX_SPEED = 4.0;
+const MIN_SPEED = CATALOG?.speedRange?.min ?? 0.25;
+const MAX_SPEED = CATALOG?.speedRange?.max ?? 4.0;
 
 @Injectable()
 export class OpenAiTtsProvider implements TtsProvider {
@@ -49,7 +54,7 @@ export class OpenAiTtsProvider implements TtsProvider {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'tts-1',
+          model: request.model ?? OPENAI_DEFAULT_MODEL,
           input: request.text,
           voice: (() => {
             if (request.voiceId && !OPENAI_VALID_VOICES.has(request.voiceId)) {

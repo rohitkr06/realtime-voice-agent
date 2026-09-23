@@ -1,0 +1,148 @@
+import { DeepgramSttProvider } from './deepgram-stt.provider';
+import WebSocketModule from 'ws';
+import type { SttEvent } from '../../common/types/stt.types';
+
+type Handler = (...args: any[]) => void;
+
+jest.mock('ws', () => {
+  /** Minimal fake of the `ws` WebSocket, mirroring the one in
+   *  cartesia-tts.provider.spec.ts — lets a test drive open/error/close. */
+  class FakeWebSocket {
+    static instances: FakeWebSocket[] = [];
+    static OPEN = 1;
+    static CONNECTING = 0;
+
+    readyState = FakeWebSocket.CONNECTING;
+    url: string;
+    sent: unknown[] = [];
+    private handlers: Record<string, Handler[]> = {};
+
+    constructor(url: string) {
+      this.url = url;
+      FakeWebSocket.instances.push(this);
+    }
+
+    on(event: string, cb: Handler) {
+      (this.handlers[event] ??= []).push(cb);
+      return this;
+    }
+
+    send(data: unknown) {
+      this.sent.push(data);
+    }
+
+    close() {
+      this.readyState = 3;
+    }
+
+    emit(event: string, ...args: any[]) {
+      for (const cb of this.handlers[event] ?? []) cb(...args);
+    }
+
+    simulateOpen() {
+      this.readyState = FakeWebSocket.OPEN;
+      this.emit('open');
+    }
+  }
+  return { __esModule: true, default: FakeWebSocket };
+});
+
+const FakeWebSocket = WebSocketModule as unknown as { instances: any[] };
+
+/**
+ * A dropped transcription socket used to be invisible: it logged, reconnected
+ * for up to five attempts, and told nobody. These cover the signal that makes
+ * it visible — see VoiceAgentService.publishNotice.
+ */
+describe('DeepgramSttProvider stream-health events', () => {
+  const configService = { get: () => 'dg-test-key' } as any;
+  const options = {
+    callId: 'call-1',
+    roomName: 'room-1',
+    participantId: 'p-1',
+  };
+
+  let events: SttEvent[];
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    FakeWebSocket.instances = [];
+    events = [];
+  });
+
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  function start() {
+    const provider = new DeepgramSttProvider(configService);
+    const handle = provider.transcribeStream(options);
+    handle.onEvent((e) => events.push(e));
+    return handle;
+  }
+
+  const socket = () => FakeWebSocket.instances.at(-1)!;
+  const statuses = () => events.filter((e) => e.type === 'status');
+
+  it('says nothing on a clean first connect', () => {
+    start();
+    socket().simulateOpen();
+
+    expect(statuses()).toHaveLength(0);
+  });
+
+  it('reports the underlying cause, not just a close code, when it drops', () => {
+    start();
+    socket().simulateOpen();
+
+    socket().emit('error', new Error('connect ETIMEDOUT 208.184.56.201:443'));
+    socket().emit('close', 1006, Buffer.from(''));
+
+    expect(statuses()).toHaveLength(1);
+    expect(statuses()[0]!.status).toBe('reconnecting');
+    // The IP:port cause is the part an operator can act on.
+    expect(statuses()[0]!.message).toContain('connect ETIMEDOUT 208.184.56.201:443');
+    expect(statuses()[0]!.message).toContain('attempt 1');
+  });
+
+  it('falls back to the close code when the socket reported no error', () => {
+    start();
+    socket().simulateOpen();
+    socket().emit('close', 1011, Buffer.from(''));
+
+    expect(statuses()[0]!.message).toContain('code 1011');
+  });
+
+  it('announces recovery once the retry succeeds', () => {
+    start();
+    socket().simulateOpen();
+    socket().emit('close', 1006, Buffer.from(''));
+
+    // Let the backoff timer fire so a fresh socket is created.
+    jest.advanceTimersByTime(1000);
+    socket().simulateOpen();
+
+    expect(statuses().map((e) => e.status)).toEqual(['reconnecting', 'reconnected']);
+    expect(statuses()[1]!.message).toContain('1 attempt');
+  });
+
+  it('gives up after five attempts and reports the cause as fatal', () => {
+    const handle = start();
+    const fatal: Error[] = [];
+    handle.onFatalError?.((err) => fatal.push(err));
+
+    socket().simulateOpen();
+    socket().emit('error', new Error('connect ETIMEDOUT 208.184.56.201:443'));
+
+    // Five reconnects, then the sixth close gives up.
+    for (let i = 0; i < 6; i += 1) {
+      socket().emit('close', 1006, Buffer.from(''));
+      jest.advanceTimersByTime(8000);
+    }
+
+    expect(fatal).toHaveLength(1);
+    expect(fatal[0]!.message).toContain('gave up after 5 attempts');
+    expect(fatal[0]!.message).toContain('connect ETIMEDOUT 208.184.56.201:443');
+  });
+});

@@ -42,6 +42,8 @@ export class PyaiSttProvider implements SttProvider {
     let closedByUs = false;
     let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
     let reconnectAttempts = 0;
+    /** Last socket-level error, so a close can report the cause and not just a code. */
+    let lastErrorMessage: string | null = null;
 
     const emit = (event: SttEvent) => {
       this.logger.debug(
@@ -93,6 +95,16 @@ export class PyaiSttProvider implements SttProvider {
 
       ws.on('open', () => {
         this.logger.log(`PyAI Hear stream opened for call ${options.callId}`);
+        // Only announce recovery if someone was told it broke.
+        if (reconnectAttempts > 0) {
+          emit({
+            type: 'status',
+            status: 'reconnected',
+            message: `Transcription reconnected after ${reconnectAttempts} ${reconnectAttempts === 1 ? 'attempt' : 'attempts'}`,
+            timestamp: Date.now(),
+            isFinal: false,
+          });
+        }
         reconnectAttempts = 0;
       });
 
@@ -182,6 +194,8 @@ export class PyaiSttProvider implements SttProvider {
         this.logger.error(
           `[${options.callId}] PyAI Hear WebSocket error: ${error.message}`,
         );
+        // Kept for the 'close' handler: close reports a code, not a cause.
+        lastErrorMessage = error.message;
       });
 
       ws.on('close', (code, reason) => {
@@ -199,7 +213,9 @@ export class PyaiSttProvider implements SttProvider {
         }
 
         if (reconnectAttempts >= 5) {
-          const message = `PyAI Hear reconnect gave up after ${reconnectAttempts} attempts`;
+          const message = `PyAI Hear reconnect gave up after ${reconnectAttempts} attempts${
+            lastErrorMessage ? ` (${lastErrorMessage})` : ''
+          }`;
           this.logger.error(`[${options.callId}] ${message}`);
           fatalCallback?.(new Error(message));
           return;
@@ -210,6 +226,15 @@ export class PyaiSttProvider implements SttProvider {
         this.logger.warn(
           `[${options.callId}] PyAI Hear reconnecting in ${delayMs}ms (attempt ${reconnectAttempts})`,
         );
+        emit({
+          type: 'status',
+          status: 'reconnecting',
+          message: lastErrorMessage
+            ? `Transcription dropped (${lastErrorMessage}) — reconnecting, attempt ${reconnectAttempts}`
+            : `Transcription dropped (code ${code}) — reconnecting, attempt ${reconnectAttempts}`,
+          timestamp: Date.now(),
+          isFinal: false,
+        });
         clearReconnect();
         reconnectTimer = setTimeout(() => {
           if (!closedByUs) connect();

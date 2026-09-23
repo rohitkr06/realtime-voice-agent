@@ -9,6 +9,7 @@ import {
   SuggestionTargetType,
 } from '../persistence/mongo/schemas/agent-suggestion.schema';
 import { LlmService } from '../llm/llm.service';
+import { AgentsService } from '../agents/agents.service';
 
 export interface CreateSuggestionInput {
   agentId: string;
@@ -38,9 +39,27 @@ export class SuggestionsService {
     @InjectModel(AgentSuggestionEntity.name)
     private readonly model: Model<AgentSuggestionDocument>,
     private readonly llmService: LlmService,
+    private readonly agentsService: AgentsService,
   ) {}
 
-  async create(input: CreateSuggestionInput): Promise<SuggestionRecord> {
+  /**
+   * Suggestions have no `ownerId` of their own — they belong to an agent, and
+   * the agent belongs to a user. Every entry point resolves ownership through
+   * the agent, which throws NotFound for someone else's.
+   *
+   * Without this, any `agentId` (guessable: slugs are derived from the display
+   * name) let a caller read another tenant's call-derived suggestions, flip
+   * their status, and trigger billed LLM synthesis on their behalf.
+   */
+  private async assertAgentOwned(agentId: string, ownerId: string): Promise<void> {
+    await this.agentsService.get(agentId, ownerId);
+  }
+
+  async create(
+    input: CreateSuggestionInput,
+    ownerId: string,
+  ): Promise<SuggestionRecord> {
+    await this.assertAgentOwned(input.agentId, ownerId);
     const now = Date.now();
     const doc = await this.model.create({
       suggestionId: randomUUID(),
@@ -56,14 +75,32 @@ export class SuggestionsService {
     return this.toRecord(doc);
   }
 
-  async listForAgent(agentId: string, status?: SuggestionStatus): Promise<SuggestionRecord[]> {
+  async listForAgent(
+    agentId: string,
+    ownerId: string,
+    status?: SuggestionStatus,
+  ): Promise<SuggestionRecord[]> {
+    await this.assertAgentOwned(agentId, ownerId);
     const filter: Record<string, unknown> = { agentId };
     if (status) filter.status = status;
     const docs = await this.model.find(filter).sort({ createdAt: -1 }).exec();
     return docs.map((d) => this.toRecord(d));
   }
 
-  async updateStatus(suggestionId: string, status: SuggestionStatus): Promise<SuggestionRecord> {
+  async updateStatus(
+    suggestionId: string,
+    status: SuggestionStatus,
+    ownerId: string,
+  ): Promise<SuggestionRecord> {
+    // Read first to learn which agent this belongs to, then authorize, then
+    // write — a findOneAndUpdate on suggestionId alone would mutate another
+    // tenant's row before anyone checked.
+    const existing = await this.model.findOne({ suggestionId }).exec();
+    if (!existing) {
+      throw new NotFoundException(`Suggestion "${suggestionId}" not found`);
+    }
+    await this.assertAgentOwned(existing.agentId, ownerId);
+
     const doc = await this.model.findOneAndUpdate(
       { suggestionId },
       { status, updatedAt: Date.now() },
@@ -74,7 +111,12 @@ export class SuggestionsService {
   }
 
   /** Mark all pending suggestions for an agent + targetType as applied. */
-  async markAllApplied(agentId: string, targetType: SuggestionTargetType): Promise<void> {
+  async markAllApplied(
+    agentId: string,
+    targetType: SuggestionTargetType,
+    ownerId: string,
+  ): Promise<void> {
+    await this.assertAgentOwned(agentId, ownerId);
     await this.model.updateMany(
       { agentId, targetType, status: 'pending' },
       { status: 'applied', updatedAt: Date.now() },
@@ -88,8 +130,11 @@ export class SuggestionsService {
   async synthesizeGreeting(
     agentId: string,
     currentGreeting: string,
+    ownerId: string,
   ): Promise<{ synthesizedGreeting: string; sourceCount: number }> {
-    const pending = await this.listForAgent(agentId, 'pending');
+    // listForAgent authorizes; this call bills an LLM request, so it must not
+    // be triggerable against someone else's agent.
+    const pending = await this.listForAgent(agentId, ownerId, 'pending');
     const greetingSuggestions = pending.filter((s) => s.targetType === 'greeting');
 
     if (greetingSuggestions.length === 0) {

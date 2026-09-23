@@ -1,11 +1,32 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { LlmMessage, LlmToolDefinition } from '../common/types/llm.types';
 import { ConversationState } from './interfaces/orchestration.types';
 import { ToolRegistryService } from './tool-registry.service';
 
+/**
+ * The last `max` non-system messages, cut forward to the first user message
+ * so the window never opens on a `tool` result whose assistant tool call fell
+ * outside it (OpenAI rejects that, and it confuses every model). `max <= 0`
+ * disables the window.
+ */
+export function windowHistory(
+  messages: LlmMessage[],
+  max: number,
+): LlmMessage[] {
+  const body = messages.filter((m) => m.role !== 'system');
+  if (max <= 0 || body.length <= max) return body;
+  const tail = body.slice(-max);
+  const firstUser = tail.findIndex((m) => m.role === 'user');
+  return firstUser === -1 ? [] : tail.slice(firstUser);
+}
+
 @Injectable()
 export class PromptBuilderService {
-  constructor(private readonly toolRegistry: ToolRegistryService) {}
+  constructor(
+    private readonly toolRegistry: ToolRegistryService,
+    private readonly configService: ConfigService,
+  ) {}
 
   build(
     state: ConversationState,
@@ -20,14 +41,15 @@ export class PromptBuilderService {
     );
     const systemPrompt = this.buildSystemPrompt(state, tools);
 
-    const messages: LlmMessage[] = [{ role: 'system', content: systemPrompt }];
-
-    for (const msg of state.llmMessages) {
-      if (msg.role === 'system') continue;
-      messages.push(msg);
-    }
-
-    messages.push({ role: 'user', content: userUtterance });
+    // The window is applied here — the only place the LLM's context is
+    // assembled. state.llmMessages keeps the full history for the record.
+    const maxHistory =
+      this.configService.get<number>('call.maxHistoryMessages') ?? 40;
+    const messages: LlmMessage[] = [
+      { role: 'system', content: systemPrompt },
+      ...windowHistory(state.llmMessages, maxHistory),
+      { role: 'user', content: userUtterance },
+    ];
 
     return { messages, tools };
   }
@@ -53,7 +75,6 @@ export class PromptBuilderService {
       '- Keep answers short and natural for spoken audio (1–3 sentences).',
       '- Never output raw JSON, code, or internal IDs unless the user asks.',
       '- Use tools only when needed to fulfill the user request.',
-      '- If the user asks for their user details, profile, or account info, call get_user_details.',
       '- After a tool returns data, speak a clear summary — do not read JSON.',
       '',
       // Defense in depth: this instruction is the first layer, GuardrailService's

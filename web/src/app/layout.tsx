@@ -17,10 +17,12 @@ const inter = Inter({
 /* The display face, reserved for the 48px voice-stage headline — the one
    product moment where a heavier, more expressive type idiom is used on
    purpose. Page titles are Inter 500. */
+/* 600/700 exist for the marketing homepage headings only — the product UI
+   still caps the display face at 500. */
 const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
   variable: '--font-grotesk',
-  weight: ['300', '400', '500'],
+  weight: ['300', '400', '500', '600', '700'],
   display: 'swap',
 });
 

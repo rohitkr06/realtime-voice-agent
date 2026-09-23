@@ -1,5 +1,4 @@
 import { Module } from '@nestjs/common';
-import { VoiceAgentController } from './voice-agent.controller';
 import { VoiceAgentService } from './voice-agent.service';
 import { TurnDetectionService } from './turn-detection.service';
 import { SessionConcurrencyService } from './session-concurrency.service';
@@ -30,7 +29,6 @@ import { AccountModule } from '../account/account.module';
     // BYOK account keys only exist in Mongo-backed accounts mode (see AccountModule).
     ...(isMongoPersistence() ? [AccountModule] : []),
   ],
-  controllers: [VoiceAgentController],
   providers: [
     VoiceAgentService,
     TurnDetectionService,

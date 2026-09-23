@@ -2,11 +2,15 @@ import {
   BadRequestException,
   Injectable,
   Logger,
+  NotFoundException,
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Twilio from 'twilio';
 import { SipClient } from 'livekit-server-sdk';
+
+/** Prefix that marks a Twilio `friendlyName` as an ownership record. */
+const OWNER_TAG_PREFIX = 'owner:';
 
 export interface AvailableNumber {
   friendlyName: string;
@@ -145,18 +149,64 @@ export class TwilioService {
     }));
   }
 
-  async listOwned(): Promise<OwnedNumber[]> {
-    const numbers = await this.client.incomingPhoneNumbers.list({ limit: 50 });
-    return numbers.map((n) => ({
-      sid: n.sid,
-      friendlyName: n.friendlyName ?? n.phoneNumber,
-      phoneNumber: n.phoneNumber,
-      dateCreated: n.dateCreated?.toISOString() ?? '',
-      capabilities: {
-        voice: n.capabilities?.voice ?? false,
-        sms: n.capabilities?.sms ?? false,
-      },
-    }));
+  /**
+   * All numbers live on ONE platform-wide Twilio account, so "who owns this
+   * number" has to be recorded somewhere. We tag it into Twilio's own
+   * `friendlyName` at purchase time rather than introducing a phone-number
+   * collection (which would need a Mongo schema, an in-memory twin, a
+   * repository interface and module wiring for a single string).
+   *
+   * ponytail: friendlyName is the ownership record. An operator renaming a
+   * number in the Twilio console orphans it — it stops being listed or
+   * releasable by its owner, which is the safe direction to fail but needs a
+   * console fix. Move to a real `phone_numbers` collection if numbers ever
+   * need more than one attribute or are managed outside this app.
+   */
+  private ownerTag(ownerId: string): string {
+    return `${OWNER_TAG_PREFIX}${ownerId}`;
+  }
+
+  /** Numbers tagged for this owner. Untagged/legacy numbers belong to nobody. */
+  async listOwned(ownerId: string): Promise<OwnedNumber[]> {
+    const tag = this.ownerTag(ownerId);
+    const numbers = await this.client.incomingPhoneNumbers.list({ limit: 200 });
+    return numbers
+      .filter((n) => n.friendlyName === tag)
+      .map((n) => ({
+        sid: n.sid,
+        // Don't echo the tag back to the UI — it's plumbing, not a name.
+        friendlyName: n.phoneNumber,
+        phoneNumber: n.phoneNumber,
+        dateCreated: n.dateCreated?.toISOString() ?? '',
+        capabilities: {
+          voice: n.capabilities?.voice ?? false,
+          sms: n.capabilities?.sms ?? false,
+        },
+      }));
+  }
+
+  /**
+   * Resolve a SID to a number this owner actually holds.
+   * Throws NotFound (not Forbidden) for someone else's number so the response
+   * doesn't confirm that a SID exists on the account.
+   */
+  private async assertOwnedSid(sid: string, ownerId: string): Promise<string> {
+    let friendlyName: string | undefined;
+    let phoneNumber: string | undefined;
+    try {
+      const info = await this.client.incomingPhoneNumbers(sid).fetch();
+      friendlyName = info.friendlyName ?? undefined;
+      phoneNumber = info.phoneNumber;
+    } catch {
+      throw new NotFoundException(`Phone number "${sid}" not found`);
+    }
+    if (friendlyName !== this.ownerTag(ownerId)) {
+      this.logger.warn(
+        `Rejected cross-tenant phone-number access: sid=${sid} by owner=${ownerId}`,
+      );
+      throw new NotFoundException(`Phone number "${sid}" not found`);
+    }
+    return phoneNumber ?? '';
   }
 
   /**
@@ -165,6 +215,7 @@ export class TwilioService {
    */
   async purchaseAndAttach(
     phoneNumber: string,
+    ownerId: string,
   ): Promise<{ sid: string; phoneNumber: string }> {
     if (!/^\+[1-9]\d{6,14}$/.test(phoneNumber)) {
       throw new BadRequestException('phoneNumber must be E.164 format');
@@ -172,6 +223,9 @@ export class TwilioService {
 
     const purchased = await this.client.incomingPhoneNumbers.create({
       phoneNumber,
+      // The ownership record — see ownerTag(). Set at creation so a number is
+      // never briefly unowned.
+      friendlyName: this.ownerTag(ownerId),
     });
 
     this.logger.log(
@@ -202,15 +256,11 @@ export class TwilioService {
     return { sid: purchased.sid, phoneNumber: purchased.phoneNumber };
   }
 
-  async release(sid: string): Promise<void> {
-    // Fetch phone number before removing so we can clean up LiveKit trunk too.
-    let phoneNumber: string | undefined;
-    try {
-      const info = await this.client.incomingPhoneNumbers(sid).fetch();
-      phoneNumber = info.phoneNumber;
-    } catch {
-      // If fetch fails, proceed with Twilio release anyway.
-    }
+  async release(sid: string, ownerId: string): Promise<void> {
+    // Ownership check doubles as the fetch we need for LiveKit trunk cleanup.
+    // This used to release ANY number on the shared account by SID, so one
+    // tenant could permanently destroy another's inbound numbers.
+    const phoneNumber = await this.assertOwnedSid(sid, ownerId);
 
     await this.client.incomingPhoneNumbers(sid).remove();
     this.logger.log(`Released Twilio number ${sid}`);

@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
+import { APP_GUARD } from '@nestjs/core';
 import { ConfigModule } from '@nestjs/config';
+import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import configuration from './config/configuration';
 import { isMongoPersistence } from './persistence/persistence.config';
 import { PersistenceModule } from './persistence/persistence.module';
@@ -16,6 +18,7 @@ import { TwilioModule } from './twilio/twilio.module';
 import { SuggestionsModule } from './suggestions/suggestions.module';
 import { AuthModule } from './auth/auth.module';
 import { AccountModule } from './account/account.module';
+import { HealthController } from './health.controller';
 
 @Module({
   imports: [
@@ -23,6 +26,22 @@ import { AccountModule } from './account/account.module';
       isGlobal: true,
       load: [configuration],
     }),
+    /**
+     * Baseline per-IP rate limit on every route.
+     *
+     * There was none at all: /auth/login was an unthrottled brute-force
+     * target, and unlimited signup defeated the per-owner concurrency cap
+     * (N accounts × 10 sessions), which matters because a tenant without a
+     * BYOK key falls back to the OPERATOR's provider keys. Auth routes get a
+     * much tighter limit of their own via @Throttle — see AuthController.
+     *
+     * ponytail: in-memory storage, so limits are per-process. Behind multiple
+     * replicas the effective limit multiplies by replica count. Swap in the
+     * Redis storage provider when this runs on more than one instance.
+     */
+    ThrottlerModule.forRoot([
+      { name: 'default', ttl: 60_000, limit: 120 },
+    ]),
     PersistenceModule.forRoot(),
     PerformanceModule,
     SttModule,
@@ -43,6 +62,13 @@ import { AccountModule } from './account/account.module';
     // in-memory equivalent, so this feature is only wired up when
     // PERSISTENCE_PROVIDER=mongodb.
     ...(isMongoPersistence() ? [SuggestionsModule] : []),
+  ],
+  controllers: [HealthController],
+  providers: [
+    // Registered here rather than in AuthModule so throttling applies in BOTH
+    // persistence modes — memory mode loads no AuthModule, and an unguarded
+    // app is exactly the one that should not also be unthrottled.
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
   ],
 })
 export class AppModule {}

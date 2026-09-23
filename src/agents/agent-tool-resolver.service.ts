@@ -45,9 +45,10 @@ export class AgentToolResolverService {
       greeting: partial.greeting ?? resolved.greeting,
       sttProvider: partial.sttProvider ?? resolved.sttProvider,
       llmProvider: partial.llmProvider ?? resolved.llmProvider,
-      ttsProvider: partial.ttsProvider ?? resolved.ttsProvider,
-      voiceId: partial.voiceId ?? resolved.voiceId,
-      voiceSpeed: partial.voiceSpeed ?? resolved.voiceSpeed,
+      // Replaced whole, never merged field-by-field: a caller-supplied voice
+      // object is self-consistent, and mixing half of it with half of the
+      // agent's would recreate the provider/voice mismatch this type prevents.
+      voice: partial.voice ?? resolved.voice,
       language: partial.language ?? resolved.language,
       disallowedTopics: partial.disallowedTopics ?? resolved.disallowedTopics,
       interruptionSensitivity:

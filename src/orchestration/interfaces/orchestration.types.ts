@@ -1,4 +1,5 @@
 import { LlmMessage } from '../../common/types/llm.types';
+import type { TurnReconciliation } from '../reconcile-turn';
 
 export type OrchestrationStep =
   | 'listening'
@@ -63,6 +64,10 @@ export interface OrchestrationTurnInput {
   enabledTools?: string[];
   toolConfigs?: Record<string, Record<string, unknown>>;
   disallowedTopics?: string[];
+  /** Caller-side id for this turn (VoiceAgentService generation id). */
+  turnId?: number;
+  /** Fix-up for the previous turn if it was cut short — see reconcile-turn.ts. */
+  reconcilePrevious?: TurnReconciliation;
 }
 
 export interface OrchestrationTurnResult {

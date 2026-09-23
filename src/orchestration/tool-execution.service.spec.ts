@@ -19,6 +19,7 @@ describe('ToolExecutionService cancellation', () => {
   const context: ToolExecutionContext = {
     callId: 'call-1',
     roomName: 'room-1',
+    dynamicVariables: {},
     metadata: {},
   };
 

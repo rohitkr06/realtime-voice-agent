@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -35,11 +36,39 @@ import {
   restoreMaskedSecrets,
 } from '../orchestration/tools/custom/custom-tool.util';
 import { CustomHttpToolService } from '../orchestration/tools/custom/custom-http-tool.service';
+import { VoiceConfig } from '../common/types/voice-config.types';
+import { reconcileVoiceConfig } from '../tts/voice-catalog';
 
 /** Tool names must be safe LLM function identifiers. */
 const TOOL_NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
 
 const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{1,62}[a-z0-9]$/;
+
+/** Mongo duplicate-key error, without importing mongoose into the service layer. */
+function isDuplicateKeyError(err: unknown): boolean {
+  return (err as { code?: number })?.code === 11000;
+}
+
+/**
+ * Accept the pre-catalog `{ defaultProviders.tts, voiceId, voiceSpeed }` shape
+ * from older clients and express it as a VoiceConfig. Returns undefined when
+ * the payload says nothing about the voice, so the caller can fall back to
+ * whatever is already stored.
+ */
+function foldLegacyVoiceFields(
+  input: Pick<UpdateAgentInput, 'voice' | 'voiceId' | 'voiceSpeed' | 'defaultProviders'>,
+): Partial<VoiceConfig> | undefined {
+  if (input.voice) return input.voice;
+  const provider = input.defaultProviders?.tts;
+  if (!provider && input.voiceId === undefined && input.voiceSpeed === undefined) {
+    return undefined;
+  }
+  return {
+    ...(provider ? { provider } : {}),
+    ...(input.voiceId !== undefined ? { voiceId: input.voiceId } : {}),
+    ...(input.voiceSpeed !== undefined ? { speed: input.voiceSpeed } : {}),
+  };
+}
 
 @Injectable()
 export class AgentsService {
@@ -80,12 +109,29 @@ export class AgentsService {
       agentId = await this.generateAgentId(name, input.ownerId);
     }
 
-    return this.agentRepository.create({
-      ...input,
-      agentId,
-      name,
-      systemPrompt: input.systemPrompt?.trim(),
-    });
+    try {
+      return await this.agentRepository.create({
+        ...input,
+        agentId,
+        name,
+        systemPrompt: input.systemPrompt?.trim(),
+        voice: reconcileVoiceConfig(
+          foldLegacyVoiceFields(input),
+          input.language,
+        ).voice,
+      });
+    } catch (err) {
+      // A duplicate key here means another request claimed the same slug for
+      // this owner between generateAgentId's check and this write. It used to
+      // escape as a 500 (and, while agentId was globally unique, revealed
+      // that another tenant held the slug). 409 is the honest answer.
+      if (isDuplicateKeyError(err)) {
+        throw new ConflictException(
+          `An agent with id "${agentId}" already exists. Try a different name.`,
+        );
+      }
+      throw err;
+    }
   }
 
   /** Slugify `name`, then disambiguate against existing agents for this owner. */
@@ -117,7 +163,17 @@ export class AgentsService {
     ownerId: string,
     patch: UpdateAgentInput,
   ): Promise<AgentRecord> {
-    const updated = await this.agentRepository.update(agentId, ownerId, patch);
+    const current = await this.get(agentId, ownerId);
+    // Reconcile against the *merged* state: changing only the language must
+    // still be able to move the model or reset the voice, and vice versa.
+    const requested = foldLegacyVoiceFields(patch) ?? current.voice;
+    const language = patch.language ?? current.language;
+    const { voice } = reconcileVoiceConfig(requested, language);
+
+    const updated = await this.agentRepository.update(agentId, ownerId, {
+      ...patch,
+      voice,
+    });
     if (!updated) {
       throw new NotFoundException(`Agent "${agentId}" not found`);
     }
@@ -308,9 +364,7 @@ export class AgentsService {
       greeting: agent.greeting,
       sttProvider: agent.defaultProviders?.stt,
       llmProvider: agent.defaultProviders?.llm,
-      ttsProvider: agent.defaultProviders?.tts,
-      voiceId: agent.voiceId,
-      voiceSpeed: agent.voiceSpeed,
+      voice: agent.voice,
       language: agent.language,
       disallowedTopics: agent.disallowedTopics,
       interruptionSensitivity: agent.interruptionSensitivity,

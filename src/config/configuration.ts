@@ -113,6 +113,26 @@ export default () => ({
   noiseGate: {
     enabled: process.env.NOISE_GATE_ENABLED !== 'false',
   },
+  /**
+   * Hard limits on a single call. Without these a stuck or malicious call runs
+   * forever, and every turn grows the LLM context — both bill the operator's
+   * provider accounts indefinitely (BYOK is optional; see
+   * assertProvidersConfigured). Retell defaults to 60 min, Vapi to 10 min.
+   */
+  call: {
+    maxDurationMs: Number.parseInt(
+      process.env.MAX_CALL_DURATION_MS ?? '3600000',
+      10,
+    ),
+    /**
+     * Turns kept in the LLM context, excluding the system prompt. A sliding
+     * window: older turns fall out rather than growing cost without bound.
+     */
+    maxHistoryMessages: Number.parseInt(
+      process.env.MAX_HISTORY_MESSAGES ?? '40',
+      10,
+    ),
+  },
   concurrency: {
     /** Max simultaneous voice sessions a single owner (account) may run. */
     maxSessionsPerOwner: Number.parseInt(

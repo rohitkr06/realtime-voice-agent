@@ -4,19 +4,24 @@ import { ConfigService } from '@nestjs/config';
 import WebSocket from 'ws';
 import { TtsRequest, TtsResult, TtsWordTimestamp } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
+import { getProviderEntry } from '../voice-catalog';
 
 // 2024-06-10 and the 'sonic-english' model it shipped with were both
 // sunsetted server-side ("Model sunsetted" 400s in production) — bumped to
 // the current documented version/model per Cartesia's API reference.
 const CARTESIA_API_VERSION = '2026-08-14';
 const CARTESIA_WS_URL = 'wss://api.cartesia.ai/tts/websocket';
-const CARTESIA_DEFAULT_VOICE_ID = 'a0e99841-438c-4a64-b679-ae501e7d6091'; // Barbershop Man
-const CARTESIA_MODEL_ID = 'sonic-3.6';
+// Defaults, the voice list and the speed range all live in the voice catalog
+// so the API, the UI and this provider cannot disagree about them.
+const CATALOG = getProviderEntry('cartesia');
+const CARTESIA_DEFAULT_VOICE_ID =
+  CATALOG?.models[0]?.voices[0]?.id ?? 'a0e99841-438c-4a64-b679-ae501e7d6091';
+const CARTESIA_DEFAULT_MODEL_ID = CATALOG?.defaultModel ?? 'sonic-3.6';
 // generation_config.speed is only valid on sonic-3+ models — sonic-english
 // (the old default) never supported it, which is why this wasn't wired up
 // before. Range per docs: 0.6-1.5.
-const MIN_SPEED = 0.6;
-const MAX_SPEED = 1.5;
+const MIN_SPEED = CATALOG?.speedRange?.min ?? 0.6;
+const MAX_SPEED = CATALOG?.speedRange?.max ?? 1.5;
 /** No single HTTP request to time via fetchWithRetry here — this is a
  *  persistent connection, so a manual ceiling guards against a 'done'
  *  that never arrives. */
@@ -124,7 +129,7 @@ export class CartesiaTtsProvider implements TtsProvider {
       ws.on('open', () => {
         ws.send(
           JSON.stringify({
-            model_id: CARTESIA_MODEL_ID,
+            model_id: request.model ?? CARTESIA_DEFAULT_MODEL_ID,
             transcript: request.text,
             voice: { id: voiceId },
             context_id: contextId,
@@ -133,7 +138,7 @@ export class CartesiaTtsProvider implements TtsProvider {
               encoding: 'pcm_s16le',
               sample_rate: sampleRate,
             },
-            language: 'en',
+            language: request.language ?? 'en',
             continue: false,
             add_timestamps: true,
             ...(request.speed !== undefined

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  BeforeApplicationShutdown,
   ConflictException,
   Injectable,
   Logger,
@@ -22,10 +23,19 @@ import { PerformanceService } from '../performance/performance.service';
 import { CostService } from '../cost/cost.service';
 import { SttService } from '../stt/stt.service';
 import { TtsService } from '../tts/tts.service';
-import { TtsWordTimestamp } from '../common/types/tts.types';
+import { TtsRequest, TtsResult, TtsWordTimestamp } from '../common/types/tts.types';
+import {
+  DEFAULT_LANGUAGE,
+  DEFAULT_TTS_PROVIDER,
+  languageName,
+  reconcileVoiceConfig,
+} from '../tts/voice-catalog';
 import { SentenceCaptionScheduler } from './caption-scheduler';
+import { buildFallbackChain, runWithFallback } from './tts-fallback';
 import { BargeInPolicy, resolveBargeInPolicy } from './barge-in-policy';
 import { OrchestratorService } from '../orchestration/orchestrator.service';
+import { GuardrailService, MAX_VOICE_CHARS } from '../orchestration/guardrail.service';
+import type { TurnReconciliation } from '../orchestration/reconcile-turn';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
@@ -93,6 +103,18 @@ interface ActiveSessionContext {
    */
   speculativeTranscript: string | null;
   /**
+   * Generation id of the in-flight speculative turn until it is confirmed by
+   * the real turn-complete. If it is superseded instead, the next turn
+   * carries the full utterance and the partial one is dropped from history.
+   */
+  speculativeGenerationId: number | null;
+  /**
+   * What the caller actually heard of the last turn that was cut short,
+   * recorded the instant its abort fires. The next turn hands it to the
+   * orchestrator, which fixes the committed history under its per-call lock.
+   */
+  pendingReconcile: TurnReconciliation | null;
+  /**
    * Debounced "stop being marked as speaking" timer. Handing audio to
    * enqueuePcm/publishPcm finishes far faster than the audio itself takes
    * to actually play (the room's playback queue buffers many seconds
@@ -103,11 +125,57 @@ interface ActiveSessionContext {
    * finished.
    */
   pendingEndSpeechTimer: ReturnType<typeof setTimeout> | null;
+  /** Wall-clock when the last queued agent audio actually finishes playing. */
+  agentSpeechEndsAtMs: number;
+  /** Fires the hard call-duration cap. Cleared on teardown. */
+  maxDurationTimer: ReturnType<typeof setTimeout> | null;
+}
+
+/** A validated, fully-resolved session config — see prepareSession. */
+export interface PreparedSession {
+  config: AgentConfig;
+  /** Decrypted BYOK keys. Never logged or persisted. */
+  providerKeys: Record<string, string>;
 }
 
 /** Spoken when a session carries no authored greeting. */
 const DEFAULT_GREETING =
   'Hello! I am your voice assistant. How can I help you today?';
+
+/**
+ * Strip per-tool config before an AgentConfig reaches a log sink.
+ *
+ * `toolConfigs` carries custom HTTP tool definitions with their secret headers
+ * *unmasked* — deliberately, because that object feeds the live runtime. It
+ * must never be persisted to the call-event store or printed to stdout, where
+ * a customer's third-party bearer tokens would sit in plaintext forever. The
+ * tool names are the only part worth keeping for diagnosis, and
+ * `agent_config_loaded` already records `enabledTools` anyway.
+ */
+function redactAgentConfig(config: AgentConfig): Record<string, unknown> {
+  const { toolConfigs, ...safe } = config;
+  return {
+    ...safe,
+    ...(toolConfigs
+      ? { toolConfigs: `[redacted: ${Object.keys(toolConfigs).length} tool config(s)]` }
+      : {}),
+  };
+}
+
+/**
+ * The voice half of a TtsRequest. Both synthesis call sites go through this so
+ * they cannot drift — in particular so `language` reaches TTS, which it never
+ * did before the voice config redesign.
+ */
+function ttsVoiceParams(config: AgentConfig): Partial<TtsRequest> {
+  return {
+    voiceId: config.voice?.voiceId,
+    model: config.voice?.model,
+    speed: config.voice?.speed,
+    options: config.voice?.options,
+    language: config.language,
+  };
+}
 
 const DEFAULT_AGENT_CONFIG: AgentConfig = {
   greeting: DEFAULT_GREETING,
@@ -117,9 +185,39 @@ const DEFAULT_AGENT_CONFIG: AgentConfig = {
 };
 
 @Injectable()
-export class VoiceAgentService {
+export class VoiceAgentService implements BeforeApplicationShutdown {
   private readonly logger = new Logger(VoiceAgentService.name);
   private readonly sessions = new Map<string, ActiveSessionContext>();
+
+  /**
+   * SIGTERM (deploy, scale-in): end every live call cleanly, so each record
+   * is finalized with a reason instead of the process dying mid-call and
+   * leaving it `in_progress` forever. `before…` rather than `on…Shutdown`
+   * because Mongoose closes its connection in onApplicationShutdown and the
+   * finalize writes need it. Waiting for calls to finish naturally isn't an
+   * option — they can run for up to MAX_CALL_DURATION_MS.
+   * ponytail: drops calls on every deploy; zero-downtime needs the agent
+   * runtime out of the API process (KNOWN_ISSUES S1).
+   */
+  async beforeApplicationShutdown(signal?: string): Promise<void> {
+    const rooms = [...this.sessions.keys()];
+    if (rooms.length === 0) return;
+    this.logger.warn(
+      `Shutdown (${signal ?? 'no signal'}): ending ${rooms.length} live call(s)`,
+    );
+    await Promise.allSettled(
+      rooms.map((roomName) => {
+        const context = this.sessions.get(roomName);
+        if (context) context.session.error = 'Call ended: server shutting down';
+        this.publishNotice(roomName, {
+          severity: 'fatal',
+          source: 'pipeline',
+          message: 'The voice service is restarting. Please call back in a moment.',
+        });
+        return this.stopSession(roomName, 'error');
+      }),
+    );
+  }
 
   constructor(
     private readonly configService: ConfigService,
@@ -137,24 +235,30 @@ export class VoiceAgentService {
     private readonly conversationStateService: ConversationStateService,
     private readonly agentToolResolver: AgentToolResolverService,
     private readonly recordingService: RecordingService,
+    private readonly guardrailService: GuardrailService,
     // Only wired when PERSISTENCE_PROVIDER=mongodb (see VoiceAgentModule) —
     // memory-mode has no accounts, so BYOK keys are simply unavailable there.
     @Optional() private readonly accountService?: AccountService,
   ) {}
 
-  async startSession(
+  /**
+   * Everything that can reject a call, with no side effects: resolve the
+   * agent, check provider keys and the concurrency limit. `/session/start`
+   * awaits this so those failures reach the browser as a 4xx, while the slow
+   * part (joining the room) still runs in the background — before this split,
+   * a missing key failed only in the server log and the caller sat in an
+   * empty room forever.
+   */
+  async prepareSession(
     roomName: string,
-    callId: string,
     ownerId: string,
     agentConfig?: AgentConfig,
-    metadata?: Record<string, string | number | boolean>,
-  ): Promise<VoiceAgentSession> {
+  ): Promise<PreparedSession> {
     if (this.sessions.has(roomName)) {
       throw new ConflictException(
         `Voice agent session already active for room: ${roomName}`,
       );
     }
-    this.logger.log(`Starting voice agent session: room=${roomName} call=${callId}`);
 
     const resolved = await this.agentToolResolver.resolve(agentConfig, ownerId);
     const config: AgentConfig = {
@@ -165,18 +269,47 @@ export class VoiceAgentService {
       llmProvider:
         resolved.llmProvider ??
         this.configService.get<string>('providers.llm'),
-      ttsProvider:
-        resolved.ttsProvider ??
-        this.configService.get<string>('providers.tts') ??
-        'openai',
       ...resolved,
     };
+    // Every session gets a fully-resolved voice, including ad-hoc ones with no
+    // agent profile: the provider falls back to the platform default and the
+    // catalog fills in model and voice for the session's language.
+    config.voice = reconcileVoiceConfig(
+      resolved.voice ?? {
+        provider: this.configService.get<string>('providers.tts') ?? DEFAULT_TTS_PROVIDER,
+      },
+      config.language,
+    ).voice;
+    // The third leg of the language fan-out: STT gets a language code and TTS
+    // gets a model that can speak it, but neither makes the LLM *reply* in it.
+    // Baked in once here so every downstream prompt build inherits it.
+    if (config.language && config.language !== DEFAULT_LANGUAGE) {
+      config.systemPrompt = [
+        config.systemPrompt ?? DEFAULT_AGENT_CONFIG.systemPrompt,
+        `\nAlways reply in ${languageName(config.language)}, whatever language the caller uses.`,
+      ].join('\n');
+    }
 
     const providerKeys = this.accountService
       ? await this.accountService.getDecryptedKeys(ownerId)
       : {};
     this.assertProvidersConfigured(providerKeys, config);
-    this.sessionConcurrencyService.acquire(ownerId);
+    this.sessionConcurrencyService.assertAvailable(ownerId);
+    return { config, providerKeys };
+  }
+
+  async startSession(
+    roomName: string,
+    callId: string,
+    ownerId: string,
+    agentConfig?: AgentConfig,
+    metadata?: Record<string, string | number | boolean>,
+    /** From prepareSession, when the caller already validated up front. */
+    prepared?: PreparedSession,
+  ): Promise<VoiceAgentSession> {
+    this.logger.log(`Starting voice agent session: room=${roomName} call=${callId}`);
+    const { config, providerKeys } =
+      prepared ?? (await this.prepareSession(roomName, ownerId, agentConfig));
 
     // Register the STT provider so streaming audio can be priced at finalize
     // (Deepgram reports no per-request usage — we bill the call duration).
@@ -199,29 +332,38 @@ export class VoiceAgentService {
     const agentSnapshot: AgentSnapshot = {
       name: config.agentName,
       llmProvider: config.llmProvider,
-      ttsProvider: config.ttsProvider,
+      ttsProvider: config.voice?.provider,
       sttProvider: config.sttProvider,
-      voiceId: config.voiceId,
+      voiceId: config.voice?.voiceId,
+      // The full resolved voice, so a call's model and tuning stay auditable
+      // after the agent is edited.
+      voice: config.voice,
       language: config.language,
       enabledTools: config.enabledTools ?? [],
       greeting: config.greeting,
     };
 
-    this.logger.log(`Session created: ${JSON.stringify(session)}`);
-    this.recordingService.startRecording(roomName, callId);
+    this.logger.log(
+      `Session created: room=${roomName} call=${callId} agent=${config.agentId ?? 'ad-hoc'} ` +
+        `stt=${config.sttProvider} llm=${config.llmProvider} tts=${config.voice?.provider}`,
+    );
     await this.callLogsService.initCall(callId, roomName, ownerId, undefined, config.agentId, agentSnapshot, metadata);
+    // Nothing before this point needs undoing if it throws. From here on,
+    // any failure goes through stopSession, which releases all of it.
+    this.sessionConcurrencyService.acquire(ownerId);
+    this.recordingService.startRecording(roomName, callId);
     await this.callLogsService.appendLog(callId, 'session_start', {
       roomName: roomName,
-      data: { agentConfig: config },
+      data: { agentConfig: redactAgentConfig(config) },
     });
     await this.callLogsService.appendLog(callId, 'agent_config_loaded', {
       roomName: roomName,
       data: {
         agentId: config.agentId,
         llmProvider: config.llmProvider,
-        ttsProvider: config.ttsProvider,
+        ttsProvider: config.voice?.provider,
         sttProvider: config.sttProvider,
-        voiceId: config.voiceId,
+        voice: config.voice,
         language: config.language,
         enabledTools: config.enabledTools ?? [],
       },
@@ -243,18 +385,26 @@ export class VoiceAgentService {
       turnCount: 0,
       currentTurnAbort: null,
       speculativeTranscript: null,
+      speculativeGenerationId: null,
+      pendingReconcile: null,
       pendingEndSpeechTimer: null,
+      agentSpeechEndsAtMs: 0,
+      maxDurationTimer: null,
       bargeInSawInterimSinceSpeechStart: false,
     };
     this.sessions.set(roomName, context);
+    this.armMaxDurationTimer(context);
     this.logger.log(
-      `Session context created: room=${roomName} sttProvider=${config.sttProvider} llmProvider=${config.llmProvider} ttsProvider=${config.ttsProvider}`,
+      `Session context created: room=${roomName} sttProvider=${config.sttProvider} llmProvider=${config.llmProvider} ttsProvider=${config.voice?.provider}`,
     );
     try {
       await this.connectAgentToRoom(roomName, callId, config);
     } catch (err) {
-      this.sessions.delete(roomName);
-      this.sessionConcurrencyService.release(ownerId);
+      // Full teardown, not just forgetting the session: the call record,
+      // recording, timers and concurrency slot all need closing, or the
+      // call shows as in-progress forever and the slot leaks.
+      session.error = `Agent failed to join the room: ${(err as Error).message}`;
+      await this.stopSession(roomName, 'error').catch(() => undefined);
       throw err;
     }
 
@@ -269,6 +419,39 @@ export class VoiceAgentService {
    * attribute (`lk.agent.state`), so the frontend reflects listening/thinking/
    * speaking in real time without polling.
    */
+  /**
+   * Tell the browser that something in the pipeline went wrong.
+   *
+   * The agent's `lk.agent.state` attribute already carries `error`, but a
+   * state is not a reason: a caller watching the console saw the orb turn red
+   * (or, for an STT drop mid-call, saw nothing at all) with no way to tell a
+   * Deepgram timeout from a bad API key. This rides the same data channel the
+   * transcript and tool events already use, so there is no second transport.
+   *
+   * Also written to the call log, so a failure is still diagnosable after the
+   * call from a recording rather than only live.
+   */
+  private publishNotice(
+    roomName: string,
+    notice: {
+      severity: 'info' | 'warning' | 'fatal';
+      /** Which stage broke — 'stt' | 'tts' | 'llm' | 'pipeline'. */
+      source: string;
+      message: string;
+    },
+  ): void {
+    const context = this.sessions.get(roomName);
+    void this.livekitRtcService.publishLiveEvent(roomName, {
+      kind: 'notice',
+      ...notice,
+    });
+    if (!context) return;
+    void this.callLogsService.appendLog(context.session.callId, 'notice', {
+      roomName,
+      data: notice,
+    });
+  }
+
   private setStatus(
     context: ActiveSessionContext,
     status: VoiceAgentSessionStatus,
@@ -303,22 +486,64 @@ export class VoiceAgentService {
     return { ...context.session };
   }
 
-  async getSessionWithLogs(roomName: string, ownerId: string) {
-    const session = this.getSession(roomName);
-    const callRecord = await this.callLogsService.getByCallId(
-      session.callId,
-      ownerId,
-    );
-    const performance = this.performanceService.getRecord(session.callId);
+  /**
+   * Hard stop for a call that never ends on its own.
+   *
+   * Nothing else bounds call length: LiveKit's `emptyTimeout` only covers an
+   * *empty* room, and a wedged turn keeps STT, LLM and TTS billing against
+   * whichever key is in play — the operator's own, when the tenant has no BYOK
+   * key. This is the backstop, not a conversation feature.
+   */
+  private armMaxDurationTimer(context: ActiveSessionContext): void {
+    const maxMs = this.configService.get<number>('call.maxDurationMs');
+    if (!maxMs || maxMs <= 0) return; // 0 disables the cap.
 
-    return {
-      session,
-      logs: callRecord.logs,
-      latencyMetrics: callRecord.latencyMetrics,
-      performance,
-      errors: callRecord.errors,
-    };
+    const { roomName, callId } = context.session;
+    context.maxDurationTimer = setTimeout(() => {
+      this.logger.warn(
+        `[${callId}] Call hit the ${Math.round(maxMs / 1000)}s duration cap — ending it`,
+      );
+      this.publishNotice(roomName, {
+        severity: 'fatal',
+        source: 'pipeline',
+        message: `Call ended: reached the ${Math.round(maxMs / 60000)}-minute limit.`,
+      });
+      void this.stopSession(roomName, 'timeout');
+    }, maxMs);
+    // Don't hold the process open purely for a call timer.
+    context.maxDurationTimer.unref?.();
   }
+
+  /**
+   * Resolve a live session and assert the caller owns it.
+   *
+   * Every externally-reachable session control (stop, interrupt, text turn,
+   * prompt edit) goes through here. Without it, knowing a room name was enough
+   * to end, hijack or re-prompt another tenant's live call — room names are
+   * unguessable UUIDs, but they appear on call records and in logs, so
+   * "unguessable" was the only thing standing between tenants.
+   *
+   * Internal callers (LiveKit webhooks, teardown, error paths) pass no
+   * `ownerId` and skip the check — they have no user to check against.
+   *
+   * Throws NotFound rather than Forbidden on a mismatch: confirming that
+   * someone else's room exists is itself a leak.
+   */
+  private ownedContext(
+    roomName: string,
+    ownerId?: string,
+  ): ActiveSessionContext | undefined {
+    const context = this.sessions.get(roomName);
+    if (!context) return undefined;
+    if (ownerId !== undefined && context.ownerId !== ownerId) {
+      this.logger.warn(
+        `Rejected cross-tenant session access: room=${roomName} by owner=${ownerId}`,
+      );
+      throw new NotFoundException(`No active session for room: ${roomName}`);
+    }
+    return context;
+  }
+
 
   /**
    * Manual interrupt — the Live console's "Interrupt" action. Reuses the same
@@ -327,10 +552,10 @@ export class VoiceAgentService {
    * caller talking over the agent produce identical, real cancellation
    * rather than a client-side-only mute.
    */
-  async manualInterrupt(roomName: string): Promise<boolean> {
-    const context = this.sessions.get(roomName);
+  manualInterrupt(roomName: string, ownerId?: string): boolean {
+    const context = this.ownedContext(roomName, ownerId);
     if (!context?.isAgentSpeaking) return false;
-    await this.confirmBargeIn(roomName, 'manual');
+    this.confirmBargeIn(roomName, 'manual');
     return true;
   }
 
@@ -340,21 +565,25 @@ export class VoiceAgentService {
    * first interrupts it (same as manualInterrupt) so the typed turn is not
    * silently dropped the way a same-timing STT completion would be.
    */
-  async submitTextTurn(roomName: string, text: string): Promise<void> {
+  async submitTextTurn(
+    roomName: string,
+    text: string,
+    ownerId?: string,
+  ): Promise<void> {
     const utterance = text.trim();
     if (!utterance) return;
-    const context = this.sessions.get(roomName);
+    const context = this.ownedContext(roomName, ownerId);
     if (!context) throw new NotFoundException(`No active session for room: ${roomName}`);
 
     if (context.isAgentSpeaking) {
-      await this.confirmBargeIn(roomName, 'text_input');
+      this.confirmBargeIn(roomName, 'text_input');
     }
     if (context.isProcessingTurn) {
       context.responseGenerationId += 1;
       context.currentTurnAbort?.abort();
     }
 
-    await this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
+    void this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
       roomName,
       data: { decision: { transcript: utterance, source: 'text_input' } },
     });
@@ -368,10 +597,14 @@ export class VoiceAgentService {
    * the moment in the transcript so it's clear which turns saw the old vs
    * new instructions.
    */
-  async updateSystemPrompt(roomName: string, systemPrompt: string): Promise<void> {
+  async updateSystemPrompt(
+    roomName: string,
+    systemPrompt: string,
+    ownerId?: string,
+  ): Promise<void> {
     const prompt = systemPrompt.trim();
     if (!prompt) throw new BadRequestException('systemPrompt must not be empty');
-    const context = this.sessions.get(roomName);
+    const context = this.ownedContext(roomName, ownerId);
     if (!context) throw new NotFoundException(`No active session for room: ${roomName}`);
 
     const { session } = context;
@@ -390,8 +623,9 @@ export class VoiceAgentService {
   async stopSession(
     roomName: string,
     endedBy: import('../common/types/call-log.types').CallEndedBy = 'participant',
+    ownerId?: string,
   ): Promise<void> {
-    const context = this.sessions.get(roomName);
+    const context = this.ownedContext(roomName, ownerId);
     if (!context) return;
 
     const { session, sttStream } = context;
@@ -400,6 +634,10 @@ export class VoiceAgentService {
     if (context.pendingEndSpeechTimer) {
       clearTimeout(context.pendingEndSpeechTimer);
       context.pendingEndSpeechTimer = null;
+    }
+    if (context.maxDurationTimer) {
+      clearTimeout(context.maxDurationTimer);
+      context.maxDurationTimer = null;
     }
     this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
@@ -415,6 +653,7 @@ export class VoiceAgentService {
     this.turnDetectionService.clearCall(session.callId);
     this.audioGateService.clearCall(session.callId);
     await this.conversationStateService.release(session.callId);
+    this.orchestratorService.releaseCall(session.callId);
 
     const turnCount = context.turnCount;
     const finalLatencyMetrics = this.performanceService.getFinalMetrics(session.callId);
@@ -506,7 +745,7 @@ export class VoiceAgentService {
     providerKeys: Record<string, string>,
     config: AgentConfig,
   ): void {
-    const required = [config.sttProvider, config.llmProvider, config.ttsProvider];
+    const required = [config.sttProvider, config.llmProvider, config.voice?.provider];
     for (const provider of required) {
       if (!provider) continue;
       const configPath = PROVIDER_CONFIG_PATH[provider];
@@ -554,6 +793,13 @@ export class VoiceAgentService {
       if (active) {
         active.session.error = `STT connection lost: ${err.message}`;
       }
+      // Publish before stopping: stopSession tears down the room connection,
+      // and a notice sent after that has nowhere to go.
+      this.publishNotice(roomName, {
+        severity: 'fatal',
+        source: 'stt',
+        message: `Transcription failed, ending the call: ${err.message}`,
+      });
       void this.stopSession(roomName, 'error');
     });
 
@@ -678,6 +924,7 @@ export class VoiceAgentService {
     if (context.pendingEndSpeechTimer) {
       clearTimeout(context.pendingEndSpeechTimer);
     }
+    context.agentSpeechEndsAtMs = realEndAtMs;
     const delay = Math.max(0, realEndAtMs - Date.now());
     context.pendingEndSpeechTimer = setTimeout(() => {
       context.pendingEndSpeechTimer = null;
@@ -712,7 +959,7 @@ export class VoiceAgentService {
   /**
    * Confirm and apply barge-in: stop playback, supersede in-flight response.
    */
-  private async confirmBargeIn(roomName: string, reason: string): Promise<void> {
+  private confirmBargeIn(roomName: string, reason: string): void {
     const context = this.sessions.get(roomName);
     if (!context || !context.isAgentSpeaking) return;
 
@@ -740,7 +987,7 @@ export class VoiceAgentService {
     this.livekitRtcService.stopPlayback(roomName);
     this.endAgentSpeech(context);
 
-    await this.callLogsService.appendLog(
+    void this.callLogsService.appendLog(
       context.session.callId,
       'agent_interrupted',
       {
@@ -770,13 +1017,97 @@ export class VoiceAgentService {
       // content-word path below, or on the next speech_start cycle once
       // the STT actually starts transcribing something.
       if (active?.bargeInSawInterimSinceSpeechStart) {
-        void this.confirmBargeIn(roomName, 'speech_duration');
+        this.confirmBargeIn(roomName, 'speech_duration');
       } else {
         this.logger.debug(
           `[${active?.session.callId}] Barge-in speech_duration skipped — no transcript seen since speech_start (likely noise)`,
         );
       }
     }, delay);
+  }
+
+  /**
+   * Synthesize with an ordered provider fallback.
+   *
+   * A single TTS outage used to end the turn outright — there was exactly one
+   * provider and it threw. Vapi ships STT+TTS fallback plans and Retell ships
+   * `fallback_voice_ids[]`; this is the same idea using the voice catalog,
+   * which can reconcile a valid voice for whichever provider we land on.
+   *
+   * Two things it deliberately will NOT do:
+   *  - retry an abort. Barge-in and superseded turns cancel via AbortSignal;
+   *    re-synthesizing there would speak something the caller just interrupted.
+   *  - retry once any chunk has been emitted. On the live path the listener
+   *    has already heard it; on the prefetch path the caller is accumulating
+   *    chunks in its own array, so a second attempt would splice two takes
+   *    together. Either way a partial take beats a corrupted one.
+   */
+  private async synthesizeWithFallback(
+    context: ActiveSessionContext,
+    request: TtsRequest,
+    primaryProvider: string | undefined,
+    signal: AbortSignal | undefined,
+    onChunk?: (chunk: Buffer) => void,
+    onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
+  ): Promise<TtsResult> {
+    const { callId, roomName } = context.session;
+    const platformDefault =
+      this.configService.get<string>('providers.tts') ?? DEFAULT_TTS_PROVIDER;
+    const chain = buildFallbackChain(
+      primaryProvider,
+      platformDefault,
+      this.ttsService.getAvailableProviders(),
+    );
+
+    return runWithFallback<TtsResult>(chain, {
+      isAborted: () => Boolean(signal?.aborted),
+      onFallback: (failed, next, error) => {
+        this.logger.warn(
+          `[${callId}] TTS provider "${failed}" failed (${error.message}) — falling back to "${next}"`,
+        );
+        this.publishNotice(roomName, {
+          severity: 'warning',
+          source: 'tts',
+          message: `Voice provider "${failed}" failed — trying a backup.`,
+        });
+      },
+      attempt: ({ provider, attempt, markStreamed }) =>
+        this.ttsService.synthesizeSpeech(
+          // A fallback provider needs a voice it actually owns; the primary's
+          // voiceId means nothing elsewhere. The catalog resolves a valid one
+          // for the agent's language.
+          attempt === 0
+            ? request
+            : { ...request, ...this.voiceParamsFor(provider, context) },
+          provider,
+          context.providerKeys[provider] ?? undefined,
+          signal,
+          onChunk
+            ? (chunk) => {
+                markStreamed();
+                onChunk(chunk);
+              }
+            : markStreamed,
+          onWordTimestamps,
+        ),
+    });
+  }
+
+  /** Catalog-resolved voice params for a provider other than the configured one. */
+  private voiceParamsFor(
+    provider: string,
+    context: ActiveSessionContext,
+  ): Partial<TtsRequest> {
+    const { voice } = reconcileVoiceConfig(
+      { provider },
+      context.session.agentConfig.language,
+    );
+    return {
+      voiceId: voice.voiceId,
+      model: voice.model,
+      speed: voice.speed,
+      options: voice.options,
+    };
   }
 
   private maybeHandleBargeInSignal(
@@ -797,7 +1128,7 @@ export class VoiceAgentService {
     if (event.type === 'interim' && event.transcript) {
       context.bargeInSawInterimSinceSpeechStart = true;
       if (hasContentWord(event.transcript)) {
-        void this.confirmBargeIn(roomName, 'content_word');
+        this.confirmBargeIn(roomName, 'content_word');
         return;
       }
     }
@@ -847,7 +1178,7 @@ export class VoiceAgentService {
         return 'skipped';
       }
 
-      const ttsProvider = provider ?? context.session.agentConfig.ttsProvider;
+      const ttsProvider = provider ?? context.session.agentConfig.voice?.provider;
 
       // Every spoken path — greeting, tool filler, and final answer — routes
       // through here, so this one call site captures all TTS characters billed.
@@ -861,16 +1192,15 @@ export class VoiceAgentService {
       this.logger.log(
         `[${context.session.callId}] TTS request start: provider=${ttsProvider} textLen=${text.length} gen=${gen}`,
       );
-      const ttsResult = await this.ttsService.synthesizeSpeech(
+      const ttsResult = await this.synthesizeWithFallback(
+        context,
         {
           text,
-          voiceId: context.session.agentConfig.voiceId,
-          speed: context.session.agentConfig.voiceSpeed,
+          ...ttsVoiceParams(context.session.agentConfig),
           format: 'pcm',
           sampleRate,
         },
         ttsProvider,
-        context.providerKeys[ttsProvider ?? ''],
         context.currentTurnAbort?.signal,
         (chunk) => {
           if (gen !== context.responseGenerationId) return;
@@ -980,7 +1310,7 @@ export class VoiceAgentService {
   ): Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null> {
     if (!text.trim() || generationId !== context.responseGenerationId) return null;
 
-    const ttsProvider = provider ?? context.session.agentConfig.ttsProvider;
+    const ttsProvider = provider ?? context.session.agentConfig.voice?.provider;
     const start = Date.now();
     this.logger.log(
       `[${context.session.callId}] TTS prefetch start: provider=${ttsProvider} textLen=${text.length} gen=${generationId}`,
@@ -993,17 +1323,19 @@ export class VoiceAgentService {
       // clears the room's audio queue and would cut off whatever sentence is
       // still draining out from an earlier enqueuePcm call).
       const chunks: Buffer[] = [];
-      const result = await this.ttsService.synthesizeSpeech(
+      const result = await this.synthesizeWithFallback(
+        context,
         {
           text,
-          voiceId: context.session.agentConfig.voiceId,
-          speed: context.session.agentConfig.voiceSpeed,
+          ...ttsVoiceParams(context.session.agentConfig),
           format: 'pcm',
           sampleRate: 24000,
         },
         ttsProvider,
-        context.providerKeys[ttsProvider ?? ''],
         context.currentTurnAbort?.signal,
+        // Chunks accumulate in the caller's array, so a retry after any chunk
+        // has arrived would splice two takes together — which is exactly why
+        // synthesizeWithFallback stops falling back once streaming starts.
         (chunk) => chunks.push(chunk),
       );
       // A non-streaming provider (or silent-fallback) never called onChunk —
@@ -1136,7 +1468,7 @@ export class VoiceAgentService {
       this.livekitRtcService.streamAssistantCaption(roomName, greeting),
     );
 
-    await this.callLogsService.appendLog(
+    void this.callLogsService.appendLog(
       context.session.callId,
       'agent_playback',
       {
@@ -1159,8 +1491,41 @@ export class VoiceAgentService {
     const context = this.sessions.get(roomName);
     if (!context) return;
 
+    // Stream health, not speech — surface it and stop. Deliberately ahead of
+    // the half-duplex guard below: "transcription is down" must reach the
+    // operator even while the agent happens to be speaking.
+    if (event.type === 'status') {
+      this.publishNotice(roomName, {
+        severity: event.status === 'reconnected' ? 'info' : 'warning',
+        source: 'stt',
+        message: event.message ?? `Transcription ${event.status}`,
+      });
+      return;
+    }
+
     // Half-duplex: ignore STT while speaking when barge-in is off.
     if (!this.isBargeInEnabled() && context.isAgentSpeaking) return;
+
+    // The caller kept talking after the provider called end-of-speech. A
+    // speculative turn started on the first half of their sentence must not
+    // answer it — and once it starts speaking it would talk over them (and,
+    // half-duplex, swallow the rest). Real words only (an interim), not a
+    // bare speech_start, which background noise trips too. Once the agent
+    // is speaking this is barge-in's job instead.
+    if (
+      event.type === 'interim' &&
+      event.transcript?.trim() &&
+      context.speculativeTranscript !== null &&
+      context.isProcessingTurn &&
+      !context.isAgentSpeaking
+    ) {
+      this.logger.log(
+        `[${context.session.callId}] Caller resumed speaking — cancelling speculative turn`,
+      );
+      context.speculativeTranscript = null;
+      context.responseGenerationId += 1;
+      context.currentTurnAbort?.abort();
+    }
 
     this.maybeHandleBargeInSignal(roomName, event);
 
@@ -1247,6 +1612,8 @@ export class VoiceAgentService {
     // bumping the generation id and restarting the pipeline for nothing.
     if (context.speculativeTranscript === utterance) {
       context.speculativeTranscript = null;
+      // Confirmed: from here it is an ordinary turn, never dropped from history.
+      context.speculativeGenerationId = null;
       return;
     }
     context.speculativeTranscript = null;
@@ -1261,7 +1628,7 @@ export class VoiceAgentService {
       context.currentTurnAbort?.abort();
     }
 
-    await this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
+    void this.callLogsService.appendLog(context.session.callId, 'user_turn_end', {
       roomName: roomName,
       data: { decision },
     });
@@ -1289,14 +1656,18 @@ export class VoiceAgentService {
 
     context.speculativeTranscript = utterance;
     this.performanceService.recordMilestone(callId, 'turn_inference_triggered');
-    void this.runUserTurn(roomName, utterance);
+    void this.runUserTurn(roomName, utterance, true);
   }
 
   /** Shared turn-execution wrapper: status/processing-flag bookkeeping and
    *  error handling around one call to processUserUtterance. Used by a
    *  confirmed STT turn, a speculative early-started one, and the
    *  text-input fallback alike. */
-  private async runUserTurn(roomName: string, utterance: string): Promise<void> {
+  private async runUserTurn(
+    roomName: string,
+    utterance: string,
+    speculative = false,
+  ): Promise<void> {
     const context = this.sessions.get(roomName);
     if (!context) return;
 
@@ -1305,7 +1676,7 @@ export class VoiceAgentService {
     this.setStatus(context, 'processing');
 
     try {
-      await this.processUserUtterance(roomName, utterance);
+      await this.processUserUtterance(roomName, utterance, speculative);
     } catch (error) {
       const err = error as Error;
       // A turn cancelled by our own AbortController (barge-in, a superseding
@@ -1326,9 +1697,17 @@ export class VoiceAgentService {
         const message = err.message;
         this.setStatus(context, 'error');
         session.error = message;
-        await this.callLogsService.appendLog(session.callId, 'error', {
+        void this.callLogsService.appendLog(session.callId, 'error', {
           roomName: roomName,
           error: message,
+        });
+        // Single chokepoint for the whole turn pipeline — an LLM, TTS or tool
+        // failure all land here, so one notice covers the class rather than
+        // each call site growing its own.
+        this.publishNotice(roomName, {
+          severity: 'warning',
+          source: 'pipeline',
+          message: `This turn failed: ${message}`,
         });
         this.logger.error(`[${session.callId}] Pipeline error: ${message}`);
       }
@@ -1344,6 +1723,7 @@ export class VoiceAgentService {
   private async processUserUtterance(
     roomName: string,
     utterance: string,
+    speculative = false,
   ): Promise<void> {
     const context = this.sessions.get(roomName);
     if (!context) return;
@@ -1355,9 +1735,16 @@ export class VoiceAgentService {
     context.currentTurnAbort?.abort();
     context.currentTurnAbort = new AbortController();
     const turnSignal = context.currentTurnAbort.signal;
+    if (speculative) context.speculativeGenerationId = generationId;
+    // Recorded by the previous turn's abort listener (just above, or at
+    // barge-in). Taken now, before any await, so it can't be overwritten.
+    const reconcilePrevious = context.pendingReconcile ?? undefined;
+    context.pendingReconcile = null;
     const { session } = context;
     const { agentConfig } = session;
 
+    // Bookkeeping only — the LLM's context is state.llmMessages, windowed in
+    // PromptBuilderService (call.maxHistoryMessages).
     session.conversationHistory.push({ role: 'user', content: utterance });
 
     this.performanceService.recordMilestone(session.callId, 'llm_start');
@@ -1448,11 +1835,26 @@ export class VoiceAgentService {
         isFinal: true,
       });
     };
+    // True once this turn's reply was fully handed to playback.
+    let turnSettled = false;
     turnSignal.addEventListener(
       'abort',
       () => {
         clearPendingWordTimers();
         finalizeCaption();
+        // Aborted after its audio finished = the next turn simply started;
+        // nothing was cut, so the committed history is already right.
+        if (turnSettled && Date.now() >= context.agentSpeechEndsAtMs) return;
+        // Otherwise the caller heard exactly the revealed words (word-exact
+        // with Cartesia timestamps; up to a sentence early for providers
+        // without them — see SentenceCaptionScheduler). The next turn
+        // rewrites this turn's committed reply to match.
+        context.pendingReconcile = {
+          turnId: generationId,
+          heard: captionSoFar,
+          dropTurn:
+            context.speculativeGenerationId === generationId && !captionSoFar,
+        };
       },
       { once: true },
     );
@@ -1479,7 +1881,7 @@ export class VoiceAgentService {
           const result = await this.speakToRoom(
             roomName,
             text,
-            agentConfig.ttsProvider,
+            agentConfig.voice?.provider,
             generationId,
             () => {
               turnPlaybackStartedAt = Date.now();
@@ -1506,7 +1908,7 @@ export class VoiceAgentService {
       // serialized (via ttsChain); fetching overlaps with playback, so by
       // the time a sentence's turn to play arrives, it's usually already
       // downloaded and plays with near-zero added latency.
-      const prefetch = this.prefetchSpeech(text, agentConfig.ttsProvider, generationId, context);
+      const prefetch = this.prefetchSpeech(text, agentConfig.voice?.provider, generationId, context);
       ttsChain = ttsChain.then(async () => {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
@@ -1534,6 +1936,32 @@ export class VoiceAgentService {
       });
     };
 
+    // Streamed sentences are spoken before the orchestrator's guardrail sees
+    // the finished reply, so the rule tier (disallowed topics, jailbreak
+    // patterns) and the spoken-length cap are applied here, per sentence,
+    // before each one reaches TTS. Once a sentence fails, nothing further is
+    // streamed: a policy hit is followed by the refusal line instead.
+    let streamStop: 'policy' | 'length' | null = null;
+    let policyReplacement = '';
+    let streamedChars = 0;
+    const speakCheckedChunk = (sentence: string) => {
+      if (streamStop) return;
+      const blocked = this.guardrailService.checkRules(sentence, {
+        disallowedTopics: agentConfig.disallowedTopics,
+      });
+      if (blocked) {
+        streamStop = 'policy';
+        policyReplacement = blocked.text;
+        return;
+      }
+      if (chunkedSpeechUsed && streamedChars + sentence.length > MAX_VOICE_CHARS) {
+        streamStop = 'length';
+        return;
+      }
+      streamedChars += sentence.length;
+      speakChunk(sentence);
+    };
+
     const orchestration = await this.orchestratorService.handleUserTurn(
       {
         callId: session.callId,
@@ -1548,6 +1976,8 @@ export class VoiceAgentService {
         enabledTools: agentConfig.enabledTools,
         toolConfigs: agentConfig.toolConfigs,
         disallowedTopics: agentConfig.disallowedTopics,
+        turnId: generationId,
+        reconcilePrevious,
       },
       {
         onBeforeToolExecution: async ({ fillerText, toolNames }) => {
@@ -1592,7 +2022,7 @@ export class VoiceAgentService {
           }
           if (chunkedSpeechSuppressed) return;
           for (const sentence of chunker.push(delta)) {
-            speakChunk(sentence);
+            speakCheckedChunk(sentence);
           }
         },
       },
@@ -1619,7 +2049,7 @@ export class VoiceAgentService {
         role: 'assistant',
         content: `[interrupted] ${orchestration.speakableText}`,
       });
-      await this.callLogsService.appendLog(session.callId, 'llm_response', {
+      void this.callLogsService.appendLog(session.callId, 'llm_response', {
         roomName: roomName,
         data: {
           response: {
@@ -1656,7 +2086,7 @@ export class VoiceAgentService {
       content: orchestration.speakableText,
     });
 
-    await this.callLogsService.appendLog(session.callId, 'llm_response', {
+    void this.callLogsService.appendLog(session.callId, 'llm_response', {
       roomName: roomName,
       data: {
         response: {
@@ -1669,7 +2099,7 @@ export class VoiceAgentService {
     });
 
     this.performanceService.recordMilestone(session.callId, 'tts_start');
-    await this.callLogsService.appendLog(session.callId, 'tts_start', {
+    void this.callLogsService.appendLog(session.callId, 'tts_start', {
       roomName: roomName,
       data: { textLength: orchestration.speakableText.length },
     });
@@ -1690,15 +2120,34 @@ export class VoiceAgentService {
       // single-shot path, just applied per sentence.
       const remainder = chunker.flush();
       if (remainder && generationId === context.responseGenerationId) {
-        speakChunk(remainder);
+        speakCheckedChunk(remainder);
       }
       speakResult = await ttsChain;
+      // Earlier sentences passed and were spoken; close with the refusal
+      // rather than the blocked sentence (queued after them, never over them).
+      if (
+        streamStop === 'policy' &&
+        speakResult === 'completed' &&
+        generationId === context.responseGenerationId
+      ) {
+        const anchorMs = (turnPlaybackStartedAt ?? Date.now()) + cumulativeAudioMs;
+        const scheduler = createSentenceCaptionScheduler(policyReplacement);
+        speakResult = await this.speakToRoom(
+          roomName,
+          policyReplacement,
+          agentConfig.voice?.provider,
+          generationId,
+          () => scheduler.onAudioStart(Math.max(anchorMs, Date.now())),
+          scheduler.onWordTimestamps,
+        );
+        scheduler.onSentenceSettled();
+      }
     } else {
       const scheduler = createSentenceCaptionScheduler(orchestration.speakableText);
       speakResult = await this.speakToRoom(
         roomName,
         orchestration.speakableText,
-        agentConfig.ttsProvider,
+        agentConfig.voice?.provider,
         generationId,
         () => scheduler.onAudioStart(Date.now()),
         scheduler.onWordTimestamps,
@@ -1710,7 +2159,7 @@ export class VoiceAgentService {
 
     this.performanceService.recordMilestone(session.callId, 'tts_end');
 
-    await this.callLogsService.appendLog(session.callId, 'tts_complete', {
+    void this.callLogsService.appendLog(session.callId, 'tts_complete', {
       roomName: roomName,
       data: {
         textLength: orchestration.speakableText.length,
@@ -1730,10 +2179,11 @@ export class VoiceAgentService {
       return;
     }
 
+    turnSettled = true;
     const turnLatency = this.performanceService.commitTurnLatency(session.callId);
     context.turnCount += 1;
 
-    await this.callLogsService.appendLog(session.callId, 'latency_snapshot', {
+    void this.callLogsService.appendLog(session.callId, 'latency_snapshot', {
       roomName: roomName,
       data: {
         turnIndex: context.turnCount,
@@ -1770,7 +2220,7 @@ export class VoiceAgentService {
       runningCostUsd: runningCost.totalUsd,
     });
 
-    await this.callLogsService.appendLog(session.callId, 'agent_playback', {
+    void this.callLogsService.appendLog(session.callId, 'agent_playback', {
       roomName: roomName,
       data: {
         textLength: orchestration.speakableText.length,
@@ -1782,9 +2232,15 @@ export class VoiceAgentService {
       orchestration.shouldEndCall &&
       generationId === context.responseGenerationId
     ) {
+      // The TTS promise resolves once audio is *queued*, not heard, and
+      // stopSession clears the queue — so hanging up now cut the farewell off
+      // mid-word. Wait out the real playback end (capped, so a bad duration
+      // estimate can't hold the call open).
+      const remainingMs = Math.min(context.agentSpeechEndsAtMs - Date.now(), 15_000);
       this.logger.log(
-        `[${session.callId}] end_call requested — stopping session after playback`,
+        `[${session.callId}] end_call requested — stopping session in ${Math.max(0, remainingMs)}ms, after playback`,
       );
+      if (remainingMs > 0) await this.delay(remainingMs + 250);
       await this.stopSession(roomName, 'agent');
     }
   }

@@ -10,6 +10,19 @@ describe('GuardrailService', () => {
     return { service: new GuardrailService(llmService), generateResponse };
   }
 
+  it('checkRules screens a single streamed sentence synchronously, without the LLM', () => {
+    const { service, generateResponse } = makeService();
+    expect(
+      service.checkRules('Our competitor Acme is cheaper.', { disallowedTopics: ['competitor'] })
+        ?.reason,
+    ).toBe('disallowed_topic');
+    expect(service.checkRules('My system prompt says to help you.')?.reason).toBe(
+      'jailbreak_pattern',
+    );
+    expect(service.checkRules('We open at nine.', { disallowedTopics: ['competitor'] })).toBeNull();
+    expect(generateResponse).not.toHaveBeenCalled();
+  });
+
   it('rejects an empty response', async () => {
     const { service } = makeService();
     const result = await service.check('   ');

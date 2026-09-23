@@ -17,6 +17,7 @@ import {
 } from './interfaces/orchestration.types';
 import { ToolExecutionContext } from './interfaces/tool-execution-context.interface';
 import { resolveExecutionFiller } from './tools/execution-filler';
+import { reconcileLastTurn } from './reconcile-turn';
 
 export interface ToolLiveEvent {
   id: string;
@@ -72,7 +73,43 @@ export class OrchestratorService {
     private readonly eventLogger: EventLoggerService,
   ) {}
 
+  /** Tail of each call's turn chain — see handleUserTurn. */
+  private readonly turnChains = new Map<string, Promise<unknown>>();
+  /** Last turnId per call whose messages reached conversation state. */
+  private readonly committedTurns = new Map<string, number>();
+
+  /**
+   * Turns of one call run strictly one after another. Each turn loads the
+   * whole conversation state and saves it back, so an aborted turn still
+   * unwinding could otherwise save after its successor loaded — silently
+   * dropping one of them, and making any history fix-up (reconcilePrevious)
+   * race. An aborted turn unwinds in milliseconds, so the wait is negligible.
+   */
   async handleUserTurn(
+    input: OrchestrationTurnInput,
+    hooks?: OrchestrationTurnHooks,
+    signal?: AbortSignal,
+  ): Promise<OrchestrationTurnResult> {
+    const previous = this.turnChains.get(input.callId) ?? Promise.resolve();
+    const run = previous
+      .catch(() => undefined)
+      .then(() => this.runTurn(input, hooks, signal));
+    this.turnChains.set(input.callId, run);
+    try {
+      return await run;
+    } finally {
+      if (this.turnChains.get(input.callId) === run) {
+        this.turnChains.delete(input.callId);
+      }
+    }
+  }
+
+  /** Forget per-call bookkeeping. Called when the session ends. */
+  releaseCall(callId: string): void {
+    this.committedTurns.delete(callId);
+  }
+
+  private async runTurn(
     input: OrchestrationTurnInput,
     hooks?: OrchestrationTurnHooks,
     signal?: AbortSignal,
@@ -101,11 +138,28 @@ export class OrchestratorService {
       disallowedTopics: input.disallowedTopics,
     });
 
+    // Only if that turn actually committed: one superseded while it was still
+    // queued behind the lock never wrote anything, and "fixing" the turn
+    // before it would corrupt a turn the caller heard in full.
+    const fix = input.reconcilePrevious;
+    if (fix && this.committedTurns.get(input.callId) === fix.turnId) {
+      reconcileLastTurn(state, fix);
+    }
+
+    // Superseded while waiting for the previous turn to unwind — don't spend
+    // an LLM call on it. The caller discards the result by generation id.
+    if (signal?.aborted) {
+      if (fix) await this.conversationState.save(state);
+      return { speakableText: '', toolCallsExecuted: [], finishReason: 'error' };
+    }
+
+    // Not saved yet: nothing reads the persisted step mid-turn, and a DB
+    // round-trip here sits directly in front of the LLM request. Every exit
+    // path below saves the whole state.
     state.lastUserUtterance = input.userUtterance;
     state.currentStep = 'thinking';
-    await this.conversationState.save(state);
 
-    await this.eventLogger.log(input.callId, 'orchestration_start', {
+    this.eventLogger.log(input.callId, 'orchestration_start', {
       roomName: input.roomName,
       participantId: input.participantId,
       data: {
@@ -125,7 +179,7 @@ export class OrchestratorService {
         `[${input.callId}] Prompt built: messages=${messages.length} tools=[${tools.map((t) => t.name).join(', ')}]`,
       );
 
-      await this.eventLogger.log(input.callId, 'prompt_built', {
+      this.eventLogger.log(input.callId, 'prompt_built', {
         roomName: input.roomName,
         data: {
           messageCount: messages.length,
@@ -136,6 +190,10 @@ export class OrchestratorService {
 
       // Append user turn to durable message history once.
       state.llmMessages.push({ role: 'user', content: input.userUtterance });
+      // Every exit path from here saves, so this turn's messages will land.
+      if (input.turnId !== undefined) {
+        this.committedTurns.set(input.callId, input.turnId);
+      }
       const userTurnIndex = state.transcriptHistory.filter((e) => e.role === 'user').length + 1;
       state.transcriptHistory.push({
         role: 'user',
@@ -179,7 +237,7 @@ export class OrchestratorService {
           `[${input.callId}] LLM loop ${loops} done: finishReason=${llmResponse.finishReason} textLen=${(llmResponse.text ?? '').length} toolCalls=${JSON.stringify((llmResponse.toolCalls ?? []).map((c) => ({ name: c.name, args: c.arguments })))}`,
         );
 
-        await this.eventLogger.log(input.callId, 'llm_response', {
+        this.eventLogger.log(input.callId, 'llm_response', {
           roomName: input.roomName,
           data: {
             text: llmResponse.text,
@@ -301,7 +359,7 @@ export class OrchestratorService {
         `[${input.callId}] Turn complete in ${Date.now() - startedAt}ms source=${planned.source} speakableLen=${guarded.text.length} tools=${JSON.stringify(toolResults.map((r) => r.toolName))}`,
       );
 
-      await this.eventLogger.log(input.callId, 'response_planned', {
+      this.eventLogger.log(input.callId, 'response_planned', {
         roomName: input.roomName,
         data: {
           source: planned.source,
@@ -309,7 +367,7 @@ export class OrchestratorService {
         },
       });
 
-      await this.eventLogger.log(input.callId, 'guardrail_check', {
+      this.eventLogger.log(input.callId, 'guardrail_check', {
         roomName: input.roomName,
         data: {
           allowed: guarded.allowed,
@@ -333,7 +391,7 @@ export class OrchestratorService {
       state.currentStep = 'speaking';
       await this.conversationState.save(state);
 
-      await this.eventLogger.log(input.callId, 'orchestration_complete', {
+      this.eventLogger.log(input.callId, 'orchestration_complete', {
         roomName: input.roomName,
         data: {
           toolCallsExecuted: toolResults.map((r) => r.toolName),
@@ -357,6 +415,15 @@ export class OrchestratorService {
       };
     } catch (err) {
       const message = (err as Error).message;
+      if (signal?.aborted) {
+        // Barge-in or a superseding turn — expected, not a failure. The
+        // state is still saved: the user message is committed, and the next
+        // turn reconciles what was heard.
+        this.logger.log(`[${input.callId}] Turn cancelled: ${message}`);
+        state.currentStep = 'listening';
+        await this.conversationState.save(state);
+        return { speakableText: '', toolCallsExecuted: [], finishReason: 'error' };
+      }
       this.logger.error(
         `[${input.callId}] Orchestration failed: ${message}`,
       );
@@ -364,7 +431,7 @@ export class OrchestratorService {
       state.currentStep = 'listening';
       await this.conversationState.save(state);
 
-      await this.eventLogger.log(input.callId, 'orchestration_error', {
+      this.eventLogger.log(input.callId, 'orchestration_error', {
         roomName: input.roomName,
         error: message,
         latencyMs: Date.now() - startedAt,

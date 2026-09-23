@@ -40,6 +40,19 @@ export interface LiveToolEvent {
   timestamp: number;
 }
 
+/**
+ * Something in the pipeline degraded or failed, pushed live so a call that
+ * stops working says why instead of just going quiet.
+ */
+export interface LiveNotice {
+  id: string;
+  severity: 'info' | 'warning' | 'fatal';
+  /** Which stage broke — 'stt', 'tts', 'llm', 'pipeline'. */
+  source: string;
+  message: string;
+  timestamp: number;
+}
+
 interface LiveTranscriptPacket {
   v: 1;
   role: 'user' | 'assistant';
@@ -285,6 +298,7 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
   const [toolEvents, setToolEvents] = useState<LiveToolEvent[]>([]);
   const [latencyEvents, setLatencyEvents] = useState<LiveLatencyEvent[]>([]);
   const [promptMarkers, setPromptMarkers] = useState<number[]>([]);
+  const [notices, setNotices] = useState<LiveNotice[]>([]);
   const [interrupted, setInterrupted] = useState(false);
   // When server user packets arrive, briefly prefer them over local SR.
   const serverUserUntil = useRef(0);
@@ -299,6 +313,7 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
     setToolEvents([]);
     setLatencyEvents([]);
     setPromptMarkers([]);
+    setNotices([]);
     setInterrupted(false);
     serverUserUntil.current = 0;
   }, [callId]);
@@ -364,6 +379,28 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
         return;
       }
 
+      if (raw.kind === 'notice') {
+        const ts = typeof raw.ts === 'number' ? raw.ts : Date.now();
+        const message = safeStr(raw.message);
+        if (!message) return;
+        const severity: LiveNotice['severity'] =
+          raw.severity === 'fatal' ? 'fatal' : raw.severity === 'info' ? 'info' : 'warning';
+        setNotices((prev) => {
+          // A flapping connection re-sends the same line every few seconds;
+          // collapsing repeats keeps the timeline readable.
+          const last = prev.at(-1);
+          if (last?.message === message) return prev;
+          return [...prev, {
+            id: `notice-${ts}-${prev.length}`,
+            severity,
+            source: safeStr(raw.source) || 'pipeline',
+            message,
+            timestamp: ts,
+          }];
+        });
+        return;
+      }
+
       if (raw.kind === 'latency') {
         const turnIndex = typeof raw.turnIndex === 'number' ? raw.turnIndex : 0;
         const ts = typeof raw.ts === 'number' ? raw.ts : Date.now();
@@ -416,5 +453,5 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
     Boolean(room) && micEnabled,
   );
 
-  return { lines, ready: true, toolEvents, latencyEvents, promptMarkers, interrupted };
+  return { lines, ready: true, toolEvents, latencyEvents, promptMarkers, notices, interrupted };
 }

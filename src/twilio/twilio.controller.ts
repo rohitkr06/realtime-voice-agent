@@ -10,6 +10,9 @@ import {
 } from '@nestjs/common';
 import { IsOptional, IsString, Matches } from 'class-validator';
 import { TwilioService } from './twilio.service';
+import { CurrentUser } from '../auth/decorators/current-user.decorator';
+
+type AuthUser = { userId: string; email: string };
 
 class PurchaseNumberDto {
   @IsString()
@@ -40,19 +43,19 @@ export class TwilioController {
   }
 
   @Get('owned')
-  listOwned() {
-    return this.twilioService.listOwned();
+  listOwned(@CurrentUser() user: AuthUser) {
+    return this.twilioService.listOwned(user.userId);
   }
 
   @Post('purchase')
   @HttpCode(201)
-  purchase(@Body() dto: PurchaseNumberDto) {
-    return this.twilioService.purchaseAndAttach(dto.phoneNumber);
+  purchase(@CurrentUser() user: AuthUser, @Body() dto: PurchaseNumberDto) {
+    return this.twilioService.purchaseAndAttach(dto.phoneNumber, user.userId);
   }
 
   @Delete(':sid')
   @HttpCode(204)
-  async release(@Param('sid') sid: string) {
-    await this.twilioService.release(sid);
+  async release(@CurrentUser() user: AuthUser, @Param('sid') sid: string) {
+    await this.twilioService.release(sid, user.userId);
   }
 }

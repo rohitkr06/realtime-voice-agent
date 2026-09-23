@@ -305,7 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           aria-label="Major sections"
         >
           {/* Voice Console — top-of-nav, visually distinct */}
-          <NavItem href="/" icon={Mic2} label="Voice Console" exact index={0} rail={callRail} />
+          <NavItem href="/voice" icon={Mic2} label="Voice Console" exact index={0} rail={callRail} />
 
           {/* Divider */}
           {!callRail && (

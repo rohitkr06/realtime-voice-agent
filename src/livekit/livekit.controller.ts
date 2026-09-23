@@ -1,31 +1,40 @@
-import { Body, Controller, Headers, Post, Req } from '@nestjs/common';
+import { Controller, Headers, Post, Req } from '@nestjs/common';
 import type { RawBodyRequest } from '@nestjs/common';
 import type { Request } from 'express';
-import { GenerateTokenDto, TokenResponseDto } from './dto/generate-token.dto';
+import { SkipThrottle } from '@nestjs/throttler';
 import { LivekitService } from './livekit.service';
+import { Public } from '../auth/decorators/public.decorator';
 
+/**
+ * `POST /livekit/token` used to live here. It minted a join token
+ * (roomJoin + canPublish + canSubscribe) for ANY caller-supplied room name,
+ * with no ownership check, and created the room if it did not exist — so any
+ * signed-up user could join, listen to and inject audio into another tenant's
+ * live call. It was also dead: the web app never called it, and the real flow
+ * (`POST /session/start`) mints the token server-side via
+ * `LivekitService.generateToken`, which is still used and unchanged.
+ */
 @Controller('livekit')
 export class LivekitController {
   constructor(private readonly livekitService: LivekitService) {}
 
-  @Post('token')
-  async generateToken(
-    @Body() dto: GenerateTokenDto,
-  ): Promise<TokenResponseDto> {
-    const token = await this.livekitService.generateToken(
-      dto.roomName,
-      dto.participantName,
-      dto.metadata,
-    );
-
-    return {
-      token,
-      roomName: dto.roomName,
-      participantName: dto.participantName,
-      livekitUrl: this.livekitService.getLiveKitUrl(),
-    };
-  }
-
+  /**
+   * LiveKit posts here with its OWN signed JWT in the Authorization header,
+   * not one of ours. Without @Public() the global JwtAuthGuard rejected every
+   * delivery — it requires a `Bearer ` prefix (LiveKit sends a bare token), and
+   * even with the prefix it would verify LiveKit's JWT against our JWT_SECRET
+   * and fail. Inbound SIP calls therefore never bootstrapped in production, and
+   * room_finished/participant_left never fired, leaking concurrency slots.
+   *
+   * Authenticity is still enforced — WebhookReceiver.receive() verifies the
+   * signature over the raw body below and throws on a mismatch.
+   */
+  // Exempt from the global rate limit: LiveKit bursts room/participant events
+  // from a small set of IPs, and dropping them desynchronizes session state
+  // (rooms never finish, concurrency slots leak). Authenticity comes from the
+  // signature check, not from the limiter.
+  @SkipThrottle()
+  @Public()
   @Post('webhook')
   async handleWebhook(
     @Req() req: RawBodyRequest<Request>,

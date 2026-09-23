@@ -1,5 +1,6 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
+import type { VoiceConfig } from '../../../common/types/voice-config.types';
 
 export type AgentDocument = HydratedDocument<AgentEntity>;
 
@@ -11,10 +12,16 @@ export class AgentEntity {
   @Prop({ required: true, index: true })
   ownerId!: string;
 
-  // ponytail: agentId is globally unique across owners, not per-owner — fine until
-  // two users want the same slug; switch to a compound (ownerId, agentId) key if
-  // that becomes a real complaint
-  @Prop({ required: true, unique: true, index: true })
+  /**
+   * Unique per owner, not globally — see the compound index below.
+   *
+   * It used to be globally unique. Slugs derive from the display name, so the
+   * first tenant to create "Support" owned `support` platform-wide: every
+   * later tenant's create hit a duplicate-key error the owner-scoped
+   * disambiguation loop could not see, surfacing as a 500 and leaking which
+   * slugs existed elsewhere.
+   */
+  @Prop({ required: true, index: true })
   agentId!: string;
 
   @Prop({ required: true })
@@ -30,12 +37,23 @@ export class AgentEntity {
   defaultProviders?: {
     stt?: string;
     llm?: string;
+    /** @deprecated Superseded by `voice.provider`; still read for legacy docs. */
     tts?: string;
   };
 
+  /** Provider + voice + model + tuning, reconciled against the voice catalog. */
+  @Prop({ type: Object })
+  voice?: VoiceConfig;
+
+  /**
+   * @deprecated Pre-catalog flat fields. Still read (see toRecord) so agents
+   * created before the voice-config redesign keep working; writes only emit
+   * `voice`. Safe to drop once no document lacks `voice`.
+   */
   @Prop()
   voiceId?: string;
 
+  /** @deprecated See `voiceId`. */
   @Prop()
   voiceSpeed?: number;
 
@@ -60,3 +78,8 @@ export class AgentEntity {
 }
 
 export const AgentSchema = SchemaFactory.createForClass(AgentEntity);
+
+// Replaces the old global unique index on agentId. That index still exists on
+// any database created before this change and MUST be dropped, or per-owner
+// slugs will keep colliding — see scripts/migrate-agent-scoping.mjs.
+AgentSchema.index({ ownerId: 1, agentId: 1 }, { unique: true });

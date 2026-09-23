@@ -13,16 +13,20 @@ export class SessionConcurrencyService {
 
   constructor(private readonly configService: ConfigService) {}
 
-  acquire(ownerId: string): void {
+  /** Throws if the owner is at the limit, without taking a slot. */
+  assertAvailable(ownerId: string): void {
     const max =
       this.configService.get<number>('concurrency.maxSessionsPerOwner') ?? 10;
-    const current = this.counts.get(ownerId) ?? 0;
-    if (current >= max) {
+    if ((this.counts.get(ownerId) ?? 0) >= max) {
       throw new BadRequestException(
         `Too many concurrent calls (limit: ${max}). End an existing call before starting another.`,
       );
     }
-    this.counts.set(ownerId, current + 1);
+  }
+
+  acquire(ownerId: string): void {
+    this.assertAvailable(ownerId);
+    this.counts.set(ownerId, (this.counts.get(ownerId) ?? 0) + 1);
   }
 
   release(ownerId: string): void {

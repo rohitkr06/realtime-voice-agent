@@ -1,47 +1,57 @@
 'use client';
 
-import { Ear, BrainCircuit, AudioLines, Languages, Check } from 'lucide-react';
-import { Field, Input, Select, SegmentedControl } from '@/components/ui/Field';
+import { Ear, BrainCircuit, AudioLines, Info, Check } from 'lucide-react';
+import { Field, Input, Select } from '@/components/ui/Field';
 import { Section, Panel } from '@/components/ui/Section';
 import type { AgentDraft } from '../useAgentConfig';
-import {
-  STT_PROVIDERS,
-  LLM_PROVIDERS,
-  TTS_PROVIDERS,
-  PRESET_VOICES,
-  PLATFORM_DEFAULTS,
-  LANGUAGES,
-  type ProviderOption,
-} from '../providers';
-
-const SPEED_OPTIONS: { value: string; label: string }[] = [
-  { value: '0.85', label: 'Slower' },
-  { value: '', label: 'Default' },
-  { value: '1.15', label: 'Faster' },
-  { value: '1.3', label: 'Fastest' },
-];
+import type {
+  StageProviderEntry,
+  TtsProviderEntry,
+  VoiceCatalog,
+  VoiceConfig,
+} from '@/lib/api/agents';
+import { getTtsProvider, modelsFor, voicesFor } from '../voice-catalog';
 
 /**
  * Voice pipeline configuration, ordered to match the actual signal path:
  * speech in (STT) → reasoning (LLM) → speech out (TTS) → voice + language.
+ *
+ * Every option here comes from the server's voice catalogue. Language sits
+ * above the voice controls because it filters them: a model that can't speak
+ * the selected language is not offered, and picking one that can't is what
+ * used to leave an agent transcribing Hindi and answering in English.
  */
 export function VoiceTab({
   draft,
   setField,
+  catalog,
+  notes,
 }: {
   draft: AgentDraft;
   setField: <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => void;
+  catalog: VoiceCatalog | null;
+  notes: string[];
 }) {
-  const presets = PRESET_VOICES[draft.ttsProvider || PLATFORM_DEFAULTS.tts];
-  const activeTtsProvider = draft.ttsProvider || PLATFORM_DEFAULTS.tts;
-  const speedSupport: Record<string, string> = {
-    openai: 'Supported — 0.25x to 4x.',
-    elevenlabs: 'Supported — clamped to 0.7x–1.2x for voice quality.',
-    cartesia: 'Supported — clamped to 0.6x–1.5x.',
-    pyai: "Not supported by PyAI's Speak API — has no effect.",
-  };
-  const speedHint =
-    speedSupport[activeTtsProvider] ?? 'Provider support varies — verify by listening.';
+  if (!catalog) {
+    return (
+      <p className="text-caption" style={{ color: 'var(--fg-muted)' }}>
+        Loading voice options…
+      </p>
+    );
+  }
+
+  const language = draft.language || undefined;
+  const providerId = draft.voice.provider || catalog.defaults.tts;
+  const provider = getTtsProvider(catalog, providerId);
+  const models = modelsFor(provider, language);
+  const model = models.find((m) => m.id === draft.voice.model) ?? models[0];
+  const voices = voicesFor(model, language);
+  const isCustomVoice = Boolean(
+    draft.voice.voiceId && !voices.some((v) => v.id === draft.voice.voiceId),
+  );
+
+  const setVoice = (patch: Partial<VoiceConfig>) =>
+    setField('voice', { ...draft.voice, provider: providerId, ...patch });
 
   return (
     <div className="flex flex-col gap-8">
@@ -53,105 +63,218 @@ export function VoiceTab({
           <ProviderPicker
             stage="Speech to text"
             icon={Ear}
-            options={STT_PROVIDERS}
+            options={catalog.stt}
             value={draft.sttProvider}
-            defaultId={PLATFORM_DEFAULTS.stt}
+            defaultId={catalog.defaults.stt}
             onChange={(v) => setField('sttProvider', v)}
           />
           <ProviderPicker
             stage="Language model"
             icon={BrainCircuit}
-            options={LLM_PROVIDERS}
+            options={catalog.llm}
             value={draft.llmProvider}
-            defaultId={PLATFORM_DEFAULTS.llm}
+            defaultId={catalog.defaults.llm}
             onChange={(v) => setField('llmProvider', v)}
           />
           <ProviderPicker
             stage="Text to speech"
             icon={AudioLines}
-            options={TTS_PROVIDERS}
-            value={draft.ttsProvider}
-            defaultId={PLATFORM_DEFAULTS.tts}
-            onChange={(v) => setField('ttsProvider', v)}
+            options={catalog.tts}
+            value={draft.voice.provider}
+            defaultId={catalog.defaults.tts}
+            allowDefault={false}
+            onChange={(v) => setVoice({ provider: v })}
           />
         </div>
       </Section>
 
       <Section title="Voice & language" description="How the agent sounds and which language it speaks.">
         <Panel>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            label="Language"
+            hint="Sets the transcription language, the speech model, and how the agent is told to reply."
+          >
+            <Select value={draft.language} onChange={(e) => setField('language', e.target.value)}>
+              <option value="">Default (English)</option>
+              {catalog.languages.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.label}
+                </option>
+              ))}
+            </Select>
+          </Field>
+
+          <div className="mt-4 grid gap-4 sm:grid-cols-2">
             <Field
-              label="Voice"
+              label="Speech model"
               hint={
-                presets
-                  ? 'Preset voices for the selected provider.'
-                  : 'Paste a voice ID from your provider dashboard.'
+                models.length < (provider?.models.length ?? 0)
+                  ? 'Only models that support the selected language are listed.'
+                  : 'Newer models sound better; faster ones start speaking sooner.'
               }
             >
-              {presets ? (
-                <Select
-                  value={draft.voiceId}
-                  onChange={(e) => setField('voiceId', e.target.value)}
-                >
-                  <option value="">Default ({presets[0]?.id})</option>
-                  {presets.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.label}
-                    </option>
-                  ))}
-                </Select>
-              ) : (
-                <Input
-                  value={draft.voiceId}
-                  onChange={(e) => setField('voiceId', e.target.value)}
-                  placeholder="e.g. 21m00Tcm4TlvDq8ikWAM"
-                />
-              )}
-            </Field>
-
-            <Field label="Language" hint="Sets the STT model and TTS locale.">
-              <Select
-                value={draft.language}
-                onChange={(e) => setField('language', e.target.value)}
-              >
-                <option value="">Default (English)</option>
-                {LANGUAGES.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.label}
+              <Select value={model?.id ?? ''} onChange={(e) => setVoice({ model: e.target.value })}>
+                {models.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
                   </option>
                 ))}
               </Select>
             </Field>
+
+            <Field
+              label="Voice"
+              hint={
+                provider?.allowCustomVoiceId
+                  ? 'Pick a preset, or choose "Custom voice ID" to paste one from your provider dashboard.'
+                  : 'Preset voices for the selected provider.'
+              }
+            >
+              <Select
+                value={isCustomVoice ? CUSTOM_VOICE : draft.voice.voiceId}
+                onChange={(e) =>
+                  setVoice({ voiceId: e.target.value === CUSTOM_VOICE ? '' : e.target.value })
+                }
+              >
+                {voices.map((v) => (
+                  <option key={v.id} value={v.id}>
+                    {v.label}
+                  </option>
+                ))}
+                {provider?.allowCustomVoiceId && (
+                  <option value={CUSTOM_VOICE}>Custom voice ID…</option>
+                )}
+              </Select>
+              {isCustomVoice && (
+                <Input
+                  className="mt-2"
+                  value={draft.voice.voiceId}
+                  onChange={(e) => setVoice({ voiceId: e.target.value })}
+                  placeholder="e.g. 21m00Tcm4TlvDq8ikWAM"
+                />
+              )}
+            </Field>
           </div>
 
-          <Field label="Speaking speed" hint={speedHint} className="mt-4">
-            <SegmentedControl
-              label="Speaking speed"
-              value={draft.voiceSpeed}
-              options={SPEED_OPTIONS}
-              onChange={(v) => setField('voiceSpeed', v)}
-            />
-          </Field>
+          <SpeedField provider={provider} voice={draft.voice} onChange={setVoice} />
 
-          <div
-            className="mt-4 flex items-center gap-2 pt-4"
-            style={{ borderTop: '1px solid var(--line-hairline)' }}
-          >
-            <Languages
-              size={16}
-              strokeWidth={2}
-              aria-hidden="true"
-              className="flex-shrink-0"
-              style={{ color: 'var(--fg-muted)' }}
+          {provider?.options.map((opt) => (
+            <NumberOption
+              key={String(opt.key)}
+              spec={opt}
+              value={draft.voice.options?.[String(opt.key)]}
+              onChange={(value) =>
+                setVoice({ options: { ...draft.voice.options, [String(opt.key)]: value } })
+              }
             />
-            <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
-              Voice preview and cloning arrive with the audio-sample endpoint. Start a voice
-              session to hear the current configuration.
-            </p>
-          </div>
+          ))}
+
+          {notes.length > 0 && (
+            <div
+              className="mt-4 flex items-start gap-2 pt-4"
+              style={{ borderTop: '1px solid var(--line-hairline)' }}
+            >
+              <Info
+                size={16}
+                strokeWidth={2}
+                aria-hidden="true"
+                className="mt-[2px] flex-shrink-0"
+                style={{ color: 'var(--fg-muted)' }}
+              />
+              <ul className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
+                {notes.map((n) => (
+                  <li key={n}>{n}</li>
+                ))}
+              </ul>
+            </div>
+          )}
         </Panel>
       </Section>
     </div>
+  );
+}
+
+const CUSTOM_VOICE = '__custom__';
+
+/** Speed bounds come from the catalogue; a provider without one disables the control. */
+function SpeedField({
+  provider,
+  voice,
+  onChange,
+}: {
+  provider: TtsProviderEntry | undefined;
+  voice: VoiceConfig;
+  onChange: (patch: Partial<VoiceConfig>) => void;
+}) {
+  const range = provider?.speedRange;
+  if (!range) {
+    return (
+      <Field
+        label="Speaking speed"
+        hint={`${provider?.label ?? 'This provider'} has no speed control.`}
+        className="mt-4"
+      >
+        <Input value="1.0x" disabled readOnly />
+      </Field>
+    );
+  }
+  return (
+    <Field
+      label="Speaking speed"
+      hint={`${range.min}x to ${range.max}x. 1.0x is the provider's normal pace.`}
+      className="mt-4"
+    >
+      <input
+        type="range"
+        className="w-full"
+        min={range.min}
+        max={range.max}
+        step={0.05}
+        value={voice.speed ?? 1}
+        aria-label="Speaking speed"
+        onChange={(e) => onChange({ speed: Number(e.target.value) })}
+      />
+      <span className="text-caption" style={{ color: 'var(--fg-muted)' }}>
+        {(voice.speed ?? 1).toFixed(2)}x
+      </span>
+    </Field>
+  );
+}
+
+/**
+ * Provider-specific knobs are rendered from their catalogue spec rather than
+ * hardcoded per provider, so adding one to the backend needs no change here.
+ * Only numeric knobs exist today; the spec carries a type for the rest.
+ */
+function NumberOption({
+  spec,
+  value,
+  onChange,
+}: {
+  spec: Record<string, unknown>;
+  value: number | string | boolean | undefined;
+  onChange: (value: number) => void;
+}) {
+  if (spec.type !== 'number') return null;
+  const min = Number(spec.min);
+  const max = Number(spec.max);
+  const current = typeof value === 'number' ? value : Number(spec.default);
+  return (
+    <Field label={String(spec.label)} hint={spec.hint ? String(spec.hint) : undefined} className="mt-4">
+      <input
+        type="range"
+        className="w-full"
+        min={min}
+        max={max}
+        step={Number(spec.step) || 0.05}
+        value={current}
+        aria-label={String(spec.label)}
+        onChange={(e) => onChange(Number(e.target.value))}
+      />
+      <span className="text-caption" style={{ color: 'var(--fg-muted)' }}>
+        {current}
+      </span>
+    </Field>
   );
 }
 
@@ -166,16 +289,20 @@ function ProviderPicker({
   options,
   value,
   defaultId,
+  allowDefault = true,
   onChange,
 }: {
   stage: string;
   icon: React.ElementType;
-  options: ProviderOption[];
+  options: (StageProviderEntry | TtsProviderEntry)[];
   value: string;
   defaultId: string;
+  /** TTS has no "server default" card — the provider is part of the voice. */
+  allowDefault?: boolean;
   onChange: (value: string) => void;
 }) {
   const defaultLabel = options.find((o) => o.id === defaultId)?.label ?? defaultId;
+  const selected = value || (allowDefault ? '' : defaultId);
 
   return (
     <Panel>
@@ -193,19 +320,21 @@ function ProviderPicker({
           className="grid gap-3"
           style={{ gridTemplateColumns: `repeat(auto-fit, minmax(148px, 1fr))` }}
         >
-          <ProviderCard
-            label="Server default"
-            note={defaultLabel}
-            selected={value === ''}
-            onSelect={() => onChange('')}
-          />
+          {allowDefault && (
+            <ProviderCard
+              label="Server default"
+              note={defaultLabel}
+              selected={selected === ''}
+              onSelect={() => onChange('')}
+            />
+          )}
           {options.map((opt) => (
             <ProviderCard
               key={opt.id}
               label={opt.label}
               note={opt.note}
               requiresKey={opt.requiresKey}
-              selected={value === opt.id}
+              selected={selected === opt.id}
               onSelect={() => onChange(opt.id)}
             />
           ))}

@@ -134,6 +134,8 @@ describe('OrchestratorService parallel tool execution', () => {
  * "tool_running", inside executeToolCalls, post-tool "thinking") — the
  * middle two collapsed into the existing post-tool save, since nothing
  * reads the intermediate "tool_running" step back for crash recovery.
+ * The top-of-turn save went too (2026-09-23): it sat between end-of-turn and
+ * the LLM request, and every exit path saves the full state anyway.
  */
 describe('OrchestratorService conversation-state save count', () => {
   function makeState(): ConversationState {
@@ -151,7 +153,7 @@ describe('OrchestratorService conversation-state save count', () => {
     };
   }
 
-  it('saves 3 times for a 1-tool-call turn (was 4)', async () => {
+  it('saves 2 times for a 1-tool-call turn, none before the first LLM call', async () => {
     const state = makeState();
     let saveCount = 0;
     let loop = 0;
@@ -169,6 +171,7 @@ describe('OrchestratorService conversation-state save count', () => {
         generateResponse: async () => {
           loop += 1;
           if (loop === 1) {
+            expect(saveCount).toBe(0);
             return {
               text: '',
               toolCalls: [{ id: 'c1', name: 'only', arguments: {} }],
@@ -198,6 +201,136 @@ describe('OrchestratorService conversation-state save count', () => {
       userUtterance: 'do one thing',
     });
 
-    expect(saveCount).toBe(3);
+    expect(saveCount).toBe(2);
+  });
+});
+
+/**
+ * Turn serialization + barge-in reconciliation. A persisted store is
+ * simulated by cloning on load/save, so a turn that loads before its
+ * predecessor saves really would lose that predecessor's messages.
+ */
+describe('OrchestratorService turn serialization and reconciliation', () => {
+  function makeHarness(llm: (signal?: AbortSignal) => Promise<unknown>) {
+    let stored: ConversationState = {
+      callId: 'call-1',
+      roomName: 'room-1',
+      dynamicVariables: {},
+      transcriptHistory: [],
+      llmMessages: [],
+      toolCallHistory: [],
+      currentStep: 'listening',
+      retryCount: 0,
+      startedAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const clone = (s: ConversationState) =>
+      JSON.parse(JSON.stringify(s)) as ConversationState;
+    const llmCalls: string[] = [];
+
+    const service = new OrchestratorService(
+      { get: () => undefined } as any,
+      {
+        generateResponse: async (req: { userUtterance: string }, _p: unknown, _k: unknown, signal?: AbortSignal) => {
+          llmCalls.push(req.userUtterance);
+          return llm(signal);
+        },
+      } as any,
+      {
+        getOrCreate: async () => clone(stored),
+        save: async (s: ConversationState) => {
+          stored = clone(s);
+        },
+      } as any,
+      { build: () => ({ messages: [], tools: [] }) } as any,
+      { validateToolCall: () => undefined } as any,
+      { execute: async () => ({ success: true, toolName: 'x' }) } as any,
+      { plan: (p: { llmText: string }) => ({ speakableText: p.llmText, source: 'llm' }) } as any,
+      { check: async (text: string) => ({ allowed: true, text }) } as any,
+      { log: () => undefined } as any,
+    );
+    return { service, llmCalls, stored: () => stored };
+  }
+
+  const input = (utterance: string, turnId: number, extra = {}) => ({
+    callId: 'call-1',
+    roomName: 'room-1',
+    userUtterance: utterance,
+    turnId,
+    ...extra,
+  });
+
+  it('rewrites an interrupted reply to what was heard, on the next turn', async () => {
+    const { service, stored } = makeHarness(async () => ({
+      text: 'We open at nine. We close at five.',
+      finishReason: 'stop',
+    }));
+
+    await service.handleUserTurn(input('hours?', 1));
+    await service.handleUserTurn(
+      input('and weekends?', 2, {
+        reconcilePrevious: { turnId: 1, heard: 'We open at nine.', dropTurn: false },
+      }),
+    );
+
+    expect(stored().llmMessages.map((m) => m.content)).toEqual([
+      'hours?',
+      'We open at nine. [interrupted by caller]',
+      'and weekends?',
+      'We open at nine. We close at five.',
+    ]);
+  });
+
+  it('waits for an aborted turn to save before the next turn loads state', async () => {
+    const abort = new AbortController();
+    const { service, stored } = makeHarness(
+      (signal) =>
+        new Promise((resolve, reject) => {
+          if (!signal) return resolve({ text: 'Answer.', finishReason: 'stop' });
+          signal.addEventListener('abort', () =>
+            setTimeout(() => reject(new DOMException('Aborted', 'AbortError')), 20),
+          );
+        }),
+    );
+
+    const speculative = service.handleUserTurn(input('my number is', 1), undefined, abort.signal);
+    await new Promise((r) => setTimeout(r, 0));
+    abort.abort();
+    // Starts while turn 1 is still unwinding; must still see (and drop) it.
+    const real = service.handleUserTurn(
+      input('my number is 555 1234', 2, {
+        reconcilePrevious: { turnId: 1, heard: '', dropTurn: true },
+      }),
+    );
+    await Promise.all([speculative, real]);
+
+    expect(stored().llmMessages.map((m) => m.content)).toEqual([
+      'my number is 555 1234',
+      'Answer.',
+    ]);
+  });
+
+  it('never "fixes" a turn that did not commit, and skips the LLM when already aborted', async () => {
+    const { service, stored, llmCalls } = makeHarness(async () => ({
+      text: 'Full reply.',
+      finishReason: 'stop',
+    }));
+    await service.handleUserTurn(input('first', 1));
+
+    const aborted = new AbortController();
+    aborted.abort();
+    await service.handleUserTurn(input('superseded', 2), undefined, aborted.signal);
+    // Turn 2 never committed, so a fix-up aimed at it must not touch turn 1.
+    await service.handleUserTurn(
+      input('third', 3, { reconcilePrevious: { turnId: 2, heard: '', dropTurn: true } }),
+    );
+
+    expect(llmCalls).toEqual(['first', 'third']);
+    expect(stored().llmMessages.map((m) => m.content)).toEqual([
+      'first',
+      'Full reply.',
+      'third',
+      'Full reply.',
+    ]);
   });
 });
