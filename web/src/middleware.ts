@@ -9,6 +9,11 @@ const SESSION_COOKIE = 'session';
 // and gets a real 401 if the token is invalid/expired). This just keeps a
 // logged-out visitor from seeing the app shell before that round trip.
 export function middleware(request: NextRequest) {
+  // `/` is the public marketing homepage. Expressing this as a matcher
+  // exclusion would need a lookahead against the empty string; a path check
+  // is the honest version.
+  if (request.nextUrl.pathname === '/') return NextResponse.next();
+
   const hasSession = request.cookies.has(SESSION_COOKIE);
   if (!hasSession) {
     const loginUrl = new URL('/login', request.url);

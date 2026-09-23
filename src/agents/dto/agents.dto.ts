@@ -25,9 +25,40 @@ export class AgentProvidersDto {
   @IsString()
   llm?: string;
 
+  /** @deprecated Send `voice.provider` instead. Still accepted for older clients. */
   @IsOptional()
   @IsString()
   tts?: string;
+}
+
+/**
+ * Shape-only validation. Which provider/model/voice combinations are actually
+ * legal is decided in AgentsService against the voice catalog, because that
+ * check needs the agent's language too.
+ */
+export class VoiceConfigDto {
+  @IsString()
+  provider!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  voiceId?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(120)
+  model?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @Min(0.1)
+  @Max(4.0)
+  speed?: number;
+
+  @IsOptional()
+  @IsObject()
+  options?: Record<string, number | string | boolean>;
 }
 
 export class CreateAgentDto {
@@ -54,10 +85,16 @@ export class CreateAgentDto {
   defaultProviders?: AgentProvidersDto;
 
   @IsOptional()
+  @ValidateNested()
+  @Type(() => VoiceConfigDto)
+  voice?: VoiceConfigDto;
+
+  /** @deprecated Send `voice.voiceId`. */
+  @IsOptional()
   @IsString()
   voiceId?: string;
 
-  /** Playback speed multiplier. 1.0 = normal; clamped further per-provider at synth time. */
+  /** @deprecated Send `voice.speed`. */
   @IsOptional()
   @IsNumber()
   @Min(0.5)
@@ -114,10 +151,16 @@ export class UpdateAgentDto {
   defaultProviders?: AgentProvidersDto;
 
   @IsOptional()
+  @ValidateNested()
+  @Type(() => VoiceConfigDto)
+  voice?: VoiceConfigDto;
+
+  /** @deprecated Send `voice.voiceId`. */
+  @IsOptional()
   @IsString()
   voiceId?: string;
 
-  /** Playback speed multiplier. 1.0 = normal; clamped further per-provider at synth time. */
+  /** @deprecated Send `voice.speed`. */
   @IsOptional()
   @IsNumber()
   @Min(0.5)

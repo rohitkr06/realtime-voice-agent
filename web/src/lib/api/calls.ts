@@ -58,7 +58,9 @@ export interface CallSummary {
     totalResponseLatencyMs?: number;
     sttLatencyMs?: number;
     llmLatencyMs?: number;
+    llmTimeToFirstTokenMs?: number;
     ttsLatencyMs?: number;
+    ttsTimeToFirstChunkMs?: number;
     p50ResponseLatencyMs?: number;
     p95ResponseLatencyMs?: number;
     turnsWithLatency?: number;

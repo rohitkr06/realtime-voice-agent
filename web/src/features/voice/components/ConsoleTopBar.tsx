@@ -47,9 +47,9 @@ export function ConsoleTopBar({
 
   const chips = [
     providerLabel(selectedAgent?.defaultProviders?.llm),
-    selectedAgent?.voiceId
-      ? [providerLabel(selectedAgent?.defaultProviders?.tts), selectedAgent.voiceId].filter(Boolean).join(' · ')
-      : providerLabel(selectedAgent?.defaultProviders?.tts),
+    [providerLabel(selectedAgent?.voice?.provider), selectedAgent?.voice?.voiceId]
+      .filter(Boolean)
+      .join(' · '),
     selectedAgent?.language,
   ].filter((c): c is string => Boolean(c));
 

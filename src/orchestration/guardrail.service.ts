@@ -14,7 +14,7 @@ export interface GuardrailPolicy {
   disallowedTopics?: string[];
 }
 
-const MAX_VOICE_CHARS = 500;
+export const MAX_VOICE_CHARS = 500;
 const FALLBACK =
   "I'm sorry, I couldn't put that into words clearly. Could you ask again?";
 const POLICY_BLOCKED_MESSAGE =
@@ -70,16 +70,8 @@ export class GuardrailService {
       return { allowed: false, text: FALLBACK, reason: 'raw_json' };
     }
 
-    const topicHit = this.findDisallowedTopic(trimmed, policy?.disallowedTopics);
-    if (topicHit) {
-      this.logger.warn(`Guardrail blocked response — disallowed topic "${topicHit}"`);
-      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'disallowed_topic' };
-    }
-
-    if (JAILBREAK_PATTERNS.some((p) => p.test(trimmed))) {
-      this.logger.warn('Guardrail blocked response — jailbreak-compliance pattern detected');
-      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'jailbreak_pattern' };
-    }
+    const ruleBlock = this.checkRules(trimmed, policy);
+    if (ruleBlock) return ruleBlock;
 
     if (ADVICE_RISK_PATTERNS.some((p) => p.test(trimmed))) {
       const verdict = await this.classify(trimmed);
@@ -99,6 +91,29 @@ export class GuardrailService {
     }
 
     return { allowed: true, text: trimmed };
+  }
+
+  /**
+   * The rule tier alone: synchronous, no LLM. Safe to run on every streamed
+   * sentence before it is spoken — the full `check` only sees the reply once
+   * it is complete, by which point streamed sentences have already been
+   * heard. Returns the block result, or null when the text passes. The LLM
+   * advice classifier is deliberately not part of this (a per-sentence LLM
+   * call would erase the point of streaming).
+   */
+  checkRules(text: string, policy?: GuardrailPolicy): GuardrailResult | null {
+    const topicHit = this.findDisallowedTopic(text, policy?.disallowedTopics);
+    if (topicHit) {
+      this.logger.warn(`Guardrail blocked response — disallowed topic "${topicHit}"`);
+      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'disallowed_topic' };
+    }
+
+    if (JAILBREAK_PATTERNS.some((p) => p.test(text))) {
+      this.logger.warn('Guardrail blocked response — jailbreak-compliance pattern detected');
+      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'jailbreak_pattern' };
+    }
+
+    return null;
   }
 
   private findDisallowedTopic(

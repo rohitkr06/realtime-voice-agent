@@ -8,13 +8,11 @@ import { Section, Panel } from '@/components/ui/Section';
 import type { Agent } from '@/lib/api/agents';
 import type { AgentDraft } from '../useAgentConfig';
 import {
-  STT_PROVIDERS,
-  LLM_PROVIDERS,
-  TTS_PROVIDERS,
-  PLATFORM_DEFAULTS,
-  providerLabel,
   languageLabel,
-} from '../providers';
+  providerLabel,
+  useVoiceCatalog,
+  voiceLabel,
+} from '../voice-catalog';
 import {
   fetchSuggestions,
   synthesizeGreeting,
@@ -38,6 +36,7 @@ export function OverviewTab({
   enabledCount: number;
   onGoToTab: (tab: 'prompt' | 'voice' | 'tools' | 'advanced') => void;
 }) {
+  const catalog = useVoiceCatalog();
   const hasPrompt = draft.systemPrompt.trim().length > 0;
   const [synthesized, setSynthesized] = useState<{
     greeting: string;
@@ -133,25 +132,28 @@ export function OverviewTab({
             <SummaryTile
               icon={Ear}
               label="Speech to text"
-              value={providerLabel(STT_PROVIDERS, draft.sttProvider || PLATFORM_DEFAULTS.stt)}
+              value={providerLabel(catalog?.stt, draft.sttProvider || catalog?.defaults.stt)}
               inherited={!draft.sttProvider}
               onClick={() => onGoToTab('voice')}
             />
             <SummaryTile
               icon={BrainCircuit}
               label="Language model"
-              value={providerLabel(LLM_PROVIDERS, draft.llmProvider || PLATFORM_DEFAULTS.llm)}
+              value={providerLabel(catalog?.llm, draft.llmProvider || catalog?.defaults.llm)}
               inherited={!draft.llmProvider}
               onClick={() => onGoToTab('voice')}
             />
             <SummaryTile
               icon={AudioLines}
               label="Text to speech"
-              value={providerLabel(TTS_PROVIDERS, draft.ttsProvider || PLATFORM_DEFAULTS.tts)}
-              detail={[draft.voiceId || 'default voice', languageLabel(draft.language) || 'English']
+              value={providerLabel(catalog?.tts, draft.voice.provider || catalog?.defaults.tts)}
+              detail={[
+                voiceLabel(catalog, draft.voice) || 'default voice',
+                languageLabel(catalog, draft.language) || 'English',
+              ]
                 .filter(Boolean)
                 .join(' · ')}
-              inherited={!draft.ttsProvider}
+              inherited={!draft.voice.provider}
               onClick={() => onGoToTab('voice')}
             />
           </div>

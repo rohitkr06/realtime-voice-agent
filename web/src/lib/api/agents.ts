@@ -14,6 +14,19 @@ export const catalogueToolSchema = z.object({
 export const agentEngineSchema = z.enum(['pipeline']);
 export type AgentEngine = z.infer<typeof agentEngineSchema>;
 
+/**
+ * Provider, voice, model and tuning as one unit. A voice id is only meaningful
+ * inside its provider, so the two are never stored or sent apart.
+ */
+export const voiceConfigSchema = z.object({
+  provider: z.string(),
+  voiceId: z.string(),
+  model: z.string().optional(),
+  speed: z.number().optional(),
+  options: z.record(z.string(), z.union([z.number(), z.string(), z.boolean()])).optional(),
+});
+export type VoiceConfig = z.infer<typeof voiceConfigSchema>;
+
 export const agentSchema = z.object({
   agentId: z.string(),
   name: z.string(),
@@ -27,8 +40,7 @@ export const agentSchema = z.object({
       tts: z.string().nullish().transform((v) => v ?? undefined),
     })
     .optional(),
-  voiceId: z.string().optional(),
-  voiceSpeed: z.number().optional(),
+  voice: voiceConfigSchema.optional(),
   language: z.string().optional(),
   phoneNumber: z.string().optional(),
   disallowedTopics: z.array(z.string()).optional(),
@@ -55,6 +67,75 @@ export async function fetchCatalogue(): Promise<CatalogueTool[]> {
   if (!res.ok) throw new Error('Failed to load tool catalogue');
   const data = (await res.json()) as { tools?: unknown };
   return z.array(catalogueToolSchema).parse(data.tools ?? []);
+}
+
+/**
+ * Provider/voice/language metadata. The server owns this list — the UI used to
+ * keep its own copy in features/agents/providers.ts, which drifted from the
+ * backend every time a provider changed.
+ */
+export const voiceCatalogSchema = z.object({
+  tts: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      note: z.string(),
+      requiresKey: z.boolean(),
+      defaultModel: z.string(),
+      models: z.array(
+        z.object({
+          id: z.string(),
+          label: z.string(),
+          languages: z.array(z.string()),
+          voices: z.array(
+            z.object({
+              id: z.string(),
+              label: z.string(),
+              gender: z.enum(['male', 'female', 'neutral']).optional(),
+              languages: z.array(z.string()).optional(),
+            }),
+          ),
+        }),
+      ),
+      speedRange: z.object({ min: z.number(), max: z.number() }).nullable(),
+      options: z.array(z.record(z.string(), z.unknown())),
+      allowCustomVoiceId: z.boolean(),
+    }),
+  ),
+  stt: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      note: z.string(),
+      requiresKey: z.boolean().optional(),
+    }),
+  ),
+  llm: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      note: z.string(),
+      requiresKey: z.boolean().optional(),
+    }),
+  ),
+  languages: z.array(z.object({ id: z.string(), label: z.string() })),
+  defaults: z.object({
+    stt: z.string(),
+    llm: z.string(),
+    tts: z.string(),
+    language: z.string(),
+  }),
+});
+
+export type VoiceCatalog = z.infer<typeof voiceCatalogSchema>;
+export type TtsProviderEntry = VoiceCatalog['tts'][number];
+export type TtsModelEntry = TtsProviderEntry['models'][number];
+export type StageProviderEntry = VoiceCatalog['stt'][number];
+
+export async function fetchVoiceCatalog(): Promise<VoiceCatalog> {
+  const res = await fetch('/api/voice-catalog');
+  if (!res.ok) throw new Error('Failed to load voice catalogue');
+  return voiceCatalogSchema.parse(await res.json());
 }
 
 export async function fetchAgents(): Promise<Agent[]> {
@@ -94,9 +175,8 @@ export async function updateAgent(
     name?: string;
     systemPrompt?: string;
     greeting?: string;
-    defaultProviders?: { stt?: string; llm?: string; tts?: string };
-    voiceId?: string;
-    voiceSpeed?: number;
+    defaultProviders?: { stt?: string; llm?: string };
+    voice?: VoiceConfig;
     language?: string;
     /** Pass null to explicitly clear a previously set phone number. */
     phoneNumber?: string | null;

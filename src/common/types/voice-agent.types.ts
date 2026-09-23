@@ -1,4 +1,5 @@
 import { LlmMessage } from './llm.types';
+import { VoiceConfigInput } from './voice-config.types';
 
 export type VoiceAgentSessionStatus =
   | 'idle'
@@ -15,10 +16,13 @@ export interface AgentConfig {
   greeting?: string;
   sttProvider?: string;
   llmProvider?: string;
-  ttsProvider?: string;
-  voiceId?: string;
-  /** Playback speed multiplier (1.0 = normal). Provider-dependent range; clamped per-provider at synth time. */
-  voiceSpeed?: number;
+  /**
+   * TTS provider, voice, model and tuning as one unit — a voice id only means
+   * something inside its provider, so they are never set independently.
+   * Partial on the way in; startSession reconciles it to a complete config.
+   */
+  voice?: VoiceConfigInput;
+  /** ISO 639-1. Fanned out to STT, TTS and an LLM prompt hint. */
   language?: string;
   /** Silence duration (ms) before declaring user turn complete */
   turnSilenceMs?: number;

@@ -46,6 +46,7 @@ import { CustomHttpToolService } from './tools/custom/custom-http-tool.service';
     ToolRegistryService,
     ToolExecutionService,
     CustomHttpToolService,
+    GuardrailService,
   ],
 })
 export class OrchestrationModule implements OnModuleInit {

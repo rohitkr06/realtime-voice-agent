@@ -18,13 +18,7 @@ import { EmptyState } from '@/components/ui/Section';
 import { createAgent, deleteAgent } from '@/lib/api/agents';
 import type { Agent } from '@/lib/api/agents';
 import { useAgentsList, type AgentSort } from '@/features/agents/useAgentsList';
-import {
-  STT_PROVIDERS,
-  LLM_PROVIDERS,
-  TTS_PROVIDERS,
-  PLATFORM_DEFAULTS,
-  providerLabel,
-} from '@/features/agents/providers';
+import { providerLabel, useVoiceCatalog } from '@/features/agents/voice-catalog';
 
 /** Escape dismisses an overlay. Only overlays — never the rail, never a route. */
 function useEscapeToClose(active: boolean, onEscape: () => void) {
@@ -291,9 +285,10 @@ function AgentRow({
   toolCount: number | undefined;
   onRequestDelete: (agent: Agent) => void;
 }) {
-  const stt = providerLabel(STT_PROVIDERS, agent.defaultProviders?.stt || PLATFORM_DEFAULTS.stt);
-  const llm = providerLabel(LLM_PROVIDERS, agent.defaultProviders?.llm || PLATFORM_DEFAULTS.llm);
-  const tts = providerLabel(TTS_PROVIDERS, agent.defaultProviders?.tts || PLATFORM_DEFAULTS.tts);
+  const catalog = useVoiceCatalog();
+  const stt = providerLabel(catalog?.stt, agent.defaultProviders?.stt || catalog?.defaults.stt);
+  const llm = providerLabel(catalog?.llm, agent.defaultProviders?.llm || catalog?.defaults.llm);
+  const tts = providerLabel(catalog?.tts, agent.voice?.provider || catalog?.defaults.tts);
   const pipeline = `${stt} · ${llm} · ${tts}`;
 
   return (
@@ -357,7 +352,7 @@ function EmptyAgents({ onNew }: { onNew: () => void }) {
             <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
             New agent
           </Button>
-          <Link href="/" className="btn btn--ghost">
+          <Link href="/voice" className="btn btn--ghost">
             <Sparkles size={16} strokeWidth={2} aria-hidden="true" />
             Try the demo voice
           </Link>

@@ -65,17 +65,24 @@ export function VoiceRoom({
   const liveState = useAgentVoiceState();
   const { audioTrack } = useVoiceAssistant();
   const { localParticipant, microphoneTrack, isMicrophoneEnabled } = useLocalParticipant();
-  const { lines, ready, toolEvents, latencyEvents, promptMarkers, interrupted } = useLiveTranscript(
-    callId,
-    isMicrophoneEnabled,
-  );
+  const { lines, ready, toolEvents, latencyEvents, promptMarkers, notices, interrupted } =
+    useLiveTranscript(callId, isMicrophoneEnabled);
+
+  // The newest notice, unless it has already been cleared by a recovery
+  // ('info'). This is what makes a mid-call STT drop visible: the agent state
+  // stays 'listening' the whole time it is reconnecting, so without this the
+  // orb looks perfectly healthy while nothing is being heard.
+  const activeFault = notices.at(-1)?.severity === 'info' ? undefined : notices.at(-1);
 
   // A server barge signal briefly overrides the LiveKit-derived state so the
   // caller sees an explicit "Interrupted" flash before it settles to listening.
+  // A fatal fault outranks both — the call is over and the orb should say so.
   const voiceState =
-    interrupted && (liveState === 'listening' || liveState === 'speaking')
-      ? 'interrupted'
-      : liveState;
+    activeFault?.severity === 'fatal'
+      ? 'error'
+      : interrupted && (liveState === 'listening' || liveState === 'speaking')
+        ? 'interrupted'
+        : liveState;
 
   const [callStart] = useState(() => Date.now());
   const elapsedSec = useElapsedSeconds(callStart);
@@ -136,9 +143,17 @@ export function VoiceRoom({
           <ParticleOrb size={240} state={voiceState} audioLevel={audioLevel} audioData={audioData} />
         </div>
 
+        {/* A fault's own message replaces the state label — "Connection error"
+            told an operator nothing they could act on. */}
         <StatusIndicator
           state={voiceState}
-          label={!isMicrophoneEnabled && voiceState === 'listening' ? 'Muted' : undefined}
+          label={
+            activeFault
+              ? activeFault.message
+              : !isMicrophoneEnabled && voiceState === 'listening'
+                ? 'Muted'
+                : undefined
+          }
         />
 
         <motion.div
@@ -194,6 +209,7 @@ export function VoiceRoom({
                 toolEvents={toolEvents}
                 latencyEvents={latencyEvents}
                 promptMarkers={promptMarkers}
+                notices={notices}
                 ready={ready}
                 agentName={agentName}
                 callStartMs={callStart}

@@ -1,17 +1,18 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CallLogsService } from '../call-logs/call-logs.service';
 import { CallLogStep } from '../common/types/call-log.types';
 
 /**
- * Thin orchestration event logger. Never throws — logging failures must not break the call.
+ * Thin orchestration event logger. Fire-and-forget by design: every call
+ * site sits inside a live turn, and awaiting the write put DB round-trips
+ * between the caller finishing speaking and the LLM request. appendLog
+ * never rejects, so nothing here can fail the turn either.
  */
 @Injectable()
 export class EventLoggerService {
-  private readonly logger = new Logger(EventLoggerService.name);
-
   constructor(private readonly callLogsService: CallLogsService) {}
 
-  async log(
+  log(
     callId: string,
     step: CallLogStep,
     data?: {
@@ -21,13 +22,7 @@ export class EventLoggerService {
       error?: string;
       latencyMs?: number;
     },
-  ): Promise<void> {
-    try {
-      await this.callLogsService.appendLog(callId, step, data);
-    } catch (err) {
-      this.logger.warn(
-        `Failed to log ${step} for ${callId}: ${(err as Error).message}`,
-      );
-    }
+  ): void {
+    void this.callLogsService.appendLog(callId, step, data);
   }
 }

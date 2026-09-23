@@ -8,13 +8,11 @@ import { Button } from '@/components/ui/Button';
 import type { Agent } from '@/lib/api/agents';
 import { deleteAgent } from '@/lib/api/agents';
 import {
-  STT_PROVIDERS,
-  LLM_PROVIDERS,
-  TTS_PROVIDERS,
-  PLATFORM_DEFAULTS,
-  providerLabel,
   languageLabel,
-} from '../providers';
+  providerLabel,
+  useVoiceCatalog,
+  voiceLabel,
+} from '../voice-catalog';
 
 /**
  * Compact, informative agent card. Surfaces identity, the resolved voice
@@ -46,12 +44,15 @@ export function AgentCard({
       setConfirmDelete(false);
     }
   };
-  const stt = providerLabel(STT_PROVIDERS, agent.defaultProviders?.stt || PLATFORM_DEFAULTS.stt);
-  const llm = providerLabel(LLM_PROVIDERS, agent.defaultProviders?.llm || PLATFORM_DEFAULTS.llm);
-  const tts = providerLabel(TTS_PROVIDERS, agent.defaultProviders?.tts || PLATFORM_DEFAULTS.tts);
+  const catalog = useVoiceCatalog();
+  const stt = providerLabel(catalog?.stt, agent.defaultProviders?.stt || catalog?.defaults.stt);
+  const llm = providerLabel(catalog?.llm, agent.defaultProviders?.llm || catalog?.defaults.llm);
+  const tts = providerLabel(catalog?.tts, agent.voice?.provider || catalog?.defaults.tts);
 
   const summary = firstLine(agent.systemPrompt) ?? agent.agentId;
-  const voiceBits = [agent.voiceId, languageLabel(agent.language)].filter(Boolean).join(' · ');
+  const voiceBits = [voiceLabel(catalog, agent.voice), languageLabel(catalog, agent.language)]
+    .filter(Boolean)
+    .join(' · ');
 
   return (
     <Link

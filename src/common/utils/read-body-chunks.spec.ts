@@ -1,4 +1,5 @@
 import { readBodyChunks } from './read-body-chunks';
+import { readSseLines } from './read-sse-lines';
 
 function streamOf(chunks: number[][]): ReadableStream<Uint8Array> {
   return new ReadableStream<Uint8Array>({
@@ -68,5 +69,36 @@ describe('readBodyChunks', () => {
     await readBodyChunks(body, (chunk) => seen.push(chunk));
 
     expect(Buffer.concat(seen).equals(Buffer.from([1, 2]))).toBe(true);
+  });
+});
+
+/** Sends the given chunks, then goes silent without ever closing. */
+function stallingStreamOf(chunks: number[][]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const c of chunks) controller.enqueue(new Uint8Array(c));
+    },
+  });
+}
+
+describe('stream idle timeout', () => {
+  it('rejects a body that stalls mid-stream instead of hanging forever', async () => {
+    const seen: Buffer[] = [];
+    await expect(
+      readBodyChunks(stallingStreamOf([[1, 2]]), (c) => seen.push(c), 50),
+    ).rejects.toThrow(/stalled/);
+    // What arrived before the stall was still forwarded.
+    expect(seen).toHaveLength(1);
+  });
+
+  it('rejects a stalled SSE stream too', async () => {
+    const body = stallingStreamOf([Array.from(Buffer.from('data: {"x":1}\n'))]);
+    const lines: string[] = [];
+    await expect(
+      (async () => {
+        for await (const line of readSseLines(body, 50)) lines.push(line);
+      })(),
+    ).rejects.toThrow(/stalled/);
+    expect(lines).toEqual(['data: {"x":1}']);
   });
 });

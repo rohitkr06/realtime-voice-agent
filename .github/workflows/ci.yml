@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+# A second push to the same PR cancels the first — no point paying for a run
+# whose result is already stale.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (type-check, lint, test)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Type errors are always a hard failure — the codebase is clean today
+      # and must stay that way.
+      - name: Type-check
+        run: npx tsc --noEmit -p tsconfig.json
+
+      # NOTE: deliberately NOT `npm run lint`, which passes `--fix`. That
+      # rewrites files and exits 0, so lint failures were invisible in CI.
+      # The repo currently carries ~640 pre-existing violations (mostly
+      # prettier formatting), so this step reports them without failing the
+      # build yet. Ratchet: drop --max-warnings/|| true once the backlog is
+      # cleared, so new violations start blocking.
+      - name: Lint (report-only, see note)
+        run: npx eslint "src/**/*.ts" || true
+
+      - name: Unit tests
+        run: npx jest --ci
+
+      # Runs against in-memory persistence: no Mongo, no LiveKit, no network.
+      - name: E2E tests
+        run: npm run test:e2e
+
+      # Proves the production image still builds (native rtc-node deps,
+      # nest build, prod prune) — nothing else exercises the Dockerfile.
+      - name: Docker image builds
+        run: docker build -t voice-agent-api .
+
+  frontend:
+    name: Frontend (type-check, lint, build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Lint
+        run: npx next lint --dir src
+
+      - name: Build
+        run: npx next build
+        env:
+          # next build evaluates server env at collect-time; a placeholder is
+          # enough to prove the bundle compiles.
+          BACKEND_URL: http://localhost:3000

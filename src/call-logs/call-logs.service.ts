@@ -24,6 +24,17 @@ import { createCallRecord, createLogEntry } from './call-record.factory';
 @Injectable()
 export class CallLogsService {
   private readonly logger = new Logger(CallLogsService.name);
+  /**
+   * The two fields appendLog needs, for calls this process is running. In
+   * Mongo, `findByCallId` loads the call AND every event row, so reading it on
+   * each append made every write O(events) and put several such reads on the
+   * turn's critical path. Cleared at finalize; a miss (e.g. a webhook for a
+   * call that already ended) falls back to the repository.
+   */
+  private readonly activeCalls = new Map<
+    string,
+    { roomName: string; participantId?: string }
+  >();
 
   constructor(
     @Inject(CALL_LOGS_REPOSITORY)
@@ -40,10 +51,17 @@ export class CallLogsService {
     metadata?: Record<string, string | number | boolean>,
   ): Promise<CallRecord> {
     const existing = await this.repository.findByCallId(callId);
-    if (existing) return existing;
+    if (existing) {
+      this.activeCalls.set(callId, {
+        roomName: existing.roomName,
+        participantId: existing.participantId,
+      });
+      return existing;
+    }
 
     const record = createCallRecord(callId, roomName, ownerId, participantId, agentId, agentSnapshot, metadata);
     await this.repository.create(record);
+    this.activeCalls.set(callId, { roomName, participantId });
     this.logger.log(`Initialized call log: ${callId} (room: ${roomName})`);
     return record;
   }
@@ -73,27 +91,40 @@ export class CallLogsService {
       error?: string;
       latencyMs?: number;
     },
-  ): Promise<CallLogEntry> {
-    // Internal, keyed by callId alone — no owner context available (or needed)
-    // mid-session; append is never exposed as a client-facing read.
-    const record = await this.repository.findByCallId(callId);
-    if (!record) {
-      throw new NotFoundException(`Call log not found: ${callId}`);
+  ): Promise<void> {
+    // Stamped before any await, so fire-and-forget appends keep call order.
+    const timestamp = Date.now();
+    // Never rejects. Most callers `void` this on the audio path, and on Node
+    // an unhandled rejection kills the process — one DB blip would end every
+    // live call. A lost log row is the right trade.
+    try {
+      // Internal, keyed by callId alone — no owner context available (or
+      // needed) mid-session; append is never exposed as a client-facing read.
+      const meta =
+        this.activeCalls.get(callId) ??
+        (await this.repository.findByCallId(callId));
+      if (!meta) {
+        this.logger.warn(`[${callId}] Dropped "${step}" log: unknown call`);
+        return;
+      }
+      const entry = createLogEntry({
+        callId,
+        timestamp,
+        roomName: data?.roomName ?? meta.roomName,
+        participantId: data?.participantId ?? meta.participantId,
+        step,
+        data: sanitizeLogData(step, data?.data),
+        error: data?.error,
+        latencyMs: data?.latencyMs,
+      });
+
+      await this.repository.appendLogEntry(callId, entry, data?.error);
+      this.logger.debug(`[${callId}] log: ${step}`);
+    } catch (err) {
+      this.logger.warn(
+        `[${callId}] Failed to write "${step}" log: ${(err as Error).message}`,
+      );
     }
-    const entry = createLogEntry({
-      callId,
-      roomName: data?.roomName ?? record.roomName,
-      participantId: data?.participantId ?? record.participantId,
-      step,
-      data: sanitizeLogData(step, data?.data),
-      error: data?.error,
-      latencyMs: data?.latencyMs,
-    });
-
-    await this.repository.appendLogEntry(callId, entry, data?.error);
-
-    this.logger.debug(`[${callId}] log: ${step}`);
-    return entry;
   }
 
   async updateLatencyMetrics(
@@ -104,6 +135,8 @@ export class CallLogsService {
   }
 
   async setParticipantId(callId: string, participantId: string): Promise<void> {
+    const meta = this.activeCalls.get(callId);
+    if (meta) meta.participantId = participantId;
     await this.repository.updateCall(callId, { participantId });
   }
 
@@ -139,6 +172,7 @@ export class CallLogsService {
     },
   ): Promise<void> {
     const endedAt = Date.now();
+    this.activeCalls.delete(callId);
     const record = await this.repository.findByCallId(callId);
     const durationMs = record ? endedAt - record.createdAt : 0;
     const status = hasErrors ? 'error' : 'completed';

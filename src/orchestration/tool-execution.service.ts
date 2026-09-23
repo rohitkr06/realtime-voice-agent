@@ -33,7 +33,7 @@ export class ToolExecutionService {
 
     if (!builtin && !isCustom) {
       const error = `Unknown tool: ${toolName}`;
-      await this.eventLogger.log(context.callId, 'tool_result', {
+      this.eventLogger.log(context.callId, 'tool_result', {
         roomName: context.roomName,
         data: { toolName, success: false, error },
       });
@@ -43,7 +43,7 @@ export class ToolExecutionService {
     const timeoutMs =
       this.configService.get<number>('orchestration.toolTimeoutMs') ?? 5000;
 
-    await this.eventLogger.log(context.callId, 'tool_call', {
+    this.eventLogger.log(context.callId, 'tool_call', {
       roomName: context.roomName,
       data: { toolName, args },
     });
@@ -72,7 +72,7 @@ export class ToolExecutionService {
           );
       const latencyMs = Date.now() - toolStart;
 
-      await this.eventLogger.log(context.callId, 'tool_result', {
+      this.eventLogger.log(context.callId, 'tool_result', {
         roomName: context.roomName,
         data: { toolName, success: true, output },
         latencyMs,
@@ -84,7 +84,7 @@ export class ToolExecutionService {
       const latencyMs = Date.now() - toolStart;
       this.logger.error(`[${context.callId}] Tool ${toolName} failed: ${error}`);
 
-      await this.eventLogger.log(context.callId, 'tool_result', {
+      this.eventLogger.log(context.callId, 'tool_result', {
         roomName: context.roomName,
         data: { toolName, success: false, error },
         error,

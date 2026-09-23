@@ -60,6 +60,8 @@ export default function AgentDetailPage() {
   const {
     agent,
     catalogue,
+    voiceCatalog,
+    voiceNotes,
     draft,
     toolDrafts,
     customTools,
@@ -267,7 +269,14 @@ export default function AgentDetailPage() {
               />
             )}
             {tab === 'prompt' && <PromptTab draft={draft} setField={setField} />}
-            {tab === 'voice' && <VoiceTab draft={draft} setField={setField} />}
+            {tab === 'voice' && (
+              <VoiceTab
+                draft={draft}
+                setField={setField}
+                catalog={voiceCatalog}
+                notes={voiceNotes}
+              />
+            )}
             {tab === 'tools' && (
               <ToolsTab
                 catalogue={catalogue}

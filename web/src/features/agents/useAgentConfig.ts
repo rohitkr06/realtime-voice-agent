@@ -16,7 +16,10 @@ import {
   type AgentToolAssignment,
   type CatalogueTool,
   type CustomToolDefinition,
+  type VoiceCatalog,
+  type VoiceConfig,
 } from '@/lib/api/agents';
+import { reconcileDraftVoice, useVoiceCatalog } from './voice-catalog';
 
 export interface ToolDraft {
   enabled: boolean;
@@ -37,10 +40,12 @@ export interface AgentDraft {
   greeting: string;
   sttProvider: string;
   llmProvider: string;
-  ttsProvider: string;
-  voiceId: string;
-  /** Empty string = server default (1.0x). Stored as text like every other draft field. */
-  voiceSpeed: string;
+  /**
+   * Provider + voice + model + tuning as one object, mirroring what the API
+   * stores. Kept whole rather than split into sibling text fields so the form
+   * can never hold a voice that belongs to a different provider.
+   */
+  voice: VoiceConfig;
   language: string;
   phoneNumber: string;
   /** One topic per line. Empty = no restriction. */
@@ -56,9 +61,7 @@ const EMPTY_DRAFT: AgentDraft = {
   greeting: '',
   sttProvider: '',
   llmProvider: '',
-  ttsProvider: '',
-  voiceId: '',
-  voiceSpeed: '',
+  voice: { provider: '', voiceId: '' },
   language: '',
   phoneNumber: '',
   disallowedTopics: '',
@@ -73,9 +76,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
     greeting: agent.greeting ?? '',
     sttProvider: agent.defaultProviders?.stt ?? '',
     llmProvider: agent.defaultProviders?.llm ?? '',
-    ttsProvider: agent.defaultProviders?.tts ?? '',
-    voiceId: agent.voiceId ?? '',
-    voiceSpeed: agent.voiceSpeed !== undefined ? String(agent.voiceSpeed) : '',
+    voice: agent.voice ?? { provider: '', voiceId: '' },
     language: agent.language ?? '',
     phoneNumber: agent.phoneNumber ?? '',
     disallowedTopics: (agent.disallowedTopics ?? []).join('\n'),
@@ -92,6 +93,12 @@ function draftFromAgent(agent: Agent): AgentDraft {
 export function useAgentConfig(agentId: string) {
   const [agent, setAgent] = useState<Agent | null>(null);
   const [catalogue, setCatalogue] = useState<CatalogueTool[]>([]);
+  const voiceCatalog = useVoiceCatalog();
+  /** setField runs inside a state updater, where it can't read render state. */
+  const catalogRef = useRef<VoiceCatalog | null>(null);
+  catalogRef.current = voiceCatalog;
+  /** What the last reconciliation changed — shown so resets aren't silent. */
+  const [voiceNotes, setVoiceNotes] = useState<string[]>([]);
   const [draft, setDraft] = useState<AgentDraft>(EMPTY_DRAFT);
   const [toolDrafts, setToolDrafts] = useState<Record<string, ToolDraft>>({});
   const [customTools, setCustomTools] = useState<CustomToolEntry[]>([]);
@@ -161,8 +168,24 @@ export function useAgentConfig(agentId: string) {
     void load();
   }, [load]);
 
+  /**
+   * Changing the TTS provider, model or language can invalidate the selected
+   * voice, so those edits run through the catalogue instead of being stored
+   * verbatim — otherwise the form would show a voice the provider can't speak.
+   * The server re-runs its own rules on save and its answer wins.
+   */
   const setField = useCallback(<K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => {
-    setDraft((prev) => ({ ...prev, [key]: value }));
+    setDraft((prev) => {
+      const next = { ...prev, [key]: value };
+      if (key !== 'voice' && key !== 'language') return next;
+      const { voice, notes } = reconcileDraftVoice(
+        catalogRef.current,
+        next.voice,
+        next.language || undefined,
+      );
+      setVoiceNotes(notes);
+      return { ...next, voice };
+    });
   }, []);
 
   const setToolEnabled = useCallback((toolName: string, enabled: boolean) => {
@@ -196,8 +219,12 @@ export function useAgentConfig(agentId: string) {
   );
 
   const isDirty = useMemo(() => {
-    const agentChanged = (Object.keys(draft) as (keyof AgentDraft)[]).some(
-      (k) => draft[k] !== baseline.current[k],
+    const agentChanged = (Object.keys(draft) as (keyof AgentDraft)[]).some((k) =>
+      // `voice` is an object and setField always replaces it, so identity
+      // comparison would report a change even when nothing moved.
+      k === 'voice'
+        ? JSON.stringify(draft.voice) !== JSON.stringify(baseline.current.voice)
+        : draft[k] !== baseline.current[k],
     );
     if (agentChanged) return true;
     if (JSON.stringify(toolDrafts) !== JSON.stringify(toolBaseline.current)) return true;
@@ -222,10 +249,8 @@ export function useAgentConfig(agentId: string) {
         defaultProviders: {
           stt: draft.sttProvider || undefined,
           llm: draft.llmProvider || undefined,
-          tts: draft.ttsProvider || undefined,
         },
-        voiceId: draft.voiceId || undefined,
-        voiceSpeed: draft.voiceSpeed ? Number(draft.voiceSpeed) : undefined,
+        voice: draft.voice.provider ? draft.voice : undefined,
         language: draft.language || undefined,
         phoneNumber: draft.phoneNumber || undefined,
         disallowedTopics: draft.disallowedTopics
@@ -355,6 +380,8 @@ export function useAgentConfig(agentId: string) {
   return {
     agent,
     catalogue,
+    voiceCatalog,
+    voiceNotes,
     draft,
     toolDrafts,
     customTools,

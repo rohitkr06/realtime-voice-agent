@@ -8,7 +8,18 @@ import {
   Put,
   Query,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Throttle } from '@nestjs/throttler';
 import { AgentsService } from './agents.service';
+import {
+  DEFAULT_LANGUAGE,
+  DEFAULT_TTS_PROVIDER,
+  LANGUAGES,
+  LLM_PROVIDERS,
+  STT_PROVIDERS,
+  TTS_CATALOG,
+  type VoiceCatalogPayload,
+} from '../tts/voice-catalog';
 import { ToolExecutionService } from '../orchestration/tool-execution.service';
 import { CustomHttpToolService } from '../orchestration/tools/custom/custom-http-tool.service';
 import {
@@ -32,7 +43,28 @@ export class AgentsController {
     private readonly agentsService: AgentsService,
     private readonly toolExecution: ToolExecutionService,
     private readonly customHttpTool: CustomHttpToolService,
+    private readonly configService: ConfigService,
   ) {}
+
+  /**
+   * Provider/voice/language metadata for the agent config UI. Static apart
+   * from the server defaults, so the web app fetches it once per page load.
+   */
+  @Get('voice-catalog')
+  getVoiceCatalog(): VoiceCatalogPayload {
+    return {
+      tts: TTS_CATALOG,
+      stt: STT_PROVIDERS,
+      llm: LLM_PROVIDERS,
+      languages: LANGUAGES,
+      defaults: {
+        stt: this.configService.get<string>('providers.stt') ?? 'deepgram',
+        llm: this.configService.get<string>('providers.llm') ?? 'openai',
+        tts: this.configService.get<string>('providers.tts') ?? DEFAULT_TTS_PROVIDER,
+        language: DEFAULT_LANGUAGE,
+      },
+    };
+  }
 
   @Get('tools/catalogue')
   getCatalogue(@Query('all') all?: string) {
@@ -139,8 +171,19 @@ export class AgentsController {
    * generic executor directly (no persistence, no call log). Returns a safe
    * success/error envelope so the UI can preview the request.
    */
+  // @CurrentUser is not used for scoping here (there is nothing stored to
+  // scope to) but it is required: this route makes an arbitrary outbound HTTP
+  // request and returns the body, so it must never be reachable without an
+  // identity to attribute and rate-limit.
+  // Tightly limited on top of the global cap: this is the one route that
+  // makes an arbitrary outbound request on demand, so it is also the natural
+  // probe for scanning internal infrastructure if the SSRF guard ever regresses.
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
   @Post('agents/tools/custom/test')
-  async testCustomTool(@Body() dto: TestCustomToolDto) {
+  async testCustomTool(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: TestCustomToolDto,
+  ) {
     let def: CustomHttpToolDefinition;
     try {
       def = this.agentsService.normalizeCustomTool('preview_tool', {
@@ -153,7 +196,7 @@ export class AgentsController {
 
     try {
       const output = await this.customHttpTool.execute(def, dto.args ?? {}, {
-        callId: `custom-tool-preview-${Date.now()}`,
+        callId: `custom-tool-preview-${user.userId}-${Date.now()}`,
         roomName: 'tool-test',
         dynamicVariables: {},
         metadata: { test: true },

@@ -42,11 +42,18 @@ function toDelta(current: number | undefined, baseline: number | null | undefine
  * total is outside "good", since a healthy turn has nothing to flag. */
 function buildInsight(stages: StageDef[], total: StageDef | undefined): string | null {
   if (!total?.value || latencyState(total.value) === 'good') return null;
-  const contributors = stages.filter((s) => s.label !== 'End to end' && s.value != null);
+  // Only the stages that actually gate time-to-first-audio are valid
+  // "contributors" — the full-reply LLM duration overlaps with (and can
+  // exceed) end-to-end once sentence streaming is in play, so it's excluded
+  // here rather than misattributed as the cause of a slow first response.
+  const contributors = stages.filter(
+    (s) => (s.label === 'STT' || s.label === 'LLM first token' || s.label === 'TTS') && s.value != null,
+  );
   if (contributors.length === 0) return null;
   const biggest = contributors.reduce((a, b) => ((b.value ?? 0) > (a.value ?? 0) ? b : a));
-  const name = biggest.label === 'TTS' ? 'Speech synthesis' : biggest.label === 'LLM' ? 'Model response' : 'Speech recognition';
-  return `Total response time averaged ${formatLatencyMs(total.value)}. ${name} is the largest contributor.`;
+  const name =
+    biggest.label === 'TTS' ? 'Speech synthesis' : biggest.label === 'LLM first token' ? 'Model response' : 'Speech recognition';
+  return `This turn's response took ${formatLatencyMs(total.value)} (time to first audio). ${name} is the largest contributor.`;
 }
 
 export function CallPerformance({
@@ -69,25 +76,32 @@ export function CallPerformance({
       tip: 'Speech-to-text finalization after user speech end',
     },
     {
-      label: 'LLM',
+      label: 'LLM first token',
+      provider: agentSnapshot?.llmModel ?? agentSnapshot?.llmProvider,
+      value: metrics.llmTimeToFirstTokenMs,
+      max: 2000,
+      tip: 'Time from request start to the model streaming its first token — the real driver of when speech can start',
+    },
+    {
+      label: 'LLM full reply',
       provider: agentSnapshot?.llmModel ?? agentSnapshot?.llmProvider,
       value: metrics.llmLatencyMs,
       max: 3000,
-      tip: 'Model time from request start to completion',
+      tip: 'Full turn duration: model generation (all sentences), tool calls, and the guardrail check — not model-only time. With sentence streaming, audio can start before this finishes, so it can exceed "End to end".',
     },
     {
       label: 'TTS',
       provider: agentSnapshot?.ttsProvider,
       value: metrics.ttsLatencyMs,
       max: 1000,
-      tip: 'Text-to-speech synthesis duration',
+      tip: 'Synthesis time for whatever was still pending after the model finished — earlier sentences may have already been synthesized and spoken while the model kept generating',
     },
     {
       label: 'End to end',
-      provider: 'median turn',
+      provider: 'time to first audio',
       value: metrics.totalResponseLatencyMs,
       max: 4000,
-      tip: 'End-to-end response latency for the turn',
+      tip: 'Time from user speech end to the first audio the caller heard — the number that actually reflects perceived responsiveness',
     },
   ].filter((s) => s.value != null);
 

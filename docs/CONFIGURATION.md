@@ -1,0 +1,95 @@
+# Configuration reference
+
+Backend settings are environment variables, read in
+[src/config/configuration.ts](../src/config/configuration.ts) (plus `NODE_ENV` and
+`ALLOW_UNAUTHENTICATED_MEMORY_MODE` in `main.ts`). `.env` is loaded by `dotenv/config` at the top of
+`main.ts`, before any module is imported. That ordering matters: `isMongoPersistence()` is evaluated
+while `@Module` decorators are being defined.
+
+## Backend
+
+### Core
+
+| Variable | Default | Notes |
+|---|---|---|
+| `PORT` | `3000` | |
+| `NODE_ENV` | — | With `production`, the server refuses to boot in memory mode. |
+| `PERSISTENCE_PROVIDER` | `memory` | `memory` = no auth, no persistence. `mongodb` = accounts + persistence. Decided once per process. |
+| `ALLOW_UNAUTHENTICATED_MEMORY_MODE` | — | `true` skips the production refusal. Only for throwaway environments. |
+| `MONGODB_URI` | — | Required when `PERSISTENCE_PROVIDER=mongodb`. |
+| `MONGODB_DB_NAME` | `livekit_voice_agent` | |
+| `JWT_SECRET` | — | Required in Mongo mode. Signs 30-day tokens. **Not checked for strength.** |
+| `ENCRYPTION_KEY` | — | Required in Mongo mode. 32 bytes (64 hex chars or base64). Encrypts BYOK keys. |
+
+### LiveKit and telephony
+
+| Variable | Default | Notes |
+|---|---|---|
+| `LIVEKIT_URL` | — | `wss://<project>.livekit.cloud`. Required. |
+| `LIVEKIT_API_KEY` / `LIVEKIT_API_SECRET` | — | Required. Also used to verify webhook signatures. |
+| `LIVEKIT_SIP_TRUNK_ID` | — | Inbound trunk that purchased numbers get attached to. |
+| `LIVEKIT_WEBHOOK_SECRET` | — | **Unused.** Read into config, never consumed. |
+| `LIVEKIT_SIP_ENABLED` | `false` | **Unused** in the call path (only exposed by `getSipConfig`, which nothing calls). |
+| `LIVEKIT_SIP_DISPATCH_RULE_ID` | — | **Unused** at runtime. Written by `setup:telephony` for reference. |
+| `LIVEKIT_SIP_PHONE_NUMBER_MAP` | `{}` | **Dead.** Routing is by the agent's `phoneNumber` in the DB. Numbers with no agent are dropped. |
+| `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | — | Number search, purchase and release, plus `setup:telephony`. |
+| `TWILIO_TRUNK_SID` | — | Elastic SIP trunk that purchased numbers get attached to. |
+
+### Providers (operator keys; tenants can override with BYOK)
+
+| Variable | Default | Notes |
+|---|---|---|
+| `DEFAULT_STT_PROVIDER` | `deepgram` | `deepgram` \| `pyai` |
+| `DEFAULT_LLM_PROVIDER` | `openai` | `openai` \| `claude` |
+| `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai`. Also the second link in the TTS fallback chain. |
+| `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). |
+
+### Conversation behaviour
+
+| Variable | Default | Notes |
+|---|---|---|
+| `BARGE_IN_ENABLED` | `false` | Off = half-duplex: caller audio is ignored while the agent speaks, and per-agent `interruptionSensitivity` has **no effect**. |
+| `BARGE_IN_MIN_VOICE_MS` | `300` | Speech duration needed to confirm an interruption. |
+| `BARGE_IN_START_HOLDOFF_MS` | `400` | Can't interrupt within this long after the agent starts speaking. |
+| `BARGE_IN_BACKOFF_MS` | `700` | Agent stays silent this long after being interrupted. |
+| `NOISE_GATE_ENABLED` | `true` | Adaptive RMS gate before STT. |
+| `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. |
+| `MAX_HISTORY_MESSAGES` | `40` | Sliding window on the LLM context, not counting the system prompt. Applied in `PromptBuilderService`, and always starts on a user message. `0` disables it. |
+| `MAX_SESSIONS_PER_OWNER` | `10` | Concurrent calls per account (in-process counter). |
+| `ORCHESTRATION_MAX_TOOL_LOOPS` | `3` | LLM↔tool rounds per turn. |
+| `ORCHESTRATION_TOOL_TIMEOUT_MS` | `12000` | Per built-in tool call. |
+| `ORCHESTRATION_FALLBACK_RESPONSE` | "I'm sorry, I had trouble…" | Spoken when orchestration throws. |
+
+### Tools
+
+| Variable | Default | Notes |
+|---|---|---|
+| `WEB_SEARCH_PROVIDER` | `tavily` | `tavily` \| `brave` |
+| `TAVILY_API_KEY` / `BRAVE_SEARCH_API_KEY` | — | |
+| `CUSTOM_TOOL_ALLOWED_HOSTS` | — | Comma-separated host allowlist for custom HTTP tools. When empty, a private/reserved-range denylist applies instead. **Set this for untrusted tenants**: the denylist doesn't stop DNS rebinding. |
+
+### Scripts only
+
+| Variable | Used by |
+|---|---|
+| `SAMPLE_OWNER_ID` | `npm run seed`: which account owns the sample calls. |
+
+## Frontend (`web/.env.local`)
+
+| Variable | Notes |
+|---|---|
+| `BACKEND_URL` | Server-side only. Base URL of the NestJS API. |
+| `NEXT_PUBLIC_APP_NAME` | Display name (default `Aria`). |
+
+## Hard-coded values worth knowing
+
+These are not configurable today. Change them in code:
+
+- LLM models: `gpt-4.1-nano`, `claude-haiku-4-5-20251001`. Deepgram model: `nova-2`.
+- Endpointing fast-confirm: 250 ms ([provider-endpointing.strategy.ts](../src/voice-agent/turn-strategies/provider-endpointing.strategy.ts)).
+- LiveKit agent audio queue: 30 s. Output sample rate 24 kHz, STT input 16 kHz.
+- Room `emptyTimeout` 300 s, `maxParticipants` 20.
+- Guardrail spoken-length cap: 500 characters.
+- Streaming idle timeout: 15 s without data aborts an LLM/TTS body (`STREAM_IDLE_TIMEOUT_MS` in `read-body-chunks.ts`).
+- `end_call` waits at most 15 s for the farewell to finish playing.
+- Throttling: 120 req/min per IP globally, signup 5/hour, login 10/min, custom-tool preview 20/min.

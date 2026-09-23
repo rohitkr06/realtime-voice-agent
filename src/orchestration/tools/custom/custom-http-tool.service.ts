@@ -15,6 +15,22 @@ import {
   validateArgs,
 } from './custom-tool.util';
 
+/** Redirect statuses a browser/fetch would follow. */
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
+const MAX_REDIRECTS = 3;
+/** Never carried across an origin boundary on a redirect. */
+const AUTH_HEADERS = new Set(['authorization', 'proxy-authorization', 'cookie']);
+
+function stripAuthHeaders(
+  headers: Record<string, string>,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(headers).filter(
+      ([name]) => !AUTH_HEADERS.has(name.toLowerCase()),
+    ),
+  );
+}
+
 /**
  * Generic executor for user-defined HTTP tools. Given a stored definition + the
  * arguments the model produced, it builds and sends the request, normalizes the
@@ -81,7 +97,7 @@ export class CustomHttpToolService {
       : controller.signal;
     let response: Response;
     try {
-      response = await fetch(url, {
+      response = await this.fetchFollowingSafeRedirects(url, {
         method: def.method,
         headers,
         body,
@@ -109,6 +125,72 @@ export class CustomHttpToolService {
     }
 
     return this.normalizeResult(def, parsed, response.status);
+  }
+
+  /**
+   * `fetch` with redirects followed BY HAND so every hop is re-validated.
+   *
+   * Node's fetch defaults to `redirect: 'follow'`, which silently made the
+   * SSRF guard decorative: only the first URL was ever checked, so a tool
+   * pointed at an attacker-controlled public host that answered
+   * `302 Location: http://169.254.169.254/...` would fetch cloud instance
+   * credentials and hand the body straight back to the caller.
+   *
+   * Auth headers are dropped on a cross-origin hop so a redirect can't
+   * exfiltrate the tool's own credentials to a third party.
+   */
+  private async fetchFollowingSafeRedirects(
+    startUrl: URL,
+    init: {
+      method: string;
+      headers: Record<string, string>;
+      body?: string;
+      signal: AbortSignal;
+    },
+  ): Promise<Response> {
+    let url = startUrl;
+    let headers = init.headers;
+    let method = init.method;
+    let body = init.body;
+
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop += 1) {
+      const response = await fetch(url, {
+        method,
+        headers,
+        body,
+        signal: init.signal,
+        redirect: 'manual',
+      });
+
+      if (!REDIRECT_STATUSES.has(response.status)) return response;
+
+      const location = response.headers.get('location');
+      if (!location) return response; // A redirect with nowhere to go.
+
+      if (hop === MAX_REDIRECTS) {
+        throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);
+      }
+
+      const next = new URL(location, url);
+      // The whole point: same guard, every hop.
+      assertUrlAllowed(next.toString(), this.allowedHosts());
+
+      if (next.origin !== url.origin) {
+        headers = stripAuthHeaders(headers);
+      }
+      // 303, and 301/302 on POST, become GET without a body — matching what
+      // every real client does, so tools behave the way their authors expect.
+      if (
+        response.status === 303 ||
+        ((response.status === 301 || response.status === 302) && method === 'POST')
+      ) {
+        method = 'GET';
+        body = undefined;
+      }
+      url = next;
+    }
+
+    throw new Error(`Too many redirects (>${MAX_REDIRECTS})`);
   }
 
   // ── request building ──────────────────────────────────────────────────────

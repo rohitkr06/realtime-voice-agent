@@ -1,0 +1,282 @@
+# Known issues
+
+Verified against the code on 2026-09-23. Every entry has evidence (`file:line`) so it can be
+re-checked. Line numbers drift as the code changes, so search for the quoted symbol when they do.
+Severity:
+
+- **P0**: breaks calls or can take the service down under normal use.
+- **P1**: must fix before calling this production.
+- **P2**: quality, parity or hygiene.
+
+Status tags: **[OPEN]**, **[FIXED <date>]**. When you fix an item, update its entry here and
+[ROADMAP.md](ROADMAP.md).
+
+Earlier security findings (SSRF, cross-tenant session control, unauthenticated default, secrets in
+logs, webhook blocked by auth, and others) were fixed on 2026-09-20. They're recorded in
+[docs/AUDIT.md](docs/AUDIT.md) §4 and not repeated here.
+
+---
+
+## Latency
+
+**L1 · MongoDB writes block the critical path, and every log write reads the whole call first** — P0 [FIXED 2026-09-23, residual below]
+`CallLogsService.appendLog` calls `repository.findByCallId` just to read `roomName` and
+`participantId` ([call-logs.service.ts:79](src/call-logs/call-logs.service.ts#L79)). In Mongo, that
+loads the call **and every event row for the call, sorted**
+([mongo-call-logs.repository.ts:54-65](src/persistence/mongo/mongo-call-logs.repository.ts#L54-L65)).
+So each write costs 3 round-trips plus O(events), and a call costs O(n²) overall. Between
+end-of-turn and the LLM request, the turn awaits `user_turn_end`
+([voice-agent.service.ts:1563](src/voice-agent/voice-agent.service.ts#L1563)), then
+`conversationState.getOrCreate` + `save`, then `orchestration_start` and `prompt_built`
+([orchestrator.service.ts:91-135](src/orchestration/orchestrator.service.ts#L91-L135)). That's about
+12 round-trips and 3 full event loads, and it grows as the call goes on. Tool turns add more before
+TTS starts. None of it shows up in `llmTimeToFirstTokenMs`, because `llm_start` is recorded before
+these awaits.
+**Fix:** `CallLogsService` caches `roomName`/`participantId` for live calls, so appends are one
+insert plus one update, with no reads. Log writes in the turn loop and orchestrator are
+fire-and-forget, timestamped synchronously so order is kept. The pre-LLM conversation-state save is
+gone. What's left on the path: `conversationState.getOrCreate` (findOne + updateOne).
+*Residual:* `LivekitService.routeWebhookEvent` still does `getByRoomName` → full event load on every
+webhook (off the audio path).
+
+**L2 · New Cartesia WebSocket (TCP+TLS+upgrade) for every sentence** — P1 [OPEN]
+[cartesia-tts.provider.ts:97](src/tts/providers/cartesia-tts.provider.ts#L97). Cartesia supports
+multiple `context_id`s on one socket. A per-call pooled socket would take the handshake out of
+every sentence's time-to-first-byte.
+
+**L3 · Turn detection is purely acoustic** — P1 [OPEN]
+Deepgram `nova-2` `endpointing=200` plus a fixed 250 ms confirm
+([provider-endpointing.strategy.ts:12](src/voice-agent/turn-strategies/provider-endpointing.strategy.ts#L12)).
+There's no semantic end-of-turn model, so mid-sentence pauses ("my number is… 555…") trigger early
+replies. Competitors use a turn-detector model (LiveKit's turn detector, Deepgram Flux, Vapi smart
+endpointing).
+
+**L4 · LLM model hard-coded per provider** — P2 [OPEN]
+`gpt-4.1-nano` ([openai-llm.provider.ts:69](src/llm/providers/openai-llm.provider.ts#L69)) and
+`claude-haiku-4-5` ([claude-llm.provider.ts:30](src/llm/providers/claude-llm.provider.ts#L30)).
+Agents can't trade latency for quality.
+
+**L5 · Guardrail LLM classifier runs inline** — P2 [OPEN]
+When a reply matches a risk regex, a full, non-streaming LLM call runs before the reply is spoken
+([guardrail.service.ts:84-90](src/orchestration/guardrail.service.ts#L84-L90)). It has no timeout
+of its own and uses the operator's key, not BYOK.
+
+## Turn-taking and conversation quality
+
+**T1 · Barge-in is off by default, and the per-agent setting silently does nothing** — P2 [OPEN: code default only]
+*Status 2026-09-23:* the running deployment sets `BARGE_IN_ENABLED=true`, so this only affects
+fresh installs that copy `.env.example`. Consider flipping the code default to `true`.
+`BARGE_IN_ENABLED` defaults to `false` ([configuration.ts:98](src/config/configuration.ts#L98)).
+While the agent speaks, caller audio isn't even sent to STT
+([voice-agent.service.ts:813](src/voice-agent/voice-agent.service.ts#L813)). The agent studio still
+exposes "interruption sensitivity", which only takes effect when the global flag is on. Every
+competitor ships barge-in on by default. It was turned off because of false triggers from noise;
+the noise gate and the "needs a transcript" rule added since are aimed at exactly that.
+
+**T2 · The LLM's memory of an interrupted reply is wrong** — P1 [FIXED 2026-09-23]
+**Fix:** when a turn's abort fires, `VoiceAgentService` records the words the caller actually heard
+(the revealed caption: word-exact with Cartesia timestamps, up to one sentence generous for other
+providers) as `pendingReconcile`. The next turn passes it to the orchestrator, which rewrites the
+committed reply to `<heard> [interrupted by caller]`, or removes it if nothing was heard, via
+[reconcile-turn.ts](src/orchestration/reconcile-turn.ts). Tool calls and results are kept. Turns of
+one call are now serialized in `OrchestratorService.handleUserTurn`, so an aborted turn's save can
+no longer overwrite its successor. The fix-up only applies to a turn that actually committed.
+*Known gap:* a reply that was capped or blocked mid-stream (Q2) is committed as the orchestrator's
+full-text result, not the exact spoken sentences. Original issue:
+The orchestrator appends the **full** reply to `state.llmMessages`
+([orchestrator.service.ts:322](src/orchestration/orchestrator.service.ts#L322)) before any audio
+plays. After a barge-in, the model believes it said everything. The `[interrupted]` markers are
+written to `session.conversationHistory`
+([voice-agent.service.ts:1972](src/voice-agent/voice-agent.service.ts#L1972)), which is never sent
+to the LLM. The caption scheduler already knows the words that were actually heard.
+
+**T3 · The history window doesn't bound what the LLM sees** — P1 [FIXED 2026-09-23]
+`trimConversationHistory` trimmed `session.conversationHistory`. The prompt is built from
+`state.llmMessages`, which grew without bound, so `MAX_HISTORY_MESSAGES` had no effect on cost or
+context length. **Fix:** `windowHistory()` in
+[prompt-builder.service.ts](src/orchestration/prompt-builder.service.ts) applies the window where
+the prompt is built, and cuts at a user message so a tool result is never orphaned. The dead trim
+is removed.
+
+**T4 · `end_call` cuts off the goodbye** — P1 [FIXED 2026-09-23]
+Streaming TTS returns once the audio is *queued*. `stopSession` then ran immediately and
+`stopPlayback` cleared the queue, so the farewell was truncated. **Fix:** the context records
+`agentSpeechEndsAtMs` (the computed real end of playback), and the `end_call` branch waits for it
+(capped at 15 s) before hanging up. *Not covered by an automated test:* `voice-agent.service.ts` has
+no harness yet (D1). Verify by ear.
+
+**T5 · A speculative turn can talk over the caller and swallow the rest of their sentence** — P1 [FIXED 2026-09-23]
+**Fix:** an interim transcript with words while a speculative turn is in flight, and before it
+speaks, cancels that turn (generation bump + abort). The partial user message is dropped from
+history, because the next turn carries the full utterance. A speculative turn confirmed by the
+real turn-complete is never dropped. A bare `speech_start` doesn't cancel, since noise trips it too.
+Original issue:
+`triggerSpeculativeTurn` ([voice-agent.service.ts:1625](src/voice-agent/voice-agent.service.ts#L1625))
+starts the LLM when `speech_final` arrives. If the caller keeps talking during the 250 ms confirm
+window, nothing cancels the speculative run. With barge-in off, once it starts speaking, the
+caller's continuation is dropped (audio isn't forwarded, and `onUserTurnComplete` returns while the
+agent is speaking, [:1581](src/voice-agent/voice-agent.service.ts#L1581)). It also leaves a
+duplicate user message in `llmMessages`.
+
+**T6 · No idle or silence handling** — P2 [OPEN]
+There's no "are you still there?" reprompt and no hang-up after N seconds of silence. A silent phone
+line holds a concurrency slot until the 60-minute cap.
+
+**T7 · Audio spoken during an STT reconnect is lost** — P2 [OPEN]
+[deepgram-stt.provider.ts:237-244](src/stt/providers/deepgram-stt.provider.ts#L237-L244) (marked
+`ponytail:`). A small ring buffer, replayed on reconnect, would fix it.
+
+**T8 · Missing call-control features**: call transfer, DTMF, voicemail/IVR detection,
+backchanneling, outbound calls, multi-agent handoff. See [docs/AUDIT.md](docs/AUDIT.md) §3. — P2 [OPEN]
+
+## Reliability
+
+**R1 · A MongoDB error in a fire-and-forget log write can crash the process** — P0 [FIXED 2026-09-23]
+About ten `void this.callLogsService.appendLog(...)` calls had no `.catch`. On Node ≥15, an
+unhandled rejection terminates the process, so one DB blip during an `stt_event` write would drop
+**every live call** on the instance. **Fix:** `appendLog` never rejects. Failures are logged and
+dropped ([call-logs.service.spec.ts](src/call-logs/call-logs.service.spec.ts)).
+
+**R2 · A stalled LLM or TTS stream hangs the turn forever** — P1 [FIXED 2026-09-23]
+`fetchWithRetry` clears its timeout once headers arrive, so a body that stopped sending tokens was
+never aborted. **Fix:** `readWithIdleTimeout` (15 s of silence → cancel + reject) inside
+`readBodyChunks` and `readSseLines`, which every streaming LLM and HTTP-TTS provider uses. A stalled
+LLM now yields the fallback response, and a stalled TTS goes to the fallback chain. Cartesia has
+its own 20 s cap.
+
+**R3 · `/session/start` reports success before the agent has validated anything** — P1 [FIXED 2026-09-23 (backend); frontend part OPEN]
+A missing provider key, the concurrency limit or a bad agent id failed only in the server log while
+the browser joined an empty room. **Fix:** `VoiceAgentService.prepareSession` does all validation
+without side effects, and `SessionService` awaits it before minting a token, so these come back as a
+4xx with the reason, which the console already displays (e2e-tested). The same change moved the
+concurrency `acquire` after `initCall` and made a failed room join run the full `stopSession`
+teardown (the slot and call record used to leak). *Still open:* the voice console has no timeout if
+the agent never joins for other reasons (LiveKit outage mid-bring-up).
+
+**R4 · Deploys and crashes leave calls `in_progress` forever** — P1 [PARTLY FIXED 2026-09-23]
+**Fix (deploys):** `VoiceAgentService.beforeApplicationShutdown` publishes a notice to each caller
+and ends every live call through `stopSession`, so records are finalized with an error reason before
+Mongo disconnects. *Still open (crashes):* after a hard crash, call records stay `in_progress`. The
+orphan sweeper archives *conversations* but not *call records*
+([conversation-cleanup.service.ts:40](src/orchestration/conversation-cleanup.service.ts#L40)).
+Needs a boot-time sweep for `in_progress` calls older than `MAX_CALL_DURATION_MS`.
+
+**R5 · No LLM or STT fallback** — P1 [OPEN]
+TTS has a fallback chain ([tts-fallback.ts](src/voice-agent/tts-fallback.ts)). An LLM outage
+speaks the fallback sentence every turn. An STT outage ends the call after 5 reconnects.
+
+**R6 · A missing provider key produces fake output instead of an error** — P2 [OPEN]
+Adapters return a canned transcript, a canned reply or silent audio when they have no key
+([deepgram-stt.provider.ts:20-25](src/stt/providers/deepgram-stt.provider.ts#L20-L25),
+[openai-llm.provider.ts:55-64](src/llm/providers/openai-llm.provider.ts#L55-L64)).
+`assertProvidersConfigured` blocks the obvious case, but the fallback chain can still land on a
+keyless provider and speak silence.
+
+## Scalability
+
+**S1 · Single-process only** — P1 [OPEN]
+Live sessions, RTC connections, turn detection, latency, cost, recordings, the concurrency counter
+and rate limits all live in process maps. Scaling out needs: (a) LiveKit webhooks routed to the
+instance that owns the room, (b) shared concurrency and rate-limit counters (Redis), and
+(c) ideally, moving the agent into LiveKit Agents workers dispatched per room. Deploys also drop
+every live call (R4).
+
+**S2 · Recordings buffer the whole call in RAM and write to local disk** — P1 [OPEN]
+[recording.service.ts:63-92](src/recording/recording.service.ts#L63-L92). That's about 32 KB/s of
+caller audio plus 48 KB/s of agent audio, up to ~290 MB for a 60-minute call, held until the call
+ends and then mixed into one more buffer. Files go to `./recordings`
+([:129](src/recording/recording.service.ts#L129)), which is lost on container restart and not shared
+across replicas. LiveKit Egress to S3/GCS is the standard fix.
+
+**S3 · No retention on `call_events`, `calls`, recordings** — P2 [OPEN]
+About 20 event rows per turn, kept forever. No TTL index.
+
+## Security and privacy
+
+**X1 · DNS rebinding bypasses the custom-tool SSRF denylist** — P1 [OPEN]
+Hostnames are checked, but the resolved IP isn't pinned
+([custom-tool.util.ts](src/orchestration/tools/custom/custom-tool.util.ts)).
+`CUSTOM_TOOL_ALLOWED_HOSTS` is the real defence. Set it for untrusted tenants.
+
+**X2 · Tokens and secrets** — P2 [OPEN]: JWTs last 30 days and can't be revoked (no `jti`, no
+refresh, no invalidation on password change). `JWT_SECRET` strength isn't checked. BYOK ciphertext
+has no AAD binding it to a user (docs/AUDIT.md P2-3, P2-4).
+
+**X3 · Conversation state stores custom-tool secrets unmasked** — P2 [OPEN]
+`toolConfigs` is persisted on `conversations`
+([mongo-conversation-state.repository.ts:94](src/persistence/mongo/mongo-conversation-state.repository.ts#L94)).
+
+**X4 · Legacy `POST /voice-agent/start` accepts any room name and a raw config** — P2 [FIXED 2026-09-23]
+**Fix:** `VoiceAgentController` (both `POST /voice-agent/start` and `GET /voice-agent/session/:room`)
+deleted, along with `StartVoiceAgentDto` and `getSessionWithLogs`. Neither the web app, the scripts
+nor the tests called them. Original issue:
+[voice-agent.controller.ts:13-25](src/voice-agent/voice-agent.controller.ts#L13-L25). An
+authenticated user can start an agent in a room the server didn't name (for example a SIP `call-*`
+room), with every registered tool enabled (no `agentId` → `enabledTools` undefined → all tools).
+The web app doesn't use it. Delete it.
+
+**X5 · PII in logs, no redaction or retention controls** — P2 [OPEN]
+Caller utterances and replies are logged at `info` level
+([voice-agent.service.ts:1719](src/voice-agent/voice-agent.service.ts#L1719),
+[orchestrator.service.ts:88](src/orchestration/orchestrator.service.ts#L88)). There's no PII
+scrubbing and no per-agent retention setting.
+
+**X6 · No `helmet`/CORS policy on the API, no security headers on the Next app** — P2 [OPEN]
+
+## Safety and prompt quality
+
+**Q1 · Every agent's system prompt tells the LLM to call `get_user_details`** — P1 [FIXED 2026-09-23]
+A hard-coded rule for the demo tool, added whether or not the tool was enabled. **Fix:** removed.
+The tool's own description says when to use it. **Fix:** removed.
+The tool's own description already says when to use it.
+
+**Q2 · Guardrails don't apply to streamed replies** — P1 [FIXED 2026-09-23, rule tier]
+**Fix:** `GuardrailService.checkRules` (synchronous: disallowed topics + jailbreak patterns) runs on
+every streamed sentence before TTS. On a hit, streaming stops, and the refusal line is queued after
+the sentences that already passed. The 500-character cap is enforced at sentence boundaries too.
+*Still not per-sentence:* the LLM advice classifier (too slow to run per sentence), which only
+applies to non-streamed (tool) replies. Original issue:
+Plain replies are spoken sentence by sentence as the LLM streams
+([voice-agent.service.ts:1946](src/voice-agent/voice-agent.service.ts#L1946)). The guardrail check
+([orchestrator.service.ts:298](src/orchestration/orchestrator.service.ts#L298)) runs on the full
+text **after** those sentences have been spoken, so disallowed topics, jailbreak patterns and the
+500-character cap only apply to tool turns. Only a leading `{`/`[` suppresses streaming. The fix is
+to run the cheap rule tier per sentence before `speakChunk`.
+
+**Q3 · A live prompt edit drops the language instruction** — P2 [OPEN]
+`startSession` appends "Always reply in <language>" to the prompt
+([voice-agent.service.ts:272-275](src/voice-agent/voice-agent.service.ts#L272-L275)).
+`updateSystemPrompt` replaces the whole prompt ([:610](src/voice-agent/voice-agent.service.ts#L610)).
+
+**Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [OPEN]
+There's no custom extraction, no success criteria, and no evals or simulation harness.
+
+## Observability and operations
+
+**O1 · No health or readiness endpoint** — P1 [FIXED 2026-09-23]
+**Fix:** `GET /health` (liveness) and `GET /health/ready` (503 unless MongoDB is connected). Both
+are public and unthrottled ([health.controller.ts](src/health.controller.ts), e2e-tested).
+
+**O2 · No metrics, tracing or error tracking** — P2 [OPEN]
+Logs are unstructured Nest logger lines. There's no Prometheus/OTel/Sentry, no per-stage latency
+histograms, and errors are free text (docs/AUDIT.md P2-10).
+
+**O3 · The latency metric flatters the numbers** — P2 [OPEN]
+`totalResponseLatencyMs` starts when `speech_final` arrives (already ≥200 ms after the caller
+stopped) and ends when audio is handed to LiveKit, not when it's heard. See ARCHITECTURE §6.
+
+## Testing and delivery
+
+**D1 · The call pipeline has no tests**: `voice-agent.service.ts` (≈2.1k lines), `livekit-rtc.service.ts`,
+`agents.service.ts` and auth are at 0% coverage — P1 [OPEN].
+
+**D2 · Lint backlog**: about 640 ESLint problems. CI runs lint in report-only mode (`|| true`) — P2 [OPEN].
+
+**D3 · No container or deploy artifacts** — P1 [PARTLY FIXED 2026-09-23]. A backend `Dockerfile`
+(node:22-slim, non-root, HEALTHCHECK, exec-form CMD so SIGTERM drains calls) is in place, and CI
+builds it on every PR. It was **not built locally** (no Docker daemon was available). Still missing:
+a web image (needs `output: 'standalone'`), a compose file, deploy manifests.
+
+**D4 · Dead configuration**: `LIVEKIT_WEBHOOK_SECRET`, `LIVEKIT_SIP_ENABLED`,
+`LIVEKIT_SIP_DISPATCH_RULE_ID` and `LIVEKIT_SIP_PHONE_NUMBER_MAP` are read but never affect behaviour
+(docs/CONFIGURATION.md) — P2 [OPEN].

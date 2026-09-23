@@ -1,6 +1,9 @@
+import { VoiceConfig } from '../../common/types/voice-config.types';
+
 export interface AgentDefaultProviders {
   stt?: string;
   llm?: string;
+  /** @deprecated The TTS provider lives on `voice.provider`. Read-only, for legacy records. */
   tts?: string;
 }
 
@@ -11,9 +14,9 @@ export interface AgentRecord {
   systemPrompt?: string;
   greeting?: string;
   defaultProviders?: AgentDefaultProviders;
-  voiceId?: string;
-  /** Playback speed multiplier (1.0 = normal). Provider-dependent range; see speed.util.ts. */
-  voiceSpeed?: number;
+  /** TTS provider + voice + model + tuning, reconciled against the voice catalog. */
+  voice?: VoiceConfig;
+  /** ISO 639-1. Drives STT, TTS and an LLM prompt hint. */
   language?: string;
   /** Topics this agent must never discuss — enforced by GuardrailService and named in its system prompt. */
   disallowedTopics?: string[];
@@ -42,7 +45,10 @@ export interface CreateAgentInput {
   systemPrompt?: string;
   greeting?: string;
   defaultProviders?: AgentDefaultProviders;
+  voice?: Partial<VoiceConfig>;
+  /** @deprecated Folded into `voice` on write. */
   voiceId?: string;
+  /** @deprecated Folded into `voice.speed` on write. */
   voiceSpeed?: number;
   language?: string;
   disallowedTopics?: string[];
@@ -55,7 +61,10 @@ export interface UpdateAgentInput {
   systemPrompt?: string;
   greeting?: string;
   defaultProviders?: AgentDefaultProviders;
+  voice?: Partial<VoiceConfig>;
+  /** @deprecated Folded into `voice` on write. */
   voiceId?: string;
+  /** @deprecated Folded into `voice.speed` on write. */
   voiceSpeed?: number;
   language?: string;
   disallowedTopics?: string[];
@@ -77,9 +86,7 @@ export interface ResolvedAgentSessionConfig {
   greeting?: string;
   sttProvider?: string;
   llmProvider?: string;
-  ttsProvider?: string;
-  voiceId?: string;
-  voiceSpeed?: number;
+  voice?: VoiceConfig;
   language?: string;
   disallowedTopics?: string[];
   interruptionSensitivity?: number;

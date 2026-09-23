@@ -9,6 +9,8 @@ import {
   UpsertAgentToolInput,
 } from '../../agents/interfaces/agent.types';
 import { AgentRepository } from '../../agents/interfaces/agent-repository.interface';
+import { VoiceConfig } from '../../common/types/voice-config.types';
+import { normalizeStoredVoice } from '../../tts/voice-catalog';
 import { AgentDocument, AgentEntity } from './schemas/agent.schema';
 import {
   AgentToolDocument,
@@ -24,7 +26,9 @@ export class MongoAgentRepository implements AgentRepository {
     private readonly agentToolModel: Model<AgentToolDocument>,
   ) {}
 
-  async create(input: CreateAgentInput & { agentId: string }): Promise<AgentRecord> {
+  async create(
+    input: CreateAgentInput & { agentId: string; voice?: VoiceConfig },
+  ): Promise<AgentRecord> {
     const now = Date.now();
     const doc = await this.agentModel.create({
       agentId: input.agentId,
@@ -33,8 +37,7 @@ export class MongoAgentRepository implements AgentRepository {
       systemPrompt: input.systemPrompt,
       greeting: input.greeting,
       defaultProviders: input.defaultProviders,
-      voiceId: input.voiceId,
-      voiceSpeed: input.voiceSpeed,
+      voice: input.voice,
       language: input.language,
       disallowedTopics: input.disallowedTopics,
       interruptionSensitivity: input.interruptionSensitivity,
@@ -73,10 +76,12 @@ export class MongoAgentRepository implements AgentRepository {
   async update(
     agentId: string,
     ownerId: string,
-    patch: UpdateAgentInput,
+    patch: UpdateAgentInput & { voice?: VoiceConfig },
   ): Promise<AgentRecord | null> {
     // null phoneNumber means "clear" — use $unset so the sparse unique index is freed.
-    const { phoneNumber, ...rest } = patch;
+    // voiceId/voiceSpeed are dropped: AgentsService has already folded them
+    // into `voice`, and writing them back would resurrect the legacy shape.
+    const { phoneNumber, voiceId: _voiceId, voiceSpeed: _voiceSpeed, ...rest } = patch;
     const updateOp: Record<string, unknown> = {
       $set: { ...rest, updatedAt: Date.now() },
     };
@@ -94,19 +99,23 @@ export class MongoAgentRepository implements AgentRepository {
 
   async delete(agentId: string, ownerId: string): Promise<boolean> {
     const result = await this.agentModel.deleteOne({ agentId, ownerId }).exec();
-    await this.agentToolModel.deleteMany({ agentId }).exec();
+    // Owner-scoped: agentId is only unique within an owner now, so an
+    // unscoped deleteMany would delete another tenant's tool assignments for
+    // an agent that happens to share the slug.
+    await this.agentToolModel.deleteMany({ agentId, ownerId }).exec();
     return result.deletedCount > 0;
   }
 
-  // ownerId accepted for interface parity but not filtered here — the caller
-  // (AgentsService) has already verified agent ownership via findByAgentId before
-  // calling any tool method, and AgentToolEntity docs are only ever looked up by agentId.
+  // Every tool query below filters on ownerId. It previously did not — safe
+  // only while agentId was globally unique, which it no longer is. The
+  // service still verifies agent ownership first; this is defence in depth
+  // at the layer that actually touches the data.
   async listTools(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
   ): Promise<AgentToolAssignment[]> {
     const docs = await this.agentToolModel
-      .find({ agentId })
+      .find({ agentId, ownerId })
       .sort({ toolName: 1 })
       .lean()
       .exec();
@@ -115,19 +124,19 @@ export class MongoAgentRepository implements AgentRepository {
 
   async upsertTools(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
     tools: UpsertAgentToolInput[],
   ): Promise<AgentToolAssignment[]> {
     const now = Date.now();
     for (const tool of tools) {
       const existing = await this.agentToolModel
-        .findOne({ agentId, toolName: tool.toolName })
+        .findOne({ agentId, ownerId, toolName: tool.toolName })
         .lean()
         .exec();
 
       await this.agentToolModel
         .findOneAndUpdate(
-          { agentId, toolName: tool.toolName },
+          { agentId, ownerId, toolName: tool.toolName },
           {
             $set: {
               enabled: tool.enabled,
@@ -136,6 +145,7 @@ export class MongoAgentRepository implements AgentRepository {
             },
             $setOnInsert: {
               agentId,
+              ownerId,
               toolName: tool.toolName,
               createdAt: now,
             },
@@ -144,15 +154,15 @@ export class MongoAgentRepository implements AgentRepository {
         )
         .exec();
     }
-    return this.listTools(agentId, _ownerId);
+    return this.listTools(agentId, ownerId);
   }
 
   async findEnabledTools(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
   ): Promise<AgentToolAssignment[]> {
     const docs = await this.agentToolModel
-      .find({ agentId, enabled: true })
+      .find({ agentId, ownerId, enabled: true })
       .sort({ toolName: 1 })
       .lean()
       .exec();
@@ -161,11 +171,11 @@ export class MongoAgentRepository implements AgentRepository {
 
   async deleteTool(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
     toolName: string,
   ): Promise<boolean> {
     const res = await this.agentToolModel
-      .deleteOne({ agentId, toolName })
+      .deleteOne({ agentId, ownerId, toolName })
       .exec();
     return res.deletedCount > 0;
   }
@@ -177,6 +187,7 @@ export class MongoAgentRepository implements AgentRepository {
     systemPrompt?: string;
     greeting?: string;
     defaultProviders?: AgentRecord['defaultProviders'];
+    voice?: VoiceConfig;
     voiceId?: string;
     voiceSpeed?: number;
     language?: string;
@@ -193,8 +204,7 @@ export class MongoAgentRepository implements AgentRepository {
       systemPrompt: doc.systemPrompt,
       greeting: doc.greeting,
       defaultProviders: doc.defaultProviders,
-      voiceId: doc.voiceId,
-      voiceSpeed: doc.voiceSpeed,
+      voice: normalizeStoredVoice(doc, doc.language),
       language: doc.language,
       disallowedTopics: doc.disallowedTopics,
       interruptionSensitivity: doc.interruptionSensitivity,

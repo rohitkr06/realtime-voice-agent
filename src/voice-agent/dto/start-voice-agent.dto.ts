@@ -8,6 +8,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { AgentConfig } from '../../common/types/voice-agent.types';
+import { VoiceConfigDto } from '../../agents/dto/agents.dto';
 
 export class AgentConfigDto implements AgentConfig {
   @IsOptional()
@@ -22,17 +23,15 @@ export class AgentConfigDto implements AgentConfig {
   @IsString()
   llmProvider?: string;
 
+  /**
+   * Overrides the agent's voice for this session. Replaced whole, never
+   * merged: half this object plus half the agent's would be exactly the
+   * provider/voice mismatch VoiceConfig exists to prevent.
+   */
   @IsOptional()
-  @IsString()
-  ttsProvider?: string;
-
-  @IsOptional()
-  @IsString()
-  voiceId?: string;
-
-  @IsOptional()
-  @IsNumber()
-  voiceSpeed?: number;
+  @ValidateNested()
+  @Type(() => VoiceConfigDto)
+  voice?: VoiceConfigDto;
 
   @IsOptional()
   @IsString()
@@ -63,17 +62,4 @@ export class AgentConfigDto implements AgentConfig {
   @IsOptional()
   @IsNumber()
   interruptionSensitivity?: number;
-}
-
-export class StartVoiceAgentDto {
-  @IsString()
-  roomName: string;
-
-  @IsString()
-  callId: string;
-
-  @IsOptional()
-  @ValidateNested()
-  @Type(() => AgentConfigDto)
-  agentConfig?: AgentConfigDto;
 }

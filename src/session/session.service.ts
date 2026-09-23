@@ -8,8 +8,10 @@ import { StartSessionResponse } from './dto/start-session.dto';
 /**
  * Orchestrates everything a client needs to begin talking in ONE call:
  *   1. Generate a room name + call ID (never exposed as inputs).
- *   2. Ensure the LiveKit room exists and mint the user's access token.
- *   3. Kick off the server-side voice agent WITHOUT blocking — the agent waits
+ *   2. Validate the agent (config, provider keys, concurrency limit) and fail
+ *      the request if it can't run — the only failures a caller can fix.
+ *   3. Ensure the LiveKit room exists and mint the user's access token.
+ *   4. Kick off the server-side voice agent WITHOUT blocking — the agent waits
  *      for the browser to subscribe in the background, so this returns the
  *      token immediately (avoids the token/subscription deadlock).
  *
@@ -38,6 +40,15 @@ export class SessionService {
       `Starting session: room=${roomName} participant=${participantIdentity}`,
     );
 
+    // Throws a 4xx the web console already displays (missing API key, too
+    // many concurrent calls, unknown agent) instead of handing back a token
+    // for a room the agent will never join.
+    const prepared = await this.voiceAgentService.prepareSession(
+      roomName,
+      ownerId,
+      agentConfig,
+    );
+
     // Room creation + user token (also ensures the room exists).
     const token = await this.livekitService.generateToken(
       roomName,
@@ -48,7 +59,7 @@ export class SessionService {
     // Fire-and-forget the agent bring-up. It internally waits for the browser
     // to subscribe before greeting, so we must NOT await it here.
     void this.voiceAgentService
-      .startSession(roomName, callId, ownerId, agentConfig, metadata)
+      .startSession(roomName, callId, ownerId, agentConfig, metadata, prepared)
       .catch((error: Error) => {
         this.logger.error(
           `Agent bring-up failed for room "${roomName}": ${error.message}`,
@@ -65,23 +76,38 @@ export class SessionService {
     };
   }
 
+  // Every method below takes `ownerId` and hands it to VoiceAgentService,
+  // which refuses the operation unless the live session belongs to that owner.
+
   /** End a session and tear down the server-side agent. */
-  async stopSession(roomName: string): Promise<void> {
-    await this.voiceAgentService.stopSession(roomName, 'participant');
+  async stopSession(roomName: string, ownerId: string): Promise<void> {
+    await this.voiceAgentService.stopSession(roomName, 'participant', ownerId);
   }
 
   /** Manually interrupt the agent mid-speech. Returns false if it wasn't speaking. */
-  async interrupt(roomName: string): Promise<boolean> {
-    return this.voiceAgentService.manualInterrupt(roomName);
+  async interrupt(roomName: string, ownerId: string): Promise<boolean> {
+    return this.voiceAgentService.manualInterrupt(roomName, ownerId);
   }
 
   /** Submit typed text through the same pipeline a spoken turn would take. */
-  async submitTextTurn(roomName: string, text: string): Promise<void> {
-    await this.voiceAgentService.submitTextTurn(roomName, text);
+  async submitTextTurn(
+    roomName: string,
+    text: string,
+    ownerId: string,
+  ): Promise<void> {
+    await this.voiceAgentService.submitTextTurn(roomName, text, ownerId);
   }
 
   /** Hot-swap the running session's system prompt for the next turn onward. */
-  async updatePrompt(roomName: string, systemPrompt: string): Promise<void> {
-    await this.voiceAgentService.updateSystemPrompt(roomName, systemPrompt);
+  async updatePrompt(
+    roomName: string,
+    systemPrompt: string,
+    ownerId: string,
+  ): Promise<void> {
+    await this.voiceAgentService.updateSystemPrompt(
+      roomName,
+      systemPrompt,
+      ownerId,
+    );
   }
 }

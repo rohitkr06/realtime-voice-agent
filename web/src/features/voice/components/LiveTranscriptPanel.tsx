@@ -1,8 +1,13 @@
 'use client';
 
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, User, Wrench, ChevronDown, Pencil } from 'lucide-react';
-import type { LiveLine, LiveToolEvent, LiveLatencyEvent } from '../hooks/useLiveTranscript';
+import { AudioLines, User, Wrench, ChevronDown, Pencil, AlertTriangle, Info } from 'lucide-react';
+import type {
+  LiveLine,
+  LiveToolEvent,
+  LiveLatencyEvent,
+  LiveNotice,
+} from '../hooks/useLiveTranscript';
 
 interface LiveTranscriptPanelProps {
   lines: LiveLine[];
@@ -14,6 +19,8 @@ interface LiveTranscriptPanelProps {
   latencyEvents?: LiveLatencyEvent[];
   /** Timestamps where the system prompt was hot-swapped mid-session. */
   promptMarkers?: number[];
+  /** Pipeline degradations (STT dropped, turn failed), interleaved by time. */
+  notices?: LiveNotice[];
   /** Call start epoch ms — timestamps render relative to it (m:ss). */
   callStartMs?: number;
 }
@@ -21,7 +28,8 @@ interface LiveTranscriptPanelProps {
 type TimelineItem =
   | { kind: 'msg'; ts: number; line: LiveLine; latency?: LiveLatencyEvent }
   | { kind: 'tool'; ts: number; ev: LiveToolEvent }
-  | { kind: 'prompt'; ts: number };
+  | { kind: 'prompt'; ts: number }
+  | { kind: 'notice'; ts: number; notice: LiveNotice };
 
 /**
  * Full-height live-call transcript rail — Agent / Caller turns paired with the
@@ -39,6 +47,7 @@ export const LiveTranscriptPanel = memo(function LiveTranscriptPanel({
   toolEvents = [],
   latencyEvents = [],
   promptMarkers = [],
+  notices = [],
   callStartMs,
 }: LiveTranscriptPanelProps) {
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -73,9 +82,10 @@ export const LiveTranscriptPanel = memo(function LiveTranscriptPanel({
       ...lines.map((line) => ({ kind: 'msg' as const, ts: line.timestamp, line, latency: claim(line) })),
       ...toolEvents.map((ev) => ({ kind: 'tool' as const, ts: ev.timestamp, ev })),
       ...promptMarkers.map((ts) => ({ kind: 'prompt' as const, ts })),
+      ...notices.map((notice) => ({ kind: 'notice' as const, ts: notice.timestamp, notice })),
     ];
     return merged.sort((a, b) => a.ts - b.ts);
-  }, [lines, toolEvents, latencyEvents, promptMarkers]);
+  }, [lines, toolEvents, latencyEvents, promptMarkers, notices]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -108,6 +118,11 @@ export const LiveTranscriptPanel = memo(function LiveTranscriptPanel({
             }
             if (item.kind === 'tool') {
               return <ToolRow key={item.ev.id} ev={item.ev} callStartMs={callStartMs} />;
+            }
+            if (item.kind === 'notice') {
+              return (
+                <NoticeRow key={item.notice.id} notice={item.notice} callStartMs={callStartMs} />
+              );
             }
             return <PromptMarkerRow key={`prompt-${item.ts}`} ts={item.ts} callStartMs={callStartMs} />;
           })}
@@ -332,6 +347,73 @@ function ToolRow({ ev, callStartMs }: { ev: LiveToolEvent; callStartMs?: number 
 
 /** A visible marker where the system prompt changed mid-session, so it's
  * clear which turns around it saw the old vs new instructions. */
+/**
+ * A pipeline degradation, inline where it happened. Like ToolRow, an outcome
+ * is a status and so earns a hue; `info` (a recovery) stays furniture-grey
+ * because nothing is wrong any more.
+ */
+function NoticeRow({ notice, callStartMs }: { notice: LiveNotice; callStartMs?: number }) {
+  const bad = notice.severity !== 'info';
+  const tone = notice.severity === 'fatal' ? 'var(--status-error)' : 'var(--status-warning)';
+  const Icon = bad ? AlertTriangle : Info;
+
+  return (
+    <li className="flex justify-center">
+      <div
+        className="flex w-full items-start"
+        style={{
+          gap: 'var(--space-2)',
+          padding: 'var(--space-1) var(--space-3)',
+          borderRadius: 'var(--radius-md)',
+          border: '1px solid var(--line-hairline)',
+          background: 'var(--surface-recessed)',
+          borderLeft: bad ? `2px solid ${tone}` : '1px solid var(--line-hairline)',
+        }}
+        // Failures should interrupt a screen reader; a recovery should not.
+        role={notice.severity === 'fatal' ? 'alert' : 'status'}
+      >
+        <Icon
+          size={14}
+          strokeWidth={2}
+          aria-hidden
+          className="flex-shrink-0"
+          style={{ marginTop: 2, color: bad ? tone : 'var(--fg-muted)' }}
+        />
+        <span className="flex min-w-0 flex-1 flex-col">
+          <span
+            style={{
+              fontSize: 'var(--text-overline)',
+              fontWeight: 'var(--weight-medium)',
+              letterSpacing: 'var(--tracking-overline)',
+              textTransform: 'uppercase',
+              color: bad ? tone : 'var(--fg-muted)',
+            }}
+          >
+            {notice.source}
+          </span>
+          <span
+            style={{
+              fontSize: 'var(--text-caption)',
+              lineHeight: 'var(--leading-body)',
+              color: 'var(--fg-body)',
+              overflowWrap: 'anywhere',
+            }}
+          >
+            {notice.message}
+          </span>
+        </span>
+        <time
+          className="num flex-shrink-0 text-micro"
+          style={{ color: 'var(--fg-muted)' }}
+          dateTime={new Date(notice.timestamp).toISOString()}
+        >
+          {formatClock(notice.timestamp, callStartMs)}
+        </time>
+      </div>
+    </li>
+  );
+}
+
 function PromptMarkerRow({ ts, callStartMs }: { ts: number; callStartMs?: number }) {
   return (
     <li className="flex items-center" style={{ gap: 'var(--space-2)' }}>

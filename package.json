@@ -17,8 +17,9 @@
     "test:watch": "jest --watch",
     "test:cov": "jest --coverage",
     "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
-    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "test:e2e": "jest --config ./test/jest-e2e.js",
     "seed": "node scripts/seed-sample-data.mjs",
+    "migrate:agent-scoping": "node scripts/migrate-agent-scoping.mjs",
     "setup:telephony": "node scripts/setup-telephony.mjs"
   },
   "dependencies": {
@@ -29,6 +30,7 @@
     "@nestjs/jwt": "^12.0.1",
     "@nestjs/mongoose": "^11.0.4",
     "@nestjs/platform-express": "^11.0.1",
+    "@nestjs/throttler": "^6.7.0",
     "bcryptjs": "^3.0.3",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",

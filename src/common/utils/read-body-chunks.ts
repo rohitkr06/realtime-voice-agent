@@ -17,9 +17,39 @@
  * next chunk rather than dropped. The accumulated return buffer is built
  * from the original, un-realigned reads, so its total length is unaffected.
  */
+/**
+ * Longest silence tolerated mid-stream. fetchWithRetry's timeout stops at the
+ * response headers, so without this a provider that sends headers and then
+ * stalls hangs the turn — and, with barge-in off, the whole call — forever.
+ */
+export const STREAM_IDLE_TIMEOUT_MS = 15_000;
+
+/**
+ * `reader.read()` that rejects after `idleMs` with no data, cancelling the
+ * stream so the underlying connection is released rather than leaked.
+ */
+export async function readWithIdleTimeout<T>(
+  reader: ReadableStreamDefaultReader<T>,
+  idleMs: number,
+): Promise<ReadableStreamReadResult<T>> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stalled = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      void reader.cancel().catch(() => undefined);
+      reject(new Error(`Provider stream stalled: no data for ${idleMs}ms`));
+    }, idleMs);
+  });
+  try {
+    return await Promise.race([reader.read(), stalled]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function readBodyChunks(
   body: ReadableStream<Uint8Array>,
   onChunk?: (chunk: Buffer) => void,
+  idleTimeoutMs = STREAM_IDLE_TIMEOUT_MS,
 ): Promise<Buffer> {
   const reader = body.getReader();
   const chunks: Buffer[] = [];
@@ -28,7 +58,7 @@ export async function readBodyChunks(
   try {
     // eslint-disable-next-line no-constant-condition
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await readWithIdleTimeout(reader, idleTimeoutMs);
       if (done) break;
       if (!value || value.length === 0) continue;
       const buf = Buffer.from(value);

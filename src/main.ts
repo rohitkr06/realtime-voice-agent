@@ -11,9 +11,40 @@ import 'dotenv/config';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
+import { isMongoPersistence } from './persistence/persistence.config';
+
+/**
+ * Memory persistence has no accounts, so AppModule does not load AuthModule —
+ * which means no global guard and every route public (see app.module.ts).
+ * That is fine for local dev and catastrophic anywhere else, and nothing used
+ * to stop the shipped defaults (`PERSISTENCE_PROVIDER` unset → memory) from
+ * being deployed exactly as-is. Refuse to start instead.
+ */
+function assertSafePersistenceMode(logger: Logger): void {
+  if (isMongoPersistence()) return;
+
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error(
+      'Refusing to start: PERSISTENCE_PROVIDER is "memory", which disables ' +
+        'authentication entirely, but NODE_ENV=production. Set ' +
+        'PERSISTENCE_PROVIDER=mongodb (with JWT_SECRET and ENCRYPTION_KEY), ' +
+        'or set ALLOW_UNAUTHENTICATED_MEMORY_MODE=true if this really is a ' +
+        'throwaway environment.',
+    );
+  }
+
+  logger.warn(
+    '⚠  PERSISTENCE_PROVIDER=memory — authentication is DISABLED and every ' +
+      'API route is public. Local development only.',
+  );
+}
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');
+
+  if (process.env.ALLOW_UNAUTHENTICATED_MEMORY_MODE !== 'true') {
+    assertSafePersistenceMode(logger);
+  }
 
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
@@ -27,8 +58,17 @@ async function bootstrap() {
     }),
   );
 
+  // Let in-flight calls finish instead of being severed on deploy.
+  app.enableShutdownHooks();
+
   const port = process.env.PORT ?? 3000;
   await app.listen(port);
   logger.log(`Voice agent platform listening on port ${port}`);
 }
-bootstrap();
+
+void bootstrap().catch((err: Error) => {
+  // Without this the process exits 0 on a failed boot and orchestrators
+  // treat a refusal-to-start as a successful deploy.
+  new Logger('Bootstrap').error(err.message);
+  process.exit(1);
+});

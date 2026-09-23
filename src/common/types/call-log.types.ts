@@ -3,6 +3,7 @@ import { SttEvent } from './stt.types';
 import { TurnDecision } from './turn.types';
 import { LlmRequest, LlmResponse } from './llm.types';
 import { CallCost } from './cost.types';
+import { VoiceConfigInput } from './voice-config.types';
 
 export type CallLogStep =
   | 'session_start'
@@ -27,6 +28,8 @@ export type CallLogStep =
   | 'agent_interrupted'
   | 'webhook'
   | 'error'
+  /** A degradation surfaced live to the operator (STT reconnecting, pipeline failure). */
+  | 'notice'
   | 'orchestration_start'
   | 'prompt_built'
   | 'tool_call'
@@ -108,7 +111,10 @@ export interface AgentSnapshot {
   llmModel?: string;
   ttsProvider?: string;
   sttProvider?: string;
+  /** @deprecated Kept for older call records; new ones also carry `voice`. */
   voiceId?: string;
+  /** Resolved voice config for this call — provider, voice, model, tuning. */
+  voice?: VoiceConfigInput;
   language?: string;
   greeting?: string;
   enabledTools: string[];

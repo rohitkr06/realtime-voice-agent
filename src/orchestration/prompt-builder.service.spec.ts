@@ -1,0 +1,99 @@
+import { LlmMessage } from '../common/types/llm.types';
+import { ConversationState } from './interfaces/orchestration.types';
+import { PromptBuilderService, windowHistory } from './prompt-builder.service';
+
+const user = (content: string): LlmMessage => ({ role: 'user', content });
+const assistant = (content: string): LlmMessage => ({
+  role: 'assistant',
+  content,
+});
+
+describe('windowHistory', () => {
+  it('returns everything (minus system) when under the cap', () => {
+    const msgs = [
+      { role: 'system', content: 's' } as LlmMessage,
+      user('a'),
+      assistant('b'),
+    ];
+    expect(windowHistory(msgs, 10)).toEqual([user('a'), assistant('b')]);
+  });
+
+  it('keeps only the newest messages, starting on a user turn', () => {
+    const msgs = [
+      user('1'),
+      assistant('1'),
+      user('2'),
+      assistant('2'),
+      user('3'),
+      assistant('3'),
+    ];
+    // Last 3 would open on assistant('2') — must advance to user('3').
+    expect(windowHistory(msgs, 3)).toEqual([user('3'), assistant('3')]);
+    expect(windowHistory(msgs, 4)).toEqual([
+      user('2'),
+      assistant('2'),
+      user('3'),
+      assistant('3'),
+    ]);
+  });
+
+  it('never opens on an orphaned tool result', () => {
+    const msgs: LlmMessage[] = [
+      user('weather?'),
+      {
+        role: 'assistant',
+        content: '',
+        toolCalls: [{ id: 't1', name: 'get_weather', arguments: {} }],
+      },
+      { role: 'tool', name: 'get_weather', toolCallId: 't1', content: '{}' },
+      assistant('Sunny.'),
+      user('thanks'),
+      assistant('Bye.'),
+    ];
+    const windowed = windowHistory(msgs, 4);
+    expect(windowed[0]).toEqual(user('thanks'));
+    expect(windowed.some((m) => m.role === 'tool')).toBe(false);
+  });
+
+  it('is disabled by a non-positive cap', () => {
+    const msgs = [user('1'), assistant('1'), user('2')];
+    expect(windowHistory(msgs, 0)).toEqual(msgs);
+  });
+});
+
+describe('PromptBuilderService', () => {
+  function build(
+    llmMessages: LlmMessage[],
+    maxHistory: number,
+    enabledTools: string[] = [],
+  ) {
+    const toolRegistry = { listForPrompt: () => [] } as any;
+    const config = { get: () => maxHistory } as any;
+    const state = {
+      llmMessages,
+      enabledTools,
+      dynamicVariables: {},
+      systemPrompt: 'You are a test agent.',
+    } as unknown as ConversationState;
+    return new PromptBuilderService(toolRegistry, config).build(
+      state,
+      'latest',
+    );
+  }
+
+  it('applies the history window to what the LLM receives', () => {
+    const history = Array.from({ length: 50 }, (_, i) =>
+      i % 2 ? assistant(`a${i}`) : user(`u${i}`),
+    );
+    const { messages } = build(history, 10);
+    // system + ≤10 windowed + current user utterance
+    expect(messages.length).toBeLessThanOrEqual(12);
+    expect(messages[0].role).toBe('system');
+    expect(messages[messages.length - 1]).toEqual(user('latest'));
+  });
+
+  it('does not mention the demo get_user_details tool unless it is enabled', () => {
+    const { messages } = build([], 40);
+    expect(messages[0].content).not.toContain('get_user_details');
+  });
+});

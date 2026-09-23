@@ -51,6 +51,20 @@ describe('PerformanceService — streaming milestones and interrupted-turn track
     expect(final.interruptedTurns).toBe(1);
   });
 
+  it('floors sttLatencyMs at 0 when stt_final_transcript is recorded before user_speech_end', () => {
+    // Deepgram bundles the final transcript and the speech_final decision into
+    // the same message; our own event order always records the transcript
+    // milestone a hair before the speech-end milestone (see
+    // deepgram-stt.provider.ts) — this must never surface as a negative ms.
+    const service = new PerformanceService();
+    const callId = 'call-1';
+
+    service.recordMilestone(callId, 'stt_final_transcript');
+    const result = service.recordMilestone(callId, 'user_speech_end');
+
+    expect(result.sttLatencyMs).toBe(0);
+  });
+
   it('a turn with no totalResponseLatencyMs available commits nothing (no-op, not a crash)', () => {
     const service = new PerformanceService();
     const callId = 'call-1';

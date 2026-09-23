@@ -4,8 +4,11 @@ import { TtsRequest, TtsResult } from '../../common/types/tts.types';
 import { TtsProvider } from '../interfaces/tts-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 import { readBodyChunks } from '../../common/utils/read-body-chunks';
+import { getProviderEntry } from '../voice-catalog';
 
-const PYAI_DEFAULT_VOICE_ID = 'stock_dorit_en_us';
+const CATALOG = getProviderEntry('pyai');
+const PYAI_DEFAULT_VOICE_ID = CATALOG?.models[0]?.voices[0]?.id ?? 'stock_dorit_en_us';
+const PYAI_DEFAULT_MODEL = CATALOG?.defaultModel ?? 'pyai-speak';
 const PYAI_SPEECH_URL = 'https://api.pyai.com/v1/audio/speech';
 /** Speak caps `input` at this length; longer text is rejected with 400. */
 const MAX_INPUT_CHARS = 2000;
@@ -58,7 +61,7 @@ export class PyaiTtsProvider implements TtsProvider {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          model: 'pyai-speak',
+          model: request.model ?? PYAI_DEFAULT_MODEL,
           input: text,
           voice: request.voiceId ?? PYAI_DEFAULT_VOICE_ID,
           response_format: 'pcm',

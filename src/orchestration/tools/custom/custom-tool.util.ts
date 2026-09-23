@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import {
   CustomHttpToolDefinition,
   DEFAULT_TOOL_TIMEOUT_MS,
@@ -96,9 +97,10 @@ function matchesType(value: unknown, type: string): boolean {
  * schemes, loopback/private/link-local/metadata hosts, and — when an allowlist
  * is configured — anything not on it.
  *
- * Note: this guards against the common cases (literal private IPs, localhost,
- * cloud metadata). It does not defeat DNS-rebinding; use the allowlist for
- * untrusted operators.
+ * This is the FIRST of two stages. It judges the URL as written. Because a
+ * hostname only becomes an address at connect time, the caller must also
+ * re-check every redirect hop and the resolved address — see
+ * `assertAddressAllowed` and the redirect loop in CustomHttpToolService.
  */
 export function assertUrlAllowed(rawUrl: string, allowedHosts: string[]): void {
   let url: URL;
@@ -125,42 +127,95 @@ export function assertUrlAllowed(rawUrl: string, allowedHosts: string[]): void {
   }
 }
 
-function isBlockedHost(host: string): boolean {
+/**
+ * Address-family-aware blocklist.
+ *
+ * Previously this matched IPv6 by string prefix (`fc`/`fd`/`fe8`…), which let
+ * `[::ffff:169.254.169.254]` straight through: it has colons so the dotted-quad
+ * IPv4 test failed, and it starts with `:` so no IPv6 prefix matched. Any
+ * IPv4-mapped address — cloud metadata and loopback included — was reachable.
+ * `net.isIP` plus a real numeric range check closes that whole class.
+ */
+export function isBlockedHost(host: string): boolean {
   if (
     host === 'localhost' ||
     host.endsWith('.localhost') ||
     host.endsWith('.local') ||
-    host.endsWith('.internal') ||
-    host === '0.0.0.0' ||
-    host === '::1' ||
-    host === '::'
+    host.endsWith('.internal')
   ) {
     return true;
   }
-  if (isIpv4(host)) return isPrivateIpv4(host);
-  // IPv6 private ranges (unique-local fc00::/7, link-local fe80::/10).
-  if (host.startsWith('fc') || host.startsWith('fd') || host.startsWith('fe8') || host.startsWith('fe9') || host.startsWith('fea') || host.startsWith('feb')) {
-    return true;
-  }
-  return false;
-}
 
-function isIpv4(host: string): boolean {
-  return /^\d{1,3}(\.\d{1,3}){3}$/.test(host);
+  const family = isIP(host);
+  if (family === 4) return isPrivateIpv4(host);
+  if (family === 6) return isBlockedIpv6(host);
+
+  // Digits-and-dots that `isIP` rejected: a malformed or exotically-encoded
+  // address literal (`999.1.1.1`, `0177.0.0.1`), never a real hostname. Block
+  // rather than let it fall through to DNS and hope.
+  if (/^[0-9.]+$/.test(host)) return true;
+
+  // A hostname. It resolves later, which is the DNS-rebinding gap the caller
+  // closes by re-checking the resolved address (see assertAddressAllowed).
+  return false;
 }
 
 function isPrivateIpv4(ip: string): boolean {
   const parts = ip.split('.').map(Number);
-  if (parts.some((p) => p > 255)) return true; // malformed → block
-  const [a, b] = parts;
+  if (parts.length !== 4 || parts.some((p) => !Number.isInteger(p) || p < 0 || p > 255)) {
+    return true; // malformed → block
+  }
+  const [a, b] = parts as [number, number, number, number];
   return (
-    a === 10 ||
-    a === 127 ||
-    (a === 172 && b >= 16 && b <= 31) ||
-    (a === 192 && b === 168) ||
-    (a === 169 && b === 254) || // link-local + cloud metadata (169.254.169.254)
-    a === 0
+    a === 0 || // "this network"
+    a === 10 || // RFC1918
+    a === 127 || // loopback
+    (a === 100 && b >= 64 && b <= 127) || // CGNAT 100.64/10 — some metadata proxies
+    (a === 169 && b === 254) || // link-local + 169.254.169.254 cloud metadata
+    (a === 172 && b >= 16 && b <= 31) || // RFC1918
+    (a === 192 && b === 168) || // RFC1918
+    (a === 192 && b === 0) || // IETF protocol assignments
+    (a === 198 && (b === 18 || b === 19)) || // benchmarking
+    a >= 224 // multicast + reserved
   );
+}
+
+function isBlockedIpv6(ip: string): boolean {
+  const addr = ip.toLowerCase();
+  if (addr === '::' || addr === '::1') return true; // unspecified, loopback
+
+  // IPv4-mapped (::ffff:a.b.c.d) and IPv4-compatible — judge on the v4 address.
+  const mapped = /^::(?:ffff:(?:0{1,4}:)?)?(\d{1,3}(?:\.\d{1,3}){3})$/.exec(addr);
+  if (mapped?.[1]) return isPrivateIpv4(mapped[1]);
+  // Same thing written in hex, e.g. ::ffff:a9fe:a9fe → 169.254.169.254.
+  const hexMapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(addr);
+  if (hexMapped?.[1] && hexMapped[2]) {
+    const hi = parseInt(hexMapped[1], 16);
+    const lo = parseInt(hexMapped[2], 16);
+    const quad = [hi >> 8, hi & 0xff, lo >> 8, lo & 0xff].join('.');
+    return isPrivateIpv4(quad);
+  }
+
+  const head = addr.split(':')[0] ?? '';
+  const group = parseInt(head || '0', 16);
+  if (Number.isNaN(group)) return true; // unparseable → block
+  if ((group & 0xfe00) === 0xfc00) return true; // fc00::/7 unique-local
+  if ((group & 0xffc0) === 0xfe80) return true; // fe80::/10 link-local
+  if ((group & 0xff00) === 0xff00) return true; // ff00::/8 multicast
+  return false;
+}
+
+/**
+ * Second-stage check for an address the DNS resolver returned. Kept separate
+ * from `assertUrlAllowed` because the first stage judges what the user typed
+ * and this one judges where it actually points.
+ */
+export function assertAddressAllowed(address: string, host: string): void {
+  if (isBlockedHost(address)) {
+    throw new Error(
+      `Host "${host}" resolves to a private or reserved address (${address})`,
+    );
+  }
 }
 
 // ─── Secrets ────────────────────────────────────────────────────────────────────

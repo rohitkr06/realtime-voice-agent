@@ -1,4 +1,19 @@
-export type SttEventType = 'raw' | 'interim' | 'final' | 'speech_start' | 'speech_end';
+export type SttEventType =
+  | 'raw'
+  | 'interim'
+  | 'final'
+  | 'speech_start'
+  | 'speech_end'
+  /**
+   * Health of the transcription stream itself, not speech. Emitted when the
+   * provider drops and starts reconnecting, and again once it recovers —
+   * audio spoken during that gap is lost, so the caller has to be able to
+   * tell someone rather than leaving the room silently deaf.
+   */
+  | 'status';
+
+/** Only meaningful on a 'status' event. */
+export type SttStreamStatus = 'reconnecting' | 'reconnected';
 
 export interface SttEvent {
   type: SttEventType;
@@ -8,6 +23,9 @@ export interface SttEvent {
   speakerId?: string;
   isFinal: boolean;
   raw?: unknown;
+  status?: SttStreamStatus;
+  /** Operator-facing explanation for a 'status' event. */
+  message?: string;
 }
 
 export interface SttStreamOptions {

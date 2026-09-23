@@ -7,17 +7,28 @@ import {
   UpsertAgentToolInput,
 } from '../../agents/interfaces/agent.types';
 import { AgentRepository } from '../../agents/interfaces/agent-repository.interface';
+import { normalizeStoredVoice } from '../../tts/voice-catalog';
+import { VoiceConfig } from '../../common/types/voice-config.types';
 
 @Injectable()
 export class InMemoryAgentRepository implements AgentRepository {
   private readonly agents = new Map<string, AgentRecord>();
   private readonly tools = new Map<string, AgentToolAssignment>();
 
-  private toolKey(agentId: string, toolName: string): string {
-    return `${agentId}::${toolName}`;
+  // Both maps are keyed by owner first: agentId is unique per owner, not
+  // globally, so keying on agentId alone let one owner's create overwrite
+  // another's agent (and their tool assignments) outright.
+  private agentKey(agentId: string, ownerId: string): string {
+    return `${ownerId}::${agentId}`;
   }
 
-  async create(input: CreateAgentInput & { agentId: string }): Promise<AgentRecord> {
+  private toolKey(agentId: string, ownerId: string, toolName: string): string {
+    return `${ownerId}::${agentId}::${toolName}`;
+  }
+
+  async create(
+    input: CreateAgentInput & { agentId: string; voice?: VoiceConfig },
+  ): Promise<AgentRecord> {
     const now = Date.now();
     const record: AgentRecord = {
       agentId: input.agentId,
@@ -26,8 +37,7 @@ export class InMemoryAgentRepository implements AgentRepository {
       systemPrompt: input.systemPrompt,
       greeting: input.greeting,
       defaultProviders: input.defaultProviders,
-      voiceId: input.voiceId,
-      voiceSpeed: input.voiceSpeed,
+      voice: normalizeStoredVoice(input, input.language),
       language: input.language,
       disallowedTopics: input.disallowedTopics,
       interruptionSensitivity: input.interruptionSensitivity,
@@ -35,7 +45,7 @@ export class InMemoryAgentRepository implements AgentRepository {
       createdAt: now,
       updatedAt: now,
     };
-    this.agents.set(input.agentId, record);
+    this.agents.set(this.agentKey(input.agentId, input.ownerId), record);
     return { ...record };
   }
 
@@ -43,8 +53,8 @@ export class InMemoryAgentRepository implements AgentRepository {
     agentId: string,
     ownerId: string,
   ): Promise<AgentRecord | null> {
-    const record = this.agents.get(agentId);
-    return record && record.ownerId === ownerId ? { ...record } : null;
+    const record = this.agents.get(this.agentKey(agentId, ownerId));
+    return record ? { ...record } : null;
   }
 
   async findByPhoneNumber(phoneNumber: string): Promise<AgentRecord | null> {
@@ -64,13 +74,15 @@ export class InMemoryAgentRepository implements AgentRepository {
   async update(
     agentId: string,
     ownerId: string,
-    patch: UpdateAgentInput,
+    patch: UpdateAgentInput & { voice?: VoiceConfig },
   ): Promise<AgentRecord | null> {
-    const existing = this.agents.get(agentId);
-    if (!existing || existing.ownerId !== ownerId) return null;
-    // null phoneNumber means "clear" — store as undefined so AgentRecord stays consistent
+    const existing = this.agents.get(this.agentKey(agentId, ownerId));
+    if (!existing) return null;
+    // null phoneNumber means "clear" — store as undefined so AgentRecord stays consistent.
+    // voiceId/voiceSpeed are dropped: AgentsService already folded them into `voice`.
+    const { voiceId: _voiceId, voiceSpeed: _voiceSpeed, ...rest } = patch;
     const safePatch: Partial<AgentRecord> = {
-      ...patch,
+      ...rest,
       phoneNumber: patch.phoneNumber === null ? undefined : patch.phoneNumber,
     };
     const updated: AgentRecord = {
@@ -80,42 +92,44 @@ export class InMemoryAgentRepository implements AgentRepository {
       createdAt: existing.createdAt,
       updatedAt: Date.now(),
     };
-    this.agents.set(agentId, updated);
+    this.agents.set(this.agentKey(agentId, ownerId), updated);
     return { ...updated };
   }
 
   async delete(agentId: string, ownerId: string): Promise<boolean> {
-    const existing = this.agents.get(agentId);
-    if (!existing || existing.ownerId !== ownerId) return false;
-    const existed = this.agents.delete(agentId);
+    const existing = this.agents.get(this.agentKey(agentId, ownerId));
+    if (!existing) return false;
+    const existed = this.agents.delete(this.agentKey(agentId, ownerId));
+    const prefix = `${ownerId}::${agentId}::`;
     for (const key of Array.from(this.tools.keys())) {
-      if (key.startsWith(`${agentId}::`)) {
+      if (key.startsWith(prefix)) {
         this.tools.delete(key);
       }
     }
     return existed;
   }
 
-  // ownerId accepted for interface parity but not filtered here — the caller
-  // (AgentsService) has already verified agent ownership via findByAgentId.
+  // Owner-scoped, matching the Mongo repository. Keys include ownerId because
+  // agentId is only unique within an owner now.
   async listTools(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
   ): Promise<AgentToolAssignment[]> {
-    return Array.from(this.tools.values())
-      .filter((t) => t.agentId === agentId)
-      .map((t) => ({ ...t, config: { ...t.config } }))
+    const prefix = `${ownerId}::${agentId}::`;
+    return Array.from(this.tools.entries())
+      .filter(([key]) => key.startsWith(prefix))
+      .map(([, t]) => ({ ...t, config: { ...t.config } }))
       .sort((a, b) => a.toolName.localeCompare(b.toolName));
   }
 
   async upsertTools(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
     tools: UpsertAgentToolInput[],
   ): Promise<AgentToolAssignment[]> {
     const now = Date.now();
     for (const tool of tools) {
-      const key = this.toolKey(agentId, tool.toolName);
+      const key = this.toolKey(agentId, ownerId, tool.toolName);
       const existing = this.tools.get(key);
       const assignment: AgentToolAssignment = {
         agentId,
@@ -127,21 +141,21 @@ export class InMemoryAgentRepository implements AgentRepository {
       };
       this.tools.set(key, assignment);
     }
-    return this.listTools(agentId, _ownerId);
+    return this.listTools(agentId, ownerId);
   }
 
   async findEnabledTools(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
   ): Promise<AgentToolAssignment[]> {
-    return (await this.listTools(agentId, _ownerId)).filter((t) => t.enabled);
+    return (await this.listTools(agentId, ownerId)).filter((t) => t.enabled);
   }
 
   async deleteTool(
     agentId: string,
-    _ownerId: string,
+    ownerId: string,
     toolName: string,
   ): Promise<boolean> {
-    return this.tools.delete(this.toolKey(agentId, toolName));
+    return this.tools.delete(this.toolKey(agentId, ownerId, toolName));
   }
 }
