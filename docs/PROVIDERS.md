@@ -52,6 +52,7 @@ exact caption sync.
 | ElevenLabs | `elevenlabs` | HTTP `/stream`, `pcm_24000` | ❌ | stability / similarity options, speed 0.7–1.2, `language_code` on multilingual models. |
 | OpenAI | `openai` | HTTP `audio/speech`, `pcm` | ❌ | Default platform TTS. |
 | PyAI Speak | `pyai` | HTTP | ❌ | No published price, so cost is marked `estimated`. |
+| Rumik Silk | `rumik` | HTTP `POST silk-api.rumik.ai/v1/tts`, `audio_format: pcm` (24 kHz, fixed) | ❌ | Expressive Indian voices. Three models: **Mulberry 1.5** (default, lowest latency, Hindi/English/Hinglish, steered by a free-text *voice description*), **Muga 1** (most expressive, Hindi/English, steered by a `[tone]` tag the adapter prefixes to each sentence; a tag already in the text wins, and `<laugh>`/`<chuckle>`/`<sigh>` pass through), **Mulberry 1.6** (22 Indian languages chosen by script, steered by style + pace). 12 preset speakers (4 on 1.6). No speed control. No published per-character price, so cost is `estimated` (the response's `X-Usage-Cost-Nanos` header carries the real cost but isn't read yet). |
 
 Providers, models, voices, languages, speed ranges and extra options are all declared in
 [src/tts/voice-catalog.ts](../src/tts/voice-catalog.ts). The same catalog validates `PUT /agents`
@@ -97,9 +98,15 @@ Each tool can set `speakDuringExecution` + `executionMessage` to speak a filler 
 1. Implement `TtsProvider` in `src/tts/providers/<name>-tts.provider.ts`, returning 16-bit PCM.
    Call `onChunk` as audio arrives, and honour `signal`.
 2. Add a `TTS_CATALOG` entry in `voice-catalog.ts` (models, voices, languages, speed, options).
+   Options can be `number`, `enum`, `boolean` or `text`, and a `models` list restricts where an
+   option applies (the Voice tab shows it only for those models). The UI renders them all with no
+   frontend change, except `boolean`, which has no control yet.
 3. Register it in `TtsModule` and in the `TtsService` constructor map.
 4. Add its key path to `PROVIDER_CONFIG_PATH` in `voice-agent.service.ts`, an env var in
-   `configuration.ts`, and a rate in `src/cost/cost-rates.ts`.
+   `configuration.ts` and `.env.example`, and a rate in `src/cost/cost-rates.ts`.
+5. For BYOK in Settings: add the name to `PROVIDER_NAMES` in `src/account/account.service.ts`,
+   a field in `UpdateKeysDto`, and `PROVIDER_NAMES`/`PROVIDER_LABELS`/`PROVIDER_ROLES` in
+   `web/src/lib/api/account.ts`. Also blank its env key in `test/setup-e2e.ts`.
 
 **STT**: implement `SttProvider` (emit the same event contract, and implement `onFatalError`),
 register it in `SttModule`/`SttService`, then add the config key and a cost rate.

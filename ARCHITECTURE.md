@@ -180,9 +180,11 @@ Key mechanisms, all in [src/voice-agent/voice-agent.service.ts](src/voice-agent/
 
 `totalResponseLatencyMs` = `agent_playback_start − user_speech_end`, where:
 
-- `user_speech_end` is when Deepgram's `speech_final` **arrives**. This is already ~200 ms
-  (`endpointing=200`) after the caller actually stopped talking, so the metric understates the true
-  voice-to-voice latency by the endpointing window plus network time.
+- `user_speech_end` is when the caller **actually stopped talking**: Deepgram's `speech_final`
+  arrival time minus (seconds of audio streamed − the last word's end timestamp). The difference is
+  reported as STT latency, and it includes the `endpointing=200` silence wait plus recognition and
+  network time. With providers that report no word timings (PyAI), it falls back to arrival time
+  and STT reads 0.
 - `agent_playback_start` is when the first TTS chunk is **handed to** LiveKit, not when it is heard.
   Add WebRTC jitter buffer and network time on top.
 

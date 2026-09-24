@@ -188,6 +188,20 @@ ends and then mixed into one more buffer. Files go to `./recordings`
 ([:129](src/recording/recording.service.ts#L129)), which is lost on container restart and not shared
 across replicas. LiveKit Egress to S3/GCS is the standard fix.
 
+**S2b · Recordings overlapped the caller and the agent** — P1 [FIXED 2026-09-24]
+Agent audio was recorded when it was *queued* to LiveKit, not when it *played*. TTS queues a whole
+reply in a second or two, so (1) a barge-in's `clearQueue()` threw away unplayed audio but the
+recording kept it, playing it over the caller's interruption on every barge-in; (2) a sentence
+queued while an earlier one was still playing was written over that one's tail; and (3) the
+caller's track started at 0 rather than when they joined. **Fix:**
+[recording.service.ts](src/recording/recording.service.ts) now models the playback queue (a chunk
+starts at `max(end of queued audio, now)`), and every queue clear goes through
+`LivekitRtcService.clearQueue`, which truncates the recording at that instant. Caller audio is
+anchored to arrival time, real gaps are kept as silence, and the mix sums instead of averaging (so
+it's no longer at half volume). 6 regression tests. *Remaining:* echo in the caller's mic (speaker
+playback without echo cancellation) still records the agent twice; a two-channel (stereo) file would
+make that separable.
+
 **S3 · No retention on `call_events`, `calls`, recordings** — P2 [OPEN]
 About 20 event rows per turn, kept forever. No TTL index.
 
@@ -243,6 +257,15 @@ text **after** those sentences have been spoken, so disallowed topics, jailbreak
 500-character cap only apply to tool turns. Only a leading `{`/`[` suppresses streaming. The fix is
 to run the cheap rule tier per sentence before `speakChunk`.
 
+**Q5 · The greeting was missing from the transcript and from the LLM's history** — P1 [FIXED 2026-09-24]
+The call-logs transcript is `conversations.transcriptHistory`, which only orchestrator turns wrote.
+The greeting is spoken outside any turn, so every transcript opened on the caller's first line, and
+the LLM never saw that it had already greeted (so it could greet again). **Fix:**
+`OrchestratorService.recordAgentUtterance` appends it (turnIndex 0, excluded from turn numbering)
+once its audio starts. It runs through the same per-call chain as turns, so it lands before the
+caller's first turn. The Claude provider anchors a history that opens on an assistant message with a
+neutral user turn.
+
 **Q3 · A live prompt edit drops the language instruction** — P2 [OPEN]
 `startSession` appends "Always reply in <language>" to the prompt
 ([voice-agent.service.ts:272-275](src/voice-agent/voice-agent.service.ts#L272-L275)).
@@ -261,7 +284,13 @@ are public and unthrottled ([health.controller.ts](src/health.controller.ts), e2
 Logs are unstructured Nest logger lines. There's no Prometheus/OTel/Sentry, no per-stage latency
 histograms, and errors are free text (docs/AUDIT.md P2-10).
 
-**O3 · The latency metric flatters the numbers** — P2 [OPEN]
+**O3 · The latency metric flatters the numbers** — P2 [FIXED 2026-09-24 for Deepgram]
+**Fix:** Deepgram's `speech_end` now carries `speechEndedAtMs`: audio streamed on the socket minus
+the last word's end timestamp, subtracted from the arrival time. `user_speech_end` is recorded at
+that moment, so **STT latency** (previously always 0 ms, because both timestamps came from one
+message) is now the real endpointing + recognition delay, and **end to end** includes it. PyAI STT
+reports no word timings and still reads 0. The end point is still "audio handed to LiveKit", not
+"heard". Original issue:
 `totalResponseLatencyMs` starts when `speech_final` arrives (already ≥200 ms after the caller
 stopped) and ends when audio is handed to LiveKit, not when it's heard. See ARCHITECTURE §6.
 
