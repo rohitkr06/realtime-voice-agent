@@ -43,10 +43,15 @@ The shell is Windows PowerShell 5.1: no `&&`, use `;` or `if ($?) {}`.
   `generationId === context.responseGenerationId` before it has side effects. Keep that pattern in
   new code paths.
 - **Orchestrator turns are serialized per call** (`handleUserTurn` chain). Don't load or save
-  conversation state outside a turn. To change committed history after the fact, pass a fix-up to
+  conversation state outside that chain. Anything the agent says outside a turn (e.g. the
+  greeting) goes in via `recordAgentUtterance`, or it's missing from both the transcript and the
+  LLM's history. To change committed history after the fact, pass a fix-up to
   the *next* turn (`reconcilePrevious`), as barge-in does.
 - **Streamed sentences go through `speakCheckedChunk`** (per-sentence guardrail rules). Never call
   `speakChunk` directly with LLM text.
+- **Clear the playback queue only via `LivekitRtcService.clearQueue`.** It also truncates the
+  recording, which models the queue (audio is recorded when queued, so an unreported clear leaves
+  unheard audio in the call recording).
 - **`enqueuePcm` returns once audio is queued, not when it's heard.** Use the computed
   `realEndAtMs` / `pendingEndSpeechTimer` for anything that needs "audio finished".
 - **Never retry TTS after an abort, or after a chunk has been emitted** (`tts-fallback.ts`).

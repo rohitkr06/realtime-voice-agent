@@ -5,6 +5,7 @@ import { CartesiaTtsProvider } from './providers/cartesia-tts.provider';
 import { ElevenLabsTtsProvider } from './providers/elevenlabs-tts.provider';
 import { OpenAiTtsProvider } from './providers/openai-tts.provider';
 import { PyaiTtsProvider } from './providers/pyai-tts.provider';
+import { RumikTtsProvider } from './providers/rumik-tts.provider';
 import { TtsProvider } from './interfaces/tts-provider.interface';
 import { withProviderErrorClassification } from '../common/utils/classify-provider-error';
 
@@ -19,12 +20,14 @@ export class TtsService {
     private readonly openAiTtsProvider: OpenAiTtsProvider,
     private readonly cartesiaProvider: CartesiaTtsProvider,
     private readonly pyaiProvider: PyaiTtsProvider,
+    private readonly rumikProvider: RumikTtsProvider,
   ) {
     this.providers = new Map<string, TtsProvider>([
       [elevenLabsProvider.name, elevenLabsProvider],
       [openAiTtsProvider.name, openAiTtsProvider],
       [cartesiaProvider.name, cartesiaProvider],
       [pyaiProvider.name, pyaiProvider],
+      [rumikProvider.name, rumikProvider],
     ]);
   }
 

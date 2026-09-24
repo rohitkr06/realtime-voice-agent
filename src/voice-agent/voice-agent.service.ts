@@ -44,6 +44,12 @@ import { AudioGateService } from './audio-gate.service';
 import { hasContentWord } from './barge-in.util';
 import { RecordingService } from '../recording/recording.service';
 import { AccountService } from '../account/account.service';
+import {
+  assertValidVariables,
+  builtInVariables,
+  renderTemplate,
+  resolveVariables,
+} from '../orchestration/template-variables';
 import { SentenceChunker } from '../orchestration/utils/sentence-chunker';
 
 /** Maps a BYOK provider name to its operator-side ConfigService fallback path. */
@@ -54,6 +60,7 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
   cartesia: 'cartesia.apiKey',
   deepgram: 'deepgram.apiKey',
   pyai: 'pyai.apiKey',
+  rumik: 'rumik.apiKey',
 };
 
 interface ActiveSessionContext {
@@ -260,6 +267,9 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       );
     }
 
+    // Per-call values land verbatim in the LLM prompt and outbound tool
+    // requests, so they are bounded here, before anything is provisioned.
+    assertValidVariables(agentConfig?.dynamicVariables, 'dynamicVariables');
     const resolved = await this.agentToolResolver.resolve(agentConfig, ownerId);
     const config: AgentConfig = {
       ...DEFAULT_AGENT_CONFIG,
@@ -310,6 +320,13 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     this.logger.log(`Starting voice agent session: room=${roomName} call=${callId}`);
     const { config, providerKeys } =
       prepared ?? (await this.prepareSession(roomName, ownerId, agentConfig));
+    // Resolved once, here, because call_id only exists from this point. Every
+    // consumer (prompt builder, greeting, custom HTTP tools) reads this map.
+    config.dynamicVariables = resolveVariables(
+      builtInVariables({ callId, agentName: config.agentName }),
+      config.variableDefaults,
+      config.dynamicVariables,
+    );
 
     // Register the STT provider so streaming audio can be priced at finalize
     // (Deepgram reports no per-request usage — we bill the call duration).
@@ -1457,16 +1474,42 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     const context = this.sessions.get(roomName);
     if (!context) return;
 
-    const greeting = context.session.agentConfig.greeting ?? DEFAULT_GREETING;
+    const { agentConfig } = context.session;
+    // Unresolved `{{name}}` is dropped, not kept: TTS would read the braces aloud.
+    const greeting = renderTemplate(
+      agentConfig.greeting ?? DEFAULT_GREETING,
+      agentConfig.dynamicVariables ?? {},
+      'drop',
+    );
 
     if (greeting === '') return;
 
     // Same fix as the main turn path: wait for the first real audio chunk
     // before revealing the caption, instead of starting it the instant the
     // text is known (which used to outrace TTS synthesis latency).
-    await this.speakToRoom(roomName, greeting, undefined, undefined, () =>
-      this.livekitRtcService.streamAssistantCaption(roomName, greeting),
-    );
+    await this.speakToRoom(roomName, greeting, undefined, undefined, () => {
+      void this.livekitRtcService.streamAssistantCaption(roomName, greeting);
+      // Recorded once it is actually audible, and synchronously here so it
+      // is queued ahead of the caller's first turn (the orchestrator runs a
+      // call's writes in order). Without this the call-logs transcript
+      // started at the caller's first line and the LLM never knew it had
+      // greeted.
+      const { session } = context;
+      this.orchestratorService
+        .recordAgentUtterance(
+          {
+            callId: session.callId,
+            roomName,
+            agentId: agentConfig.agentId,
+            participantId: session.participantId,
+          },
+          greeting,
+          Date.now(),
+        )
+        .catch((err: Error) =>
+          this.logger.warn(`[${session.callId}] Could not record greeting: ${err.message}`),
+        );
+    });
 
     void this.callLogsService.appendLog(
       context.session.callId,
@@ -1570,7 +1613,11 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     }
 
     if (event.type === 'speech_end') {
-      this.performanceService.recordMilestone(session.callId, 'user_speech_end');
+      // The real end of speech, not this event's arrival — so STT latency
+      // and end-to-end latency include the endpointing wait the caller feels.
+      this.performanceService.recordMilestone(session.callId, 'user_speech_end', {
+        at: event.speechEndedAtMs,
+      });
     }
 
     const turnDecision = this.turnDetectionService.detectFromSttEvent(
@@ -2001,6 +2048,14 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
             output: event.output,
             error: event.error,
           });
+        },
+        onLlmRequestStart: (loop) => {
+          // Loop 1 was stamped at orchestration begin. Re-stamping for a
+          // post-tool request keeps "LLM first token" / "LLM full reply" about
+          // the model call that actually speaks; otherwise they absorb loop 1
+          // plus tool execution, and a 3s web_search reads as a slow LLM.
+          if (loop === 1 || generationId !== context.responseGenerationId) return;
+          this.performanceService.recordMilestone(session.callId, 'llm_start');
         },
         onAssistantTextChunk: (delta) => {
           if (generationId !== context.responseGenerationId) return;

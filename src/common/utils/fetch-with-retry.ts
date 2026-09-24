@@ -7,6 +7,8 @@
  * barge-in abort), so a caller-triggered cancellation always propagates
  * immediately rather than waiting out a retry.
  */
+import { Logger } from '@nestjs/common';
+
 export interface FetchRetryOptions {
   /** Total attempts, including the first. Default 2 (one retry). */
   maxAttempts?: number;
@@ -16,7 +18,18 @@ export interface FetchRetryOptions {
   signal?: AbortSignal;
 }
 
-const RETRYABLE_STATUS = (status: number) => status === 429 || status >= 500;
+const logger = new Logger('fetchWithRetry');
+
+/** Host only: provider URLs can carry keys in the query string (e.g. Gemini). */
+function host(url: string | URL): string {
+  try {
+    return new URL(String(url)).host;
+  } catch {
+    return 'request';
+  }
+}
+
+const RETRYABLE_STATUS =(status: number) => status === 429 || status >= 500;
 
 function jitteredBackoffMs(): number {
   return 100 + Math.floor(Math.random() * 200); // 100-300ms
@@ -57,6 +70,7 @@ export async function fetchWithRetry(
       }
 
       lastError = new Error(`HTTP ${response.status}`);
+      logger.warn(`${host(url)} attempt ${attempt}/${maxAttempts} got HTTP ${response.status}; retrying`);
       await sleep(jitteredBackoffMs());
       continue;
     } catch (err) {
@@ -67,6 +81,14 @@ export async function fetchWithRetry(
       if (callerSignal?.aborted) throw err;
 
       lastError = err;
+      // Without this a timeout+retry is invisible: it just looks like one
+      // slow provider call (8s timeout + second attempt ≈ 12s "first token").
+      const reason = attemptController.signal.aborted
+        ? `timed out after ${attemptTimeoutMs}ms`
+        : `failed (${err instanceof Error ? err.message : String(err)})`;
+      logger.warn(
+        `${host(url)} attempt ${attempt}/${maxAttempts} ${reason}${attempt < maxAttempts ? '; retrying' : ''}`,
+      );
       if (attempt === maxAttempts) throw err;
 
       await sleep(jitteredBackoffMs());

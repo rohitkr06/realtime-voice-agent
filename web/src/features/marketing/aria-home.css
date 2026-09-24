@@ -1,0 +1,231 @@
+/* Aria marketing homepage — a 1:1 port of
+   voice-agent-design/design_handoff_aria_homepage/Aria Homepage.dc.html.
+   Values are copied from the prototype's inline styles; change them there
+   first. Everything is scoped under `.aria` and is dark-only by design, so
+   none of the product tokens in globals.css are used here. */
+
+.aria {
+  --amber: oklch(0.82 0.15 70);
+  --amber-hover: oklch(0.88 0.13 75);
+  --cyan: oklch(0.82 0.15 190);
+  --green: oklch(0.8 0.15 150);
+  --red: oklch(0.78 0.16 25);
+  --red-dot: oklch(0.7 0.19 25);
+  --text: #ecedef;
+  --text-2: #b8bcc3;
+  --muted: #8a8f98;
+  --nav: #9a9fa8;
+  --faint: #6e737c;
+  --mono: var(--font-geist-mono), monospace;
+
+  /* globals.css sets `body { overflow: hidden }` for the app shell, so the
+     page is its own scroll container. overflow-x clips the hero glow, which
+     the prototype did with `overflow: hidden` on this element — that also
+     silently broke the sticky header there. */
+  position: relative;
+  z-index: 1;
+  height: 100dvh;
+  overflow-x: hidden;
+  overflow-y: auto;
+  background: #0a0b0d;
+  color: var(--text);
+  font-family: var(--font-geist), system-ui, sans-serif;
+  font-size: 16px;
+  line-height: normal;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* The prototype is content-box (browser default); globals.css makes the app
+   border-box. Every max-width + padding container depends on this. */
+.aria, .aria *, .aria *::before, .aria *::after { box-sizing: content-box; }
+.aria .node, .aria .toolbar { box-sizing: border-box; }
+
+.aria a { color: var(--text); text-decoration: none; }
+.aria a:hover { color: var(--amber); }
+.aria a.muted, .aria a.muted:hover { color: var(--nav); }
+
+@keyframes aria-wave { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
+@keyframes aria-flow { to { stroke-dashoffset: -24; } }
+@keyframes aria-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+@keyframes aria-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+/* ─── Buttons ─────────────────────────────────────────────────────────── */
+
+.aria a.btn-primary { background: var(--amber); color: #0a0b0d; padding: 14px 22px; border-radius: 10px; font-weight: 600; font-size: 15px; }
+.aria a.btn-primary:hover { background: var(--amber-hover); color: #0a0b0d; }
+.aria a.btn-outline { display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255,255,255,0.14); padding: 14px 22px; border-radius: 10px; font-weight: 500; font-size: 15px; }
+.aria a.btn-outline:hover { border-color: rgba(255,255,255,0.35); }
+.aria .play { width: 0; height: 0; border-left: 8px solid var(--text); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
+.aria .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
+
+/* ─── Header ──────────────────────────────────────────────────────────── */
+
+.aria .hdr { position: sticky; top: 0; z-index: 10; background: rgba(10,11,13,0.8); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,0.06); }
+.aria .hdr-in { max-width: 1240px; margin: 0 auto; padding: 16px 28px; display: flex; align-items: center; gap: 32px; }
+.aria a.logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; letter-spacing: -0.01em; }
+.aria .logo-bars { display: flex; align-items: center; gap: 3px; height: 20px; }
+.aria .logo-bars span { width: 3px; border-radius: 2px; background: var(--amber); }
+.aria .nav { display: flex; gap: 28px; font-size: 14px; color: var(--nav); flex-wrap: wrap; }
+.aria .hdr-right { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 14px; }
+.aria a.btn-light { background: var(--text); color: #0a0b0d; padding: 9px 16px; border-radius: 8px; font-weight: 500; }
+.aria a.btn-light:hover { background: var(--amber); color: #0a0b0d; }
+
+/* Not in the design; built from the same primitives (outline button border,
+   8px radius, muted 14px links). */
+.aria .menu-btn { display: none; flex-direction: column; align-items: center; justify-content: center; gap: 4px; width: 36px; height: 36px; padding: 0; background: transparent; border: 1px solid rgba(255,255,255,0.14); border-radius: 8px; cursor: pointer; }
+.aria .menu-btn:hover { border-color: rgba(255,255,255,0.35); }
+.aria .menu-btn span { width: 14px; height: 1.5px; border-radius: 1px; background: var(--text); }
+.aria .mnav { display: none; }
+
+@media (max-width: 760px) {
+  .aria .nav, .aria .login { display: none; }
+  .aria .hdr-right { gap: 12px; }
+  .aria .menu-btn { display: flex; }
+  .aria .mnav[data-open='true'] { display: flex; flex-direction: column; padding: 4px 28px 12px; border-top: 1px solid rgba(255,255,255,0.06); font-size: 14px; }
+  .aria .mnav a { padding: 12px 0; }
+  .aria .mnav a + a { border-top: 1px solid rgba(255,255,255,0.06); }
+}
+
+/* ─── Hero ────────────────────────────────────────────────────────────── */
+
+.aria .hero { position: relative; border-bottom: 1px solid rgba(255,255,255,0.06); }
+.aria .hero-grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 64px 64px; -webkit-mask-image: radial-gradient(ellipse 80% 70% at 60% 40%, #000 30%, transparent 80%); mask-image: radial-gradient(ellipse 80% 70% at 60% 40%, #000 30%, transparent 80%); }
+.aria .hero-glow { position: absolute; right: -10%; top: 10%; width: 60%; height: 70%; background: radial-gradient(closest-side, oklch(0.82 0.15 70 / 0.12), transparent); pointer-events: none; }
+.aria .hero-in { position: relative; max-width: 1240px; margin: 0 auto; padding: 96px 28px 88px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 480px), 1fr)); gap: 56px; align-items: center; }
+.aria .hero-copy { display: flex; flex-direction: column; gap: 28px; }
+.aria .hero-eyebrow { display: flex; align-items: center; gap: 10px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: var(--nav); text-transform: uppercase; }
+.aria .hero-eyebrow i { width: 6px; height: 6px; border-radius: 50%; background: var(--amber); animation: aria-pulse 2s infinite; }
+.aria h1 { margin: 0; font-size: clamp(48px, 6.6vw, 96px); line-height: 0.95; letter-spacing: -0.045em; font-weight: 600; text-wrap: balance; }
+.aria .lead { margin: 0; max-width: 520px; font-size: 19px; line-height: 1.55; color: var(--nav); text-wrap: pretty; }
+.aria .hero-points { display: flex; gap: 32px; flex-wrap: wrap; padding-top: 20px; border-top: 1px solid rgba(255,255,255,0.08); font-size: 14px; }
+.aria .hero-points div { display: flex; flex-direction: column; gap: 4px; }
+.aria .hero-points b { font-weight: 500; }
+
+/* ─── Live call console ───────────────────────────────────────────────── */
+
+.aria .console { background: #111317; border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; box-shadow: 0 40px 120px -40px rgba(0,0,0,0.8), 0 0 0 1px rgba(0,0,0,0.4); overflow: hidden; }
+.aria .con-head { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 12px; color: var(--muted); }
+.aria .live { display: flex; align-items: center; gap: 6px; color: var(--red); }
+.aria .live i { width: 7px; height: 7px; border-radius: 50%; background: var(--red-dot); animation: aria-pulse 1.4s infinite; }
+.aria .timer { margin-left: auto; color: var(--text); }
+.aria .con-tabs { display: flex; gap: 4px; padding: 10px 12px; border-bottom: 1px solid rgba(255,255,255,0.07); }
+.aria .con-tab { flex: 1; background: transparent; border: 0; color: var(--muted); font: 500 13px/normal var(--font-geist), sans-serif; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
+.aria .con-tab:hover { color: var(--text); }
+.aria .con-tab[aria-pressed='true'] { background: rgba(255,255,255,0.07); color: var(--text); }
+.aria .wave { display: flex; align-items: center; gap: 3px; height: 48px; margin: 22px 20px 8px; }
+.aria .wave span { flex: 1; border-radius: 2px; transform-origin: center; transition: background .3s; }
+.aria .transcript { padding: 10px 20px 20px; display: flex; flex-direction: column; gap: 14px; min-height: 300px; }
+.aria .line { display: grid; grid-template-columns: 72px 1fr auto; gap: 12px; align-items: baseline; animation: aria-rise .4s ease both; }
+.aria .line.tool { grid-template-columns: 72px 1fr; }
+.aria .who { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; }
+.aria .said { font-size: 15px; line-height: 1.5; }
+.aria .ms { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+.aria .tool-chip { font-family: var(--mono); font-size: 12.5px; color: var(--cyan); background: oklch(0.82 0.15 190 / 0.08); border: 1px solid oklch(0.82 0.15 190 / 0.2); padding: 6px 10px; border-radius: 6px; justify-self: start; }
+.aria .con-foot { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 11px; color: var(--muted); }
+.aria .con-foot div { padding: 12px 18px; display: flex; justify-content: space-between; border-right: 1px solid rgba(255,255,255,0.07); }
+.aria .con-foot div:last-child { border-right: 0; }
+.aria .con-foot b { font-weight: 400; color: var(--text); }
+
+/* ─── Sections ────────────────────────────────────────────────────────── */
+
+.aria .wrap { max-width: 1240px; margin: 0 auto; padding: 120px 28px; }
+.aria .sec-head { display: flex; flex-direction: column; gap: 16px; max-width: 640px; margin-bottom: 56px; }
+.aria .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; color: var(--amber); }
+.aria h2 { margin: 0; font-size: clamp(34px, 4vw, 52px); line-height: 1.05; letter-spacing: -0.035em; font-weight: 600; text-wrap: balance; }
+.aria h3 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.02em; }
+.aria .body { margin: 0; color: var(--muted); line-height: 1.6; font-size: 15px; }
+
+/* 01 How it works */
+.aria .steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; overflow: hidden; }
+.aria .step { padding: 32px; display: flex; flex-direction: column; gap: 18px; border-right: 1px solid rgba(255,255,255,0.08); background: #0e0f12; }
+.aria .step:last-child { border-right: 0; }
+.aria .step-n { font-family: var(--mono); font-size: 12px; color: var(--faint); }
+.aria .code { margin: 0; margin-top: auto; font-family: var(--mono); font-size: 12.5px; line-height: 1.7; color: var(--text-2); background: #0a0b0d; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; padding: 16px; overflow: auto; }
+.aria .tests { margin-top: auto; display: flex; flex-direction: column; gap: 8px; font-family: var(--mono); font-size: 12.5px; }
+.aria .tests div { display: flex; justify-content: space-between; padding: 10px 14px; border: 1px solid rgba(255,255,255,0.07); border-radius: 8px; background: #0a0b0d; }
+.aria .ship { margin-top: auto; display: flex; flex-direction: column; gap: 10px; padding: 16px; border: 1px solid rgba(255,255,255,0.07); border-radius: 10px; background: #0a0b0d; font-family: var(--mono); font-size: 12.5px; }
+.aria .ship-row { display: flex; justify-content: space-between; color: var(--muted); }
+.aria .ship-num { font-size: 18px; color: var(--text); font-family: var(--font-geist), sans-serif; font-weight: 500; }
+.aria .ship-ok { display: flex; align-items: center; gap: 8px; color: var(--green); }
+.aria .ship-ok i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+
+/* 02 Workflow builder */
+.aria .builder { border-top: 1px solid rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.06); background: #0d0e11; }
+.aria .builder-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 40px; align-items: end; margin-bottom: 48px; }
+.aria .builder-head .sec-head { margin-bottom: 0; max-width: none; }
+.aria .builder-lead { margin: 0; color: var(--muted); font-size: 17px; line-height: 1.6; max-width: 480px; text-wrap: pretty; }
+.aria .canvas-panel { border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; background: #0a0b0d; overflow-x: auto; overflow-y: hidden; }
+.aria .toolbar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 12px; color: var(--muted); width: 1000px; min-width: 100%; white-space: nowrap; }
+.aria .tb-sim { margin-left: auto; padding: 4px 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; }
+.aria .tb-deploy { padding: 4px 10px; border-radius: 6px; background: var(--amber); color: #0a0b0d; }
+.aria .canvas { position: relative; width: 1000px; height: 400px; margin: 0 auto; background-image: radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px); background-size: 20px 20px; }
+.aria .canvas svg { position: absolute; inset: 0; }
+.aria .canvas path { animation: aria-flow 1.2s linear infinite; }
+.aria .node { position: absolute; padding: 12px 14px; border-radius: 10px; background: #15171b; border: 1px solid rgba(255,255,255,0.1); }
+.aria .node.active { border-color: oklch(0.82 0.15 70 / 0.6); box-shadow: 0 0 0 4px oklch(0.82 0.15 70 / 0.08); }
+.aria .node-kind { font-family: var(--mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.08em; }
+.aria .node-title { font-size: 14px; font-weight: 500; margin-top: 4px; }
+.aria .node-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+
+/* 03 Use cases */
+.aria .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
+.aria .uc { display: flex; flex-direction: column; gap: 14px; padding: 28px; border: 1px solid rgba(255,255,255,0.08); border-radius: 14px; background: #0e0f12; min-height: 220px; transition: border-color .2s, transform .2s; }
+.aria .uc:hover { border-color: oklch(0.82 0.15 70 / 0.5); transform: translateY(-2px); }
+.aria .uc h3 { font-size: 20px; }
+.aria .uc-tag { margin-top: auto; font-family: var(--mono); font-size: 12px; color: var(--text-2); border-top: 1px solid rgba(255,255,255,0.07); padding-top: 14px; }
+
+/* Metrics */
+.aria .band { border-top: 1px solid rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.06); }
+.aria .metrics { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
+.aria .metric { padding: 56px 28px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid rgba(255,255,255,0.06); }
+.aria .metric-v { font-size: clamp(44px, 5vw, 64px); font-weight: 600; letter-spacing: -0.045em; line-height: 1; }
+.aria .metric-u { font-size: 0.45em; color: var(--muted); letter-spacing: -0.01em; margin-left: 4px; }
+.aria .metric-l { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
+
+/* 04 Pricing */
+.aria .pricing-head { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; justify-content: space-between; margin-bottom: 48px; }
+.aria .pricing-head .sec-head { margin-bottom: 0; max-width: 600px; }
+.aria .pricing-head h2 { text-wrap: wrap; }
+.aria .seg { display: flex; padding: 4px; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; gap: 4px; }
+.aria .seg button { border: 0; background: transparent; color: var(--muted); font: 500 13px/normal var(--font-geist), sans-serif; padding: 8px 14px; border-radius: 7px; cursor: pointer; }
+.aria .seg button[aria-pressed='true'] { background: var(--text); color: #0a0b0d; }
+.aria .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+.aria .plan { display: flex; flex-direction: column; gap: 22px; padding: 32px; border-radius: 16px; background: #0e0f12; border: 1px solid rgba(255,255,255,0.08); }
+.aria .plan.featured { background: #14161a; border-color: oklch(0.82 0.15 70 / 0.55); box-shadow: 0 30px 80px -40px oklch(0.82 0.15 70 / 0.35); }
+.aria .plan-top { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 600; }
+.aria .plan-badge { font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: 0.1em; color: #0a0b0d; background: var(--amber); padding: 4px 8px; border-radius: 5px; }
+.aria .price { display: flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 14px; }
+.aria .price b { font-size: 48px; font-weight: 600; letter-spacing: -0.04em; color: var(--text); }
+.aria .plan-desc { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
+.aria a.plan-cta { text-align: center; padding: 12px; border-radius: 9px; font-size: 14px; font-weight: 500; border: 1px solid rgba(255,255,255,0.14); }
+.aria a.plan-cta.btn-primary { border: 0; font-weight: 600; }
+.aria .feats { display: flex; flex-direction: column; gap: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 20px; }
+.aria .feats div { display: flex; gap: 10px; font-size: 14px; color: #c6c9ce; }
+.aria .feats i { font-style: normal; color: var(--faint); }
+.aria .featured .feats i { color: var(--amber); }
+
+/* Final CTA + footer */
+.aria .final { position: relative; border-top: 1px solid rgba(255,255,255,0.06); }
+.aria .final-glow { position: absolute; left: 50%; top: 0; transform: translateX(-50%); width: 70%; height: 100%; background: radial-gradient(closest-side, oklch(0.82 0.15 70 / 0.1), transparent); pointer-events: none; }
+.aria .final-in { position: relative; max-width: 900px; margin: 0 auto; padding: 140px 28px; display: flex; flex-direction: column; align-items: center; gap: 28px; text-align: center; }
+.aria .final h2 { font-size: clamp(40px, 5.5vw, 76px); line-height: 1; letter-spacing: -0.045em; }
+.aria .final p { margin: 0; color: var(--muted); font-size: 18px; }
+.aria .final .ctas { justify-content: center; }
+.aria .foot { border-top: 1px solid rgba(255,255,255,0.06); }
+.aria .foot-in { max-width: 1240px; margin: 0 auto; padding: 32px 28px; display: flex; flex-wrap: wrap; gap: 24px; align-items: center; font-size: 13px; color: var(--muted); }
+.aria .foot-in > b { color: var(--text); font-weight: 600; }
+.aria .foot-links { margin-left: auto; display: flex; gap: 24px; }
+.aria .foot-links a, .aria .foot-links a:hover { color: var(--muted); }
+
+/* Colour utilities last so they win over the component defaults above. */
+.aria .c-amber { color: var(--amber); }
+.aria .c-cyan { color: var(--cyan); }
+.aria .c-green { color: var(--green); }
+.aria .c-red { color: var(--red); }
+.aria .c-muted { color: var(--muted); }
+.aria .c-faint { color: var(--faint); }
+.aria .c-text2 { color: var(--text-2); }
+
+@media (prefers-reduced-motion: reduce) {
+  .aria *, .aria *::before, .aria *::after { animation: none !important; transition: none !important; }
+}

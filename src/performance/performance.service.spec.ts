@@ -65,6 +65,21 @@ describe('PerformanceService — streaming milestones and interrupted-turn track
     expect(result.sttLatencyMs).toBe(0);
   });
 
+  it('measures STT and end-to-end latency from the real end of speech', () => {
+    const service = new PerformanceService();
+    const callId = 'call-1';
+    const spokeUntil = Date.now() - 450; // provider-derived, 450 ms ago
+
+    service.recordMilestone(callId, 'stt_final_transcript');
+    service.recordMilestone(callId, 'user_speech_end', { at: spokeUntil });
+    const result = service.recordMilestone(callId, 'agent_playback_start');
+
+    expect(result.sttLatencyMs).toBeGreaterThanOrEqual(450);
+    expect(result.sttLatencyMs).toBeLessThan(600);
+    // End to end now includes the endpointing wait the caller actually sat through.
+    expect(result.totalResponseLatencyMs).toBeGreaterThanOrEqual(450);
+  });
+
   it('a turn with no totalResponseLatencyMs available commits nothing (no-op, not a crash)', () => {
     const service = new PerformanceService();
     const callId = 'call-1';

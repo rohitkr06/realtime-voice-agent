@@ -8,6 +8,29 @@ import {
 } from '../../common/types/stt.types';
 import { SttProvider } from '../interfaces/stt-provider.interface';
 
+/** Longest endpointing lag we believe; anything larger is a clock mix-up. */
+const MAX_PLAUSIBLE_STT_LAG_MS = 5000;
+
+/**
+ * Wall-clock moment the caller stopped talking. Caller audio is streamed in
+ * real time, so `audioSentSec` of audio has been sent by `nowMs`; the last
+ * word ended `audioSentSec - lastWordEndSec` seconds of audio ago — which is
+ * the endpointing silence Deepgram waited out plus its processing and our
+ * network hop. Clamped to [0, MAX_PLAUSIBLE_STT_LAG_MS] so a reconnect or a
+ * jittery burst can't produce a nonsense value. Exported for tests.
+ */
+export function speechEndedAt(
+  nowMs: number,
+  audioSentSec: number,
+  lastWordEndSec: number,
+): number {
+  const lagMs = Math.min(
+    MAX_PLAUSIBLE_STT_LAG_MS,
+    Math.max(0, Math.round((audioSentSec - lastWordEndSec) * 1000)),
+  );
+  return nowMs - lagMs;
+}
+
 @Injectable()
 export class DeepgramSttProvider implements SttProvider {
   readonly name = 'deepgram';
@@ -41,6 +64,13 @@ export class DeepgramSttProvider implements SttProvider {
     let reconnectAttempts = 0;
     /** Last socket-level error, so a close can report the cause and not just a code. */
     let lastErrorMessage: string | null = null;
+    /**
+     * Bytes sent on the *current* socket. Deepgram's word timestamps are
+     * seconds of audio received on that connection (they restart at zero on
+     * reconnect), so this is the clock to compare them against.
+     */
+    let bytesSentThisSocket = 0;
+    const bytesPerSecond = (options.sampleRate ?? 16000) * 2;
 
     const emit = (event: SttEvent) => {
       this.logger.debug(
@@ -95,6 +125,7 @@ export class DeepgramSttProvider implements SttProvider {
       );
 
       ws.on('open', () => {
+        bytesSentThisSocket = 0;
         this.logger.log(`Deepgram stream opened for call ${options.callId}`);
         // Only announce recovery if someone was told it broke, so a normal
         // first connect stays silent.
@@ -119,8 +150,12 @@ export class DeepgramSttProvider implements SttProvider {
               alternatives?: Array<{
                 transcript?: string;
                 confidence?: number;
+                words?: Array<{ end?: number }>;
               }>;
             };
+            /** Segment start and length, in seconds of audio on this socket. */
+            start?: number;
+            duration?: number;
             is_final?: boolean;
             speech_final?: boolean;
           };
@@ -158,12 +193,23 @@ export class DeepgramSttProvider implements SttProvider {
 
             if (isFinal && message.speech_final) {
               speechActive = false;
+              const now = Date.now();
+              const words = message.channel?.alternatives?.[0]?.words;
+              const lastWordEnd =
+                words?.[words.length - 1]?.end ??
+                (message.start !== undefined && message.duration !== undefined
+                  ? message.start + message.duration
+                  : undefined);
               emit({
                 type: 'speech_end',
-                timestamp: Date.now(),
+                timestamp: now,
                 isFinal: false,
                 speakerId: options.participantId,
                 raw: message,
+                speechEndedAtMs:
+                  lastWordEnd === undefined
+                    ? undefined
+                    : speechEndedAt(now, bytesSentThisSocket / bytesPerSecond, lastWordEnd),
               });
             }
           }
@@ -240,6 +286,7 @@ export class DeepgramSttProvider implements SttProvider {
         // flushed on reconnect if this proves to be a real problem.
         if (ws?.readyState === WebSocket.OPEN) {
           ws.send(chunk);
+          bytesSentThisSocket += chunk.length;
         }
       },
 

@@ -3,6 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import { LlmMessage, LlmToolDefinition } from '../common/types/llm.types';
 import { ConversationState } from './interfaces/orchestration.types';
 import { ToolRegistryService } from './tool-registry.service';
+import {
+  BUILT_IN_VARIABLE_NAMES,
+  referencedVariables,
+  renderTemplate,
+} from './template-variables';
 
 /**
  * The last `max` non-system messages, cut forward to the first user message
@@ -58,11 +63,20 @@ export class PromptBuilderService {
     state: ConversationState,
     tools: LlmToolDefinition[],
   ): string {
-    const agentPrompt =
+    const rawPrompt =
       state.systemPrompt?.trim() ||
       'You are a helpful voice assistant.';
+    const vars = state.dynamicVariables ?? {};
+    // Unresolved tokens are kept so the model can tell a value is unknown.
+    const agentPrompt = renderTemplate(rawPrompt, vars, 'keep');
 
-    const dynamicBlock = this.formatDynamicVariables(state.dynamicVariables);
+    // Values the prompt already used inline aren't repeated, and built-ins
+    // only appear where the prompt asks for them — the block is for extra
+    // per-call context an API caller sent without a placeholder for it.
+    const inline = new Set<string>([...referencedVariables(rawPrompt), ...BUILT_IN_VARIABLE_NAMES]);
+    const dynamicBlock = this.formatDynamicVariables(
+      Object.fromEntries(Object.entries(vars).filter(([k]) => !inline.has(k))),
+    );
     const toolsBlock = tools
       .map((t) => `- ${t.name}: ${t.description}`)
       .join('\n');

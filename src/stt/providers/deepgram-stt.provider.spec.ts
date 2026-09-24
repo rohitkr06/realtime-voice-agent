@@ -1,4 +1,4 @@
-import { DeepgramSttProvider } from './deepgram-stt.provider';
+import { DeepgramSttProvider, speechEndedAt } from './deepgram-stt.provider';
 import WebSocketModule from 'ws';
 import type { SttEvent } from '../../common/types/stt.types';
 
@@ -102,7 +102,9 @@ describe('DeepgramSttProvider stream-health events', () => {
     expect(statuses()).toHaveLength(1);
     expect(statuses()[0]!.status).toBe('reconnecting');
     // The IP:port cause is the part an operator can act on.
-    expect(statuses()[0]!.message).toContain('connect ETIMEDOUT 208.184.56.201:443');
+    expect(statuses()[0]!.message).toContain(
+      'connect ETIMEDOUT 208.184.56.201:443',
+    );
     expect(statuses()[0]!.message).toContain('attempt 1');
   });
 
@@ -123,7 +125,10 @@ describe('DeepgramSttProvider stream-health events', () => {
     jest.advanceTimersByTime(1000);
     socket().simulateOpen();
 
-    expect(statuses().map((e) => e.status)).toEqual(['reconnecting', 'reconnected']);
+    expect(statuses().map((e) => e.status)).toEqual([
+      'reconnecting',
+      'reconnected',
+    ]);
     expect(statuses()[1]!.message).toContain('1 attempt');
   });
 
@@ -144,5 +149,73 @@ describe('DeepgramSttProvider stream-health events', () => {
     expect(fatal).toHaveLength(1);
     expect(fatal[0]!.message).toContain('gave up after 5 attempts');
     expect(fatal[0]!.message).toContain('connect ETIMEDOUT 208.184.56.201:443');
+  });
+
+  it('dates speech_end to when the caller stopped, not when Deepgram said so', () => {
+    const handle = start();
+    socket().simulateOpen();
+    // 3 s of 16 kHz mono PCM streamed so far…
+    handle.writeAudio(Buffer.alloc(3 * 16000 * 2));
+    // …and the last word ended at 2.6 s of that audio.
+    const now = Date.now();
+    socket().emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({
+          type: 'Results',
+          is_final: true,
+          speech_final: true,
+          start: 1.2,
+          duration: 1.6,
+          channel: {
+            alternatives: [
+              {
+                transcript: 'what are your hours',
+                words: [{ end: 2.1 }, { end: 2.6 }],
+              },
+            ],
+          },
+        }),
+      ),
+    );
+
+    const end = events.find((e) => e.type === 'speech_end')!;
+    expect(end.speechEndedAtMs).toBe(now - 400);
+  });
+
+  it('restarts the audio clock on reconnect (Deepgram timestamps do)', () => {
+    const handle = start();
+    socket().simulateOpen();
+    handle.writeAudio(Buffer.alloc(10 * 16000 * 2));
+    socket().emit('close', 1006, Buffer.from(''));
+    jest.advanceTimersByTime(1000);
+    socket().simulateOpen();
+    handle.writeAudio(Buffer.alloc(1 * 16000 * 2));
+
+    const now = Date.now();
+    socket().emit(
+      'message',
+      Buffer.from(
+        JSON.stringify({
+          type: 'Results',
+          is_final: true,
+          speech_final: true,
+          channel: {
+            alternatives: [{ transcript: 'hi', words: [{ end: 0.7 }] }],
+          },
+        }),
+      ),
+    );
+
+    expect(events.find((e) => e.type === 'speech_end')!.speechEndedAtMs).toBe(
+      now - 300,
+    );
+  });
+});
+
+describe('speechEndedAt', () => {
+  it('clamps implausible lags', () => {
+    expect(speechEndedAt(10_000, 1, 2)).toBe(10_000); // negative lag → 0
+    expect(speechEndedAt(10_000, 60, 1)).toBe(5_000); // capped at 5 s
   });
 });

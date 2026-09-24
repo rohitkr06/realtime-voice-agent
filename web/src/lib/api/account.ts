@@ -7,6 +7,7 @@ export const PROVIDER_NAMES = [
   'cartesia',
   'deepgram',
   'pyai',
+  'rumik',
 ] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
@@ -17,6 +18,7 @@ export const PROVIDER_LABELS: Record<ProviderName, string> = {
   cartesia: 'Cartesia',
   deepgram: 'Deepgram',
   pyai: 'PyAI',
+  rumik: 'Rumik',
 };
 
 export const PROVIDER_ROLES: Record<ProviderName, string> = {
@@ -26,6 +28,7 @@ export const PROVIDER_ROLES: Record<ProviderName, string> = {
   cartesia: 'TTS',
   deepgram: 'STT',
   pyai: 'STT · TTS',
+  rumik: 'TTS',
 };
 
 const keyStatusSchema = z.object({

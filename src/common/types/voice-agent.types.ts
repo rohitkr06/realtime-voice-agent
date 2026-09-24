@@ -29,7 +29,13 @@ export interface AgentConfig {
   agentId?: string;
   /** Display name of the resolved agent profile. Snapshotted onto the call record. */
   agentName?: string;
+  /**
+   * Per-call `{{name}}` values from the API caller. After startSession this is
+   * the fully resolved map (built-ins < agent defaults < per-call values).
+   */
   dynamicVariables?: Record<string, string>;
+  /** The agent's saved fallbacks. Set by the resolver from storage, never from the request. */
+  variableDefaults?: Record<string, string>;
   /**
    * Tool names enabled for this session.
    * - undefined (no agentId): legacy POC — all registered tools

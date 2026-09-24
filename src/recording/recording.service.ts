@@ -5,32 +5,46 @@ import { join } from 'path';
 
 /** Sample rates that match the constants in livekit-rtc.service.ts */
 const AGENT_RATE = 24_000;
+const USER_RATE = 16_000;
 const OUTPUT_RATE = 16_000;
 
 /**
- * Time gap (ms) between consecutive agent frames that signals a new speaking
- * segment. Frames within the same utterance arrive every ~20ms; silence
- * between turns is typically > 500ms.
+ * A caller-audio gap longer than this (mute, network drop, reconnect) is kept
+ * as silence instead of being closed up. Shorter ones are delivery jitter.
  */
-const SEGMENT_GAP_MS = 400;
+const USER_GAP_TOLERANCE_MS = 200;
 
-interface AgentSegment {
-  /** Milliseconds from recording start when this utterance began. */
-  startOffsetMs: number;
-  /** PCM chunks belonging to this utterance, to be concatenated in order. */
-  chunks: Buffer[];
+/** PCM placed on a track timeline, `at` in samples of that track's rate. */
+interface Placed {
+  at: number;
+  samples: Int16Array;
 }
 
-interface RecordingSession {
+/**
+ * Both tracks are timelines anchored at recording start, so they line up by
+ * construction.
+ *
+ * The agent track models LiveKit's playback queue rather than the moment
+ * audio was handed to it. TTS fills the queue much faster than real time, so
+ * a whole reply is queued within a second or two; recording at capture time
+ * placed audio early (overlapping earlier sentences) and kept audio a
+ * barge-in threw away (overlapping the caller). Here each chunk plays after
+ * whatever is already queued, and a queue clear cuts everything not yet
+ * played — so the recording holds exactly what the caller heard.
+ */
+export interface RecordingSession {
   callId: string;
   startMs: number;
-  userChunks: Buffer[];
-  /** Completed agent utterances. */
-  agentSegments: AgentSegment[];
-  /** The utterance currently being assembled (null between turns). */
-  currentAgentSegment: AgentSegment | null;
-  /** offsetMs of the last agent chunk, for gap detection. */
-  lastAgentChunkMs: number;
+  user: Placed[];
+  /** End of the caller's audio so far, in USER_RATE samples. */
+  userHead: number;
+  agent: Placed[];
+  /** End of the agent's queued audio, in AGENT_RATE samples. */
+  agentHead: number;
+}
+
+function msToSamples(ms: number, rate: number): number {
+  return Math.max(0, Math.round((ms * rate) / 1000));
 }
 
 @Injectable()
@@ -46,83 +60,86 @@ export class RecordingService {
     }
   }
 
-  startRecording(roomName: string, callId: string): void {
+  startRecording(roomName: string, callId: string, nowMs = Date.now()): void {
     if (this.sessions.has(roomName)) return;
     this.sessions.set(roomName, {
       callId,
-      startMs: Date.now(),
-      userChunks: [],
-      agentSegments: [],
-      currentAgentSegment: null,
-      lastAgentChunkMs: -SEGMENT_GAP_MS,
+      startMs: nowMs,
+      user: [],
+      userHead: 0,
+      agent: [],
+      agentHead: 0,
     });
     this.logger.log(`Recording started: room=${roomName} call=${callId}`);
   }
 
-  /** Called with every user audio chunk (raw Int16 LE PCM, 16 kHz mono). */
-  appendUserAudio(roomName: string, pcm: Buffer): void {
-    this.sessions.get(roomName)?.userChunks.push(pcm);
+  /**
+   * Caller audio (Int16 LE PCM, 16 kHz mono), delivered in real time: a chunk
+   * *ends* at arrival. Chunks are laid end to end, except that a real gap
+   * re-anchors to the arrival time — which also places the first chunk where
+   * the caller actually joined, not at time zero.
+   */
+  appendUserAudio(roomName: string, pcm: Buffer, nowMs = Date.now()): void {
+    const session = this.sessions.get(roomName);
+    if (!session) return;
+    const samples = toInt16Array(pcm);
+    const arrivalStart =
+      msToSamples(nowMs - session.startMs, USER_RATE) - samples.length;
+    if (
+      arrivalStart - session.userHead >
+      msToSamples(USER_GAP_TOLERANCE_MS, USER_RATE)
+    ) {
+      session.userHead = arrivalStart;
+    }
+    session.user.push({ at: session.userHead, samples });
+    session.userHead += samples.length;
   }
 
   /**
-   * Called with every agent audio frame (raw Int16 LE PCM, 24 kHz mono).
-   *
-   * captureFrame() returns almost immediately, so all frames in one utterance
-   * arrive within milliseconds of each other. We cannot rely on per-frame
-   * timestamps for within-utterance positioning — instead we track the
-   * real start-time of each utterance and concatenate its frames in order.
+   * Agent audio (Int16 LE PCM, 24 kHz mono) as it enters LiveKit's playback
+   * queue. It plays after whatever is already queued, or now if the queue has
+   * drained.
    */
-  appendAgentAudio(roomName: string, pcm: Buffer): void {
+  appendAgentAudio(roomName: string, pcm: Buffer, nowMs = Date.now()): void {
     const session = this.sessions.get(roomName);
     if (!session) return;
+    const samples = toInt16Array(pcm);
+    const at = Math.max(
+      session.agentHead,
+      msToSamples(nowMs - session.startMs, AGENT_RATE),
+    );
+    session.agent.push({ at, samples });
+    session.agentHead = at + samples.length;
+  }
 
-    const offsetMs = Date.now() - session.startMs;
-    const gapMs = offsetMs - session.lastAgentChunkMs;
-
-    if (!session.currentAgentSegment || gapMs > SEGMENT_GAP_MS) {
-      // Flush the completed utterance before starting the next one.
-      if (session.currentAgentSegment) {
-        session.agentSegments.push(session.currentAgentSegment);
-      }
-      session.currentAgentSegment = { startOffsetMs: offsetMs, chunks: [] };
-    }
-
-    session.currentAgentSegment.chunks.push(pcm);
-    session.lastAgentChunkMs = offsetMs;
+  /**
+   * The playback queue was cleared (barge-in, superseded reply, hang-up):
+   * everything queued but not yet played at `nowMs` was never heard, so it
+   * leaves the recording too.
+   */
+  clearAgentAudio(roomName: string, nowMs = Date.now()): void {
+    const session = this.sessions.get(roomName);
+    if (session) truncateAgent(session, nowMs);
   }
 
   /**
    * Finalise the recording: resample, mix, write WAV to disk.
    * Returns the backend URL path if a file was written, null if no audio.
    */
-  async stopRecording(roomName: string): Promise<string | null> {
+  async stopRecording(
+    roomName: string,
+    nowMs = Date.now(),
+  ): Promise<string | null> {
     const session = this.sessions.get(roomName);
     if (!session) return null;
     this.sessions.delete(roomName);
 
-    const { callId, userChunks, agentSegments, currentAgentSegment } = session;
-
-    // Flush any in-progress utterance.
-    const allSegments = currentAgentSegment
-      ? [...agentSegments, currentAgentSegment]
-      : agentSegments;
-
-    const userRaw = concat(userChunks);
-    if (userRaw.length === 0 && allSegments.length === 0) {
+    const mixed = mixSession(session, nowMs);
+    const { callId } = session;
+    if (!mixed) {
       this.logger.log(`No audio captured for call: ${callId}`);
       return null;
     }
-
-    // User track: continuous Int16 at OUTPUT_RATE — use as-is.
-    const userSamples = toInt16Array(userRaw);
-
-    // Agent track: reconstruct at AGENT_RATE with each utterance placed at
-    // its real start-time and samples packed sequentially within the utterance.
-    const totalMs = (userSamples.length / OUTPUT_RATE) * 1000;
-    const agentTrack = buildAgentTrack(allSegments, totalMs, AGENT_RATE);
-    const agentResampled = resample(agentTrack, AGENT_RATE, OUTPUT_RATE);
-
-    const mixed = mix(userSamples, agentResampled);
 
     const wav = encodeWav(mixed, OUTPUT_RATE);
     const filePath = join(this.recordingsDir, `${callId}.wav`);
@@ -145,8 +162,49 @@ export class RecordingService {
 
 // ─── Audio helpers ────────────────────────────────────────────────────────────
 
-function concat(chunks: Buffer[]): Buffer {
-  return chunks.length === 0 ? Buffer.alloc(0) : Buffer.concat(chunks);
+/** Drop agent audio scheduled at or after `nowMs`; cut the chunk playing then. */
+function truncateAgent(session: RecordingSession, nowMs: number): void {
+  const cut = msToSamples(nowMs - session.startMs, AGENT_RATE);
+  if (session.agentHead <= cut) return; // Queue already drained — nothing unheard.
+  session.agent = session.agent
+    .filter((p) => p.at < cut)
+    .map((p) =>
+      p.at + p.samples.length > cut
+        ? { at: p.at, samples: p.samples.subarray(0, cut - p.at) }
+        : p,
+    );
+  session.agentHead = cut;
+}
+
+/** Lay placed chunks onto one zeroed track of `length` samples. */
+function renderTrack(placed: Placed[], length: number): Int16Array {
+  const track = new Int16Array(length);
+  for (const { at, samples } of placed) {
+    const writeLen = Math.min(samples.length, length - at);
+    if (writeLen > 0) track.set(samples.subarray(0, writeLen), at);
+  }
+  return track;
+}
+
+/**
+ * Mix the call to one mono track at OUTPUT_RATE, as heard up to `nowMs`.
+ * Null when nothing was captured. Exported for tests.
+ */
+export function mixSession(
+  session: RecordingSession,
+  nowMs: number,
+): Int16Array | null {
+  // Queued-but-unplayed agent audio when the call ended was never heard.
+  truncateAgent(session, nowMs);
+  if (session.user.length === 0 && session.agent.length === 0) return null;
+
+  const user = renderTrack(session.user, session.userHead);
+  const agent = resample(
+    renderTrack(session.agent, session.agentHead),
+    AGENT_RATE,
+    OUTPUT_RATE,
+  );
+  return mix(user, agent);
 }
 
 function toInt16Array(buf: Buffer): Int16Array {
@@ -156,31 +214,6 @@ function toInt16Array(buf: Buffer): Int16Array {
     arr[i] = buf.readInt16LE(i * 2);
   }
   return arr;
-}
-
-/**
- * Build a full-duration agent track at the given sample rate.
- * Each utterance is placed at its real start-time; silence fills the gaps.
- */
-function buildAgentTrack(
-  segments: AgentSegment[],
-  totalMs: number,
-  rate: number,
-): Int16Array {
-  const totalSamples = Math.ceil((totalMs * rate) / 1000);
-  const track = new Int16Array(totalSamples); // zero = silence
-
-  for (const segment of segments) {
-    const segmentData = concat(segment.chunks);
-    const samples = toInt16Array(segmentData);
-    const offsetSamples = Math.floor((segment.startOffsetMs * rate) / 1000);
-    const writeLen = Math.min(samples.length, totalSamples - offsetSamples);
-    if (offsetSamples >= 0 && writeLen > 0) {
-      track.set(samples.subarray(0, writeLen), offsetSamples);
-    }
-  }
-
-  return track;
 }
 
 /** Linear interpolation resampler (good enough for speech playback). */
@@ -204,12 +237,16 @@ function resample(
   return output;
 }
 
-/** Average-mix two mono tracks, padding the shorter with silence. */
+/**
+ * Sum-mix two mono tracks with clipping, padding the shorter with silence.
+ * Summing (not averaging) keeps each speaker at full level: they rarely talk
+ * at once, and averaging halved everyone's volume all the time.
+ */
 function mix(a: Int16Array, b: Int16Array): Int16Array {
   const len = Math.max(a.length, b.length);
   const out = new Int16Array(len);
   for (let i = 0; i < len; i++) {
-    out[i] = Math.round(((a[i] ?? 0) + (b[i] ?? 0)) / 2);
+    out[i] = Math.max(-32768, Math.min(32767, (a[i] ?? 0) + (b[i] ?? 0)));
   }
   return out;
 }

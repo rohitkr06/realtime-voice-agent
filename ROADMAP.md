@@ -61,7 +61,14 @@ In rough order of customer demand:
 5. **Knowledge base / RAG:** document upload, chunk + embed, retrieval as a tool with a latency budget.
 6. **Structured post-call extraction** + success criteria. **Eval / simulation harness** (scripted caller → scored transcript).
 7. **Agent versioning** (draft / publish / rollback).
-8. **More providers:** Deepgram Aura / Azure / Google TTS, AssemblyAI / Speechmatics STT, Gemini / Groq LLM. A custom-LLM websocket for customers who own their brain.
+8. **Indian-language STT:** Rumik Mulberry 1.6 can *speak* 22 Indian languages, but the agent
+   language list (which also drives STT) only offers English and Hindi among them, because Deepgram
+   `nova-2` doesn't transcribe the rest. Add an Indic-capable STT (e.g. Deepgram `nova-3`/`multi` for
+   Hinglish, Sarvam, or AI4Bharat) and widen `LANGUAGES`. The catalog already declares the codes.
+   Also: switch Rumik to its websocket session (`/v1/tts/ws-connect`) for token-level streaming,
+   read `X-Usage-Cost-Nanos` for exact cost, and let the LLM emit Muga `[tone]`/`<laugh>` tags
+   (stripped from captions and from other providers).
+9. **More providers:** Deepgram Aura / Azure / Google TTS, AssemblyAI / Speechmatics STT, Gemini / Groq LLM. A custom-LLM websocket for customers who own their brain.
 9. **Public API keys + SDK** generated from an OpenAPI spec.
 10. Compliance: PII redaction, per-agent retention, HIPAA-mode (no recording, no transcript storage).
 

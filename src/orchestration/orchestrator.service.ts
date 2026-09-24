@@ -18,6 +18,7 @@ import {
 import { ToolExecutionContext } from './interfaces/tool-execution-context.interface';
 import { resolveExecutionFiller } from './tools/execution-filler';
 import { reconcileLastTurn } from './reconcile-turn';
+import type { ConversationStateCreateParams } from './interfaces/conversation-state-repository.interface';
 
 export interface ToolLiveEvent {
   id: string;
@@ -48,6 +49,8 @@ export interface OrchestrationTurnHooks {
    * generating the rest of the reply.
    */
   onAssistantTextChunk?: (chunk: string) => void;
+  /** Fires before every LLM request in the turn: loop 1, then once per tool round. */
+  onLlmRequestStart?: (loop: number) => void;
 }
 
 /**
@@ -85,21 +88,44 @@ export class OrchestratorService {
    * dropping one of them, and making any history fix-up (reconcilePrevious)
    * race. An aborted turn unwinds in milliseconds, so the wait is negligible.
    */
-  async handleUserTurn(
+  handleUserTurn(
     input: OrchestrationTurnInput,
     hooks?: OrchestrationTurnHooks,
     signal?: AbortSignal,
   ): Promise<OrchestrationTurnResult> {
-    const previous = this.turnChains.get(input.callId) ?? Promise.resolve();
-    const run = previous
-      .catch(() => undefined)
-      .then(() => this.runTurn(input, hooks, signal));
-    this.turnChains.set(input.callId, run);
+    return this.serialized(input.callId, () => this.runTurn(input, hooks, signal));
+  }
+
+  /**
+   * Record something the agent said outside a turn — the greeting — in both
+   * the LLM history and the transcript. It is spoken before any user turn,
+   * so no turn ever committed it: the call-logs transcript opened on the
+   * caller's first line, and the model didn't know it had already greeted.
+   * turnIndex 0 keeps it out of per-turn numbering (turns start at 1).
+   */
+  recordAgentUtterance(
+    params: ConversationStateCreateParams,
+    text: string,
+    timestamp: number,
+  ): Promise<void> {
+    return this.serialized(params.callId, async () => {
+      const state = await this.conversationState.getOrCreate(params);
+      state.llmMessages.push({ role: 'assistant', content: text });
+      state.transcriptHistory.push({ role: 'assistant', text, timestamp, turnIndex: 0 });
+      await this.conversationState.save(state);
+    });
+  }
+
+  /** Run `work` after everything already queued for this call has settled. */
+  private async serialized<T>(callId: string, work: () => Promise<T>): Promise<T> {
+    const previous = this.turnChains.get(callId) ?? Promise.resolve();
+    const run = previous.catch(() => undefined).then(work);
+    this.turnChains.set(callId, run);
     try {
       return await run;
     } finally {
-      if (this.turnChains.get(input.callId) === run) {
-        this.turnChains.delete(input.callId);
+      if (this.turnChains.get(callId) === run) {
+        this.turnChains.delete(callId);
       }
     }
   }
@@ -219,6 +245,7 @@ export class OrchestratorService {
         this.logger.log(
           `[${input.callId}] LLM loop ${loops}/${maxLoops} starting`,
         );
+        hooks?.onLlmRequestStart?.(loops);
 
         let llmResponse = await this.llmService.generateResponse(
           {
@@ -379,7 +406,9 @@ export class OrchestratorService {
         role: 'assistant',
         content: guarded.text,
       });
-      const agentTurnIndex = state.transcriptHistory.filter((e) => e.role === 'assistant').length + 1;
+      // The greeting (turnIndex 0) is not a turn.
+      const agentTurnIndex =
+        state.transcriptHistory.filter((e) => e.role === 'assistant' && e.turnIndex !== 0).length + 1;
       state.transcriptHistory.push({
         role: 'assistant',
         text: guarded.text,

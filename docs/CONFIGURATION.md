@@ -41,8 +41,8 @@ while `@Module` decorators are being defined.
 |---|---|---|
 | `DEFAULT_STT_PROVIDER` | `deepgram` | `deepgram` \| `pyai` |
 | `DEFAULT_LLM_PROVIDER` | `openai` | `openai` \| `claude` |
-| `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai`. Also the second link in the TTS fallback chain. |
-| `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). |
+| `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai` \| `rumik`. Also the second link in the TTS fallback chain. |
+| `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY`, `RUMIK_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). The Rumik key needs the `tts` scope (playground.rumik.ai/api-keys). |
 
 ### Conversation behaviour
 

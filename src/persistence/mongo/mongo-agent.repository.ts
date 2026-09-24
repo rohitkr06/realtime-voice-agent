@@ -40,6 +40,7 @@ export class MongoAgentRepository implements AgentRepository {
       voice: input.voice,
       language: input.language,
       disallowedTopics: input.disallowedTopics,
+      variableDefaults: input.variableDefaults,
       interruptionSensitivity: input.interruptionSensitivity,
       phoneNumber: input.phoneNumber,
       createdAt: now,
@@ -192,6 +193,7 @@ export class MongoAgentRepository implements AgentRepository {
     voiceSpeed?: number;
     language?: string;
     disallowedTopics?: string[];
+    variableDefaults?: Record<string, string>;
     interruptionSensitivity?: number;
     phoneNumber?: string;
     createdAt: number;
@@ -207,6 +209,7 @@ export class MongoAgentRepository implements AgentRepository {
       voice: normalizeStoredVoice(doc, doc.language),
       language: doc.language,
       disallowedTopics: doc.disallowedTopics,
+      variableDefaults: doc.variableDefaults,
       interruptionSensitivity: doc.interruptionSensitivity,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,

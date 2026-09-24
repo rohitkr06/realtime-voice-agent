@@ -24,4 +24,8 @@ export class UpdateKeysDto {
   @IsOptional()
   @IsString()
   pyai?: string | null;
+
+  @IsOptional()
+  @IsString()
+  rumik?: string | null;
 }

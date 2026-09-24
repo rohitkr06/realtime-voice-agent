@@ -44,6 +44,7 @@ export const agentSchema = z.object({
   language: z.string().optional(),
   phoneNumber: z.string().optional(),
   disallowedTopics: z.array(z.string()).optional(),
+  variableDefaults: z.record(z.string()).optional(),
   interruptionSensitivity: z.number().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
@@ -138,6 +139,27 @@ export async function fetchVoiceCatalog(): Promise<VoiceCatalog> {
   return voiceCatalogSchema.parse(await res.json());
 }
 
+const liveVoicesSchema = z.object({
+  voices: z.array(
+    z.object({
+      id: z.string(),
+      label: z.string(),
+      gender: z.enum(['male', 'female', 'neutral']).optional(),
+    }),
+  ),
+  error: z.string().optional(),
+});
+
+/** The account's Cartesia library, listed live with its own key. */
+export async function fetchCartesiaVoices(
+  language?: string,
+): Promise<z.infer<typeof liveVoicesSchema>> {
+  const query = language ? `?language=${encodeURIComponent(language)}` : '';
+  const res = await fetch(`/api/voice-catalog/cartesia/voices${query}`);
+  if (!res.ok) throw new Error('Failed to load Cartesia voices');
+  return liveVoicesSchema.parse(await res.json());
+}
+
 export async function fetchAgents(): Promise<Agent[]> {
   const res = await fetch('/api/agents');
   if (!res.ok) throw new Error('Failed to load agents');
@@ -181,6 +203,8 @@ export async function updateAgent(
     /** Pass null to explicitly clear a previously set phone number. */
     phoneNumber?: string | null;
     disallowedTopics?: string[];
+    /** Replaces the whole map; `{}` clears every default. */
+    variableDefaults?: Record<string, string>;
     interruptionSensitivity?: number;
   },
 ): Promise<Agent> {

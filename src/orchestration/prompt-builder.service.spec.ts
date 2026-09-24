@@ -96,4 +96,22 @@ describe('PromptBuilderService', () => {
     const { messages } = build([], 40);
     expect(messages[0].content).not.toContain('get_user_details');
   });
+
+  it('fills {{variables}} inline and lists only unreferenced per-call extras', () => {
+    const state = {
+      llmMessages: [],
+      enabledTools: [],
+      systemPrompt: 'Help {{customer_name}} with plan {{plan}}.',
+      dynamicVariables: { customer_name: 'Jordan', call_id: 'c1', account_tier: 'gold' },
+    } as unknown as ConversationState;
+    const prompt = new PromptBuilderService(
+      { listForPrompt: () => [] } as any,
+      { get: () => 40 } as any,
+    ).build(state, 'hi').messages[0].content;
+
+    expect(prompt).toContain('Help Jordan with plan {{plan}}.');
+    expect(prompt).toContain('Call context:\n- account_tier: gold');
+    expect(prompt).not.toContain('customer_name: Jordan');
+    expect(prompt).not.toContain('call_id');
+  });
 });

@@ -9,7 +9,7 @@ import { getProviderEntry } from '../voice-catalog';
 // 2024-06-10 and the 'sonic-english' model it shipped with were both
 // sunsetted server-side ("Model sunsetted" 400s in production) — bumped to
 // the current documented version/model per Cartesia's API reference.
-const CARTESIA_API_VERSION = '2026-08-14';
+export const CARTESIA_API_VERSION = '2026-08-14';
 const CARTESIA_WS_URL = 'wss://api.cartesia.ai/tts/websocket';
 // Defaults, the voice list and the speed range all live in the voice catalog
 // so the API, the UI and this provider cannot disagree about them.

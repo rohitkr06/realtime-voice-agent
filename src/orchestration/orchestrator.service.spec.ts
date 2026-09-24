@@ -310,6 +310,33 @@ describe('OrchestratorService turn serialization and reconciliation', () => {
     ]);
   });
 
+  it('records the greeting ahead of the first turn without shifting turn numbers', async () => {
+    const { service, stored } = makeHarness(async () => ({
+      text: 'Sure, I can help.',
+      finishReason: 'stop',
+    }));
+
+    // Queued first (greeting audio started); the caller's turn lands after it.
+    const greeting = service.recordAgentUtterance(
+      { callId: 'call-1', roomName: 'room-1' },
+      'Namaste! How can I help?',
+      1,
+    );
+    const turn = service.handleUserTurn(input('I need help', 1));
+    await Promise.all([greeting, turn]);
+
+    expect(stored().llmMessages.map((m) => m.content)).toEqual([
+      'Namaste! How can I help?',
+      'I need help',
+      'Sure, I can help.',
+    ]);
+    expect(stored().transcriptHistory.map((e) => [e.role, e.turnIndex])).toEqual([
+      ['assistant', 0],
+      ['user', 1],
+      ['assistant', 1],
+    ]);
+  });
+
   it('never "fixes" a turn that did not commit, and skips the LLM when already aborted', async () => {
     const { service, stored, llmCalls } = makeHarness(async () => ({
       text: 'Full reply.',

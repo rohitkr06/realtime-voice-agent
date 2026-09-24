@@ -295,7 +295,7 @@ export default function AgentDetailPage() {
             )}
             {tab === 'knowledge' && <KnowledgeTab />}
             {tab === 'variables' && (
-              <VariablesTab systemPrompt={draft.systemPrompt} greeting={draft.greeting} />
+              <VariablesTab draft={draft} setField={setField} />
             )}
             {tab === 'advanced' && (
               <AdvancedTab

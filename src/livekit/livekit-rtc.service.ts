@@ -368,6 +368,17 @@ export class LivekitRtcService {
   }
 
   /**
+   * Drop everything queued for playback — and from the recording, which
+   * would otherwise keep audio the caller never heard (it was recorded when
+   * queued, and TTS queues a whole reply in a second or two). Every queue
+   * clear goes through here so the two cannot disagree.
+   */
+  private clearQueue(connection: AgentRoomConnection, roomName: string): void {
+    this.recordingService?.clearAgentAudio(roomName);
+    connection.audioSource.clearQueue();
+  }
+
+  /**
    * Immediately stop outbound agent audio (barge-in).
    * Clears the LiveKit audio queue and aborts the active publish loop.
    */
@@ -380,7 +391,7 @@ export class LivekitRtcService {
     }
 
     try {
-      connection.audioSource.clearQueue();
+      this.clearQueue(connection, roomName);
     } catch (error) {
       this.logger.warn(
         `clearQueue failed for room "${roomName}": ${(error as Error).message}`,
@@ -408,7 +419,7 @@ export class LivekitRtcService {
       if (connection.playbackAbort && !connection.playbackAbort.signal.aborted) {
         connection.playbackAbort.abort();
         try {
-          connection.audioSource.clearQueue();
+          this.clearQueue(connection, roomName);
         } catch {
           /* ignore */
         }
@@ -432,7 +443,7 @@ export class LivekitRtcService {
         );
       }
 
-      connection.audioSource.clearQueue();
+      this.clearQueue(connection, roomName);
 
       const samplesPerFrame = Math.max(
         1,
@@ -475,7 +486,7 @@ export class LivekitRtcService {
         result = 'completed';
       } else {
         try {
-          connection.audioSource.clearQueue();
+          this.clearQueue(connection, roomName);
         } catch {
           /* ignore */
         }

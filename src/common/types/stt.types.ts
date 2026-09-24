@@ -26,6 +26,14 @@ export interface SttEvent {
   status?: SttStreamStatus;
   /** Operator-facing explanation for a 'status' event. */
   message?: string;
+  /**
+   * On 'speech_end': wall-clock estimate of when the caller actually stopped
+   * talking, derived from the provider's audio timestamps. The event itself
+   * arrives later — after the provider's endpointing silence plus processing
+   * — and that gap is the real STT latency. Unset when the provider reports
+   * no word timings.
+   */
+  speechEndedAtMs?: number;
 }
 
 export interface SttStreamOptions {
