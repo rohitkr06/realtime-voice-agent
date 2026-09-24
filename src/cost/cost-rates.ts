@@ -47,6 +47,8 @@ export const TTS_RATES: Record<string, TtsRate> = {
   // Speak pricing as "included in bundled pricing" with no published
   // per-character rate, so this falls through to DEFAULT_TTS_RATE with
   // `matched: false` (cost.estimated = true) rather than guessing a number.
+  // Same for rumik: no per-character list price; its responses carry the
+  // exact charge in `X-Usage-Cost-Nanos`, which isn't wired in yet.
 };
 
 export const DEFAULT_TTS_RATE: TtsRate = 15;

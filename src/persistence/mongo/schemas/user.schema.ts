@@ -20,7 +20,7 @@ export class UserEntity {
   @Prop({ required: true })
   passwordHash!: string;
 
-  /** Keyed by provider name (openai, claude, elevenlabs, cartesia, deepgram). */
+  /** Keyed by provider name — see PROVIDER_NAMES in account.service.ts. */
   @Prop({ type: Object, default: {} })
   providerKeys!: Record<string, EncryptedKey>;
 

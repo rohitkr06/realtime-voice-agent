@@ -63,6 +63,9 @@ export class AgentEntity {
   @Prop({ type: [String] })
   disallowedTopics?: string[];
 
+  @Prop({ type: Object })
+  variableDefaults?: Record<string, string>;
+
   @Prop()
   interruptionSensitivity?: number;
 

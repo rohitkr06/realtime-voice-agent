@@ -28,9 +28,16 @@ describe('ClaudeLlmProvider streaming', () => {
       sseResponse([
         JSON.stringify({
           type: 'message_start',
-          message: { model: 'claude-haiku-4-5-20251001', usage: { input_tokens: 12 } },
+          message: {
+            model: 'claude-haiku-4-5-20251001',
+            usage: { input_tokens: 12 },
+          },
         }),
-        JSON.stringify({ type: 'content_block_start', index: 0, content_block: { type: 'text' } }),
+        JSON.stringify({
+          type: 'content_block_start',
+          index: 0,
+          content_block: { type: 'text' },
+        }),
         JSON.stringify({
           type: 'content_block_delta',
           index: 0,
@@ -66,17 +73,56 @@ describe('ClaudeLlmProvider streaming', () => {
     expect(result.usage).toEqual({ promptTokens: 12, completionTokens: 4 });
   });
 
+  it('anchors a history that opens on the agent greeting with a user turn', async () => {
+    const fetchMock = jest.fn(async () =>
+      sseResponse([JSON.stringify({ type: 'message_stop' })]),
+    );
+    global.fetch = fetchMock as any;
+
+    await new ClaudeLlmProvider(configService).generateResponse(
+      {
+        conversationHistory: [],
+        userUtterance: 'hi',
+        messages: [
+          { role: 'system', content: 'Be brief.' },
+          { role: 'assistant', content: 'Namaste! How can I help?' },
+          { role: 'user', content: 'hi' },
+        ],
+      },
+      'sk-ant-test',
+      undefined,
+      () => undefined,
+    );
+
+    const sent = JSON.parse(
+      (fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1]
+        .body as string,
+    ) as { messages: { role: string }[] };
+    expect(sent.messages.map((m) => m.role)).toEqual([
+      'user',
+      'assistant',
+      'user',
+    ]);
+  });
+
   it('detects a streamed tool_use block, stops emitting onToken, and returns the assembled call', async () => {
     global.fetch = jest.fn(async () =>
       sseResponse([
         JSON.stringify({
           type: 'message_start',
-          message: { model: 'claude-haiku-4-5-20251001', usage: { input_tokens: 8 } },
+          message: {
+            model: 'claude-haiku-4-5-20251001',
+            usage: { input_tokens: 8 },
+          },
         }),
         JSON.stringify({
           type: 'content_block_start',
           index: 0,
-          content_block: { type: 'tool_use', id: 'tool_1', name: 'get_weather' },
+          content_block: {
+            type: 'tool_use',
+            id: 'tool_1',
+            name: 'get_weather',
+          },
         }),
         JSON.stringify({
           type: 'content_block_delta',

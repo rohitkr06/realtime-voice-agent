@@ -15,6 +15,7 @@ const PROVIDER_LABELS: Record<string, string> = {
   deepgram: 'deepgram',
   elevenlabs: 'elevenlabs',
   cartesia: 'cartesia',
+  rumik: 'rumik',
 };
 
 function providerLabel(id?: string): string | null {

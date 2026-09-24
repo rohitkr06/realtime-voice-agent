@@ -33,19 +33,25 @@ export interface TtsModelEntry {
   voices: VoiceCatalogEntry[];
 }
 
-export type TtsOptionSpec =
-  | {
-      key: string;
-      label: string;
-      hint?: string;
-      type: 'number';
-      min: number;
-      max: number;
-      step: number;
-      default: number;
-    }
-  | { key: string; label: string; hint?: string; type: 'enum'; values: string[]; default: string }
-  | { key: string; label: string; hint?: string; type: 'boolean'; default: boolean };
+interface TtsOptionBase {
+  key: string;
+  label: string;
+  hint?: string;
+  /**
+   * Model ids the option applies to; omitted = every model. Only drives what
+   * the UI shows — a stored value for another model is kept (so switching
+   * back restores it) and simply not sent by the provider.
+   */
+  models?: string[];
+}
+
+export type TtsOptionSpec = TtsOptionBase &
+  (
+    | { type: 'number'; min: number; max: number; step: number; default: number }
+    | { type: 'enum'; values: string[]; default: string }
+    | { type: 'boolean'; default: boolean }
+    | { type: 'text'; default: string; maxLength: number }
+  );
 
 export interface TtsProviderCatalogEntry {
   id: string;
@@ -85,6 +91,32 @@ const ELEVENLABS_VOICES: VoiceCatalogEntry[] = [
   { id: 'VR6AewLTigWG4xSOukaG', label: 'Arnold — crisp, assertive', gender: 'male' },
   { id: 'pNInz6obpgDQGcFmaJgB', label: 'Adam — deep, narrative', gender: 'male' },
   { id: 'yoZ06aMxZJJ28mfd3POQ', label: 'Sam — dynamic, casual', gender: 'male' },
+];
+
+/** Rumik Silk preset speakers (Muga / Mulberry 1.5). https://docs.rumik.ai/api-reference */
+const RUMIK_VOICES: VoiceCatalogEntry[] = [
+  ...['ira', 'siya', 'aisha', 'zoya', 'emma', 'mia', 'sophia', 'ava'].map((id) => ({
+    id,
+    label: `${id[0].toUpperCase()}${id.slice(1)} — female`,
+    gender: 'female' as const,
+  })),
+  ...['lucas', 'noah', 'theo', 'adam'].map((id) => ({
+    id,
+    label: `${id[0].toUpperCase()}${id.slice(1)} — male`,
+    gender: 'male' as const,
+  })),
+];
+
+/**
+ * Mulberry 1.6 has four speakers and picks the language from the text's
+ * script — there is no language field. ISO 639-1 where one exists, 639-2
+ * otherwise (Bodo, Dogri, Konkani, Maithili, Manipuri, Santali). Only codes
+ * also in LANGUAGES are selectable today; the rest are declared so widening
+ * LANGUAGES (it also drives STT) needs no change here.
+ */
+const RUMIK_MULBERRY_16_LANGUAGES = [
+  'as', 'bn', 'brx', 'doi', 'en', 'gu', 'hi', 'kn', 'ks', 'kok', 'mai',
+  'ml', 'mni', 'mr', 'ne', 'or', 'pa', 'sa', 'sat', 'ta', 'te', 'ur',
 ];
 
 export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
@@ -196,6 +228,73 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
     speedRange: null,
     options: [],
     allowCustomVoiceId: true,
+  },
+  {
+    id: 'rumik',
+    label: 'Rumik',
+    note: 'Expressive Indian voices — Hindi, Hinglish, 22 Indian languages',
+    requiresKey: true,
+    // Rumik's own guidance: Mulberry for low-latency conversation, Muga for
+    // maximum expressiveness (it synthesises whole paragraphs, not tokens).
+    defaultModel: 'mulberry',
+    models: [
+      {
+        id: 'mulberry',
+        label: 'Silk Mulberry 1.5 — fastest, Hindi & English',
+        languages: ['en', 'hi'],
+        voices: RUMIK_VOICES,
+      },
+      {
+        id: 'muga',
+        label: 'Silk Muga 1 — most expressive, Hindi & English',
+        languages: ['en', 'hi'],
+        voices: RUMIK_VOICES,
+      },
+      {
+        id: 'mulberry-1.6',
+        label: 'Silk Mulberry 1.6 — 22 Indian languages',
+        languages: RUMIK_MULBERRY_16_LANGUAGES,
+        voices: RUMIK_VOICES.filter((v) => ['ira', 'aisha', 'siya', 'zoya'].includes(v.id)),
+      },
+    ],
+    speedRange: null, // No speed field; Mulberry 1.6 takes "fast pace" via Pace below.
+    options: [
+      {
+        key: 'description',
+        label: 'Voice description',
+        hint: 'Natural-language steering, e.g. "a female 30s hindi voice, smooth timbre, conversational pacing, like a podcast host".',
+        type: 'text',
+        default: 'a warm 30s voice, smooth timbre, conversational pacing, friendly casual register',
+        maxLength: 300,
+        models: ['mulberry'],
+      },
+      {
+        key: 'tone',
+        label: 'Tone',
+        hint: 'Muga reads every sentence in this tone unless the text already starts with a [tone] tag.',
+        type: 'enum',
+        values: ['neutral', 'happy', 'excited', 'sad', 'angry', 'whisper'],
+        default: 'neutral',
+        models: ['muga'],
+      },
+      {
+        key: 'style',
+        label: 'Style',
+        type: 'enum',
+        values: ['professional', 'neutral', 'happy', 'excited', 'sad', 'angry', 'whisper'],
+        default: 'professional',
+        models: ['mulberry-1.6'],
+      },
+      {
+        key: 'pace',
+        label: 'Pace',
+        type: 'enum',
+        values: ['steady', 'fast'],
+        default: 'steady',
+        models: ['mulberry-1.6'],
+      },
+    ],
+    allowCustomVoiceId: false,
   },
 ];
 
@@ -469,6 +568,19 @@ function coerceOption(
       return undefined;
     }
     return value;
+  }
+  if (spec.type === 'text') {
+    if (typeof value !== 'string') {
+      notes.push(`"${spec.key}" must be text — dropped.`);
+      return undefined;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) return undefined; // Empty = use the provider default.
+    if (trimmed.length > spec.maxLength) {
+      notes.push(`${spec.label} shortened to ${spec.maxLength} characters.`);
+      return trimmed.slice(0, spec.maxLength);
+    }
+    return trimmed;
   }
   if (typeof value !== 'string' || !spec.values.includes(value)) {
     notes.push(

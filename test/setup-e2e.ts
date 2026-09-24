@@ -20,6 +20,7 @@ for (const key of [
   'ELEVENLABS_API_KEY',
   'CARTESIA_API_KEY',
   'PYAI_API_KEY',
+  'RUMIK_API_KEY',
 ]) {
   process.env[key] = '';
 }

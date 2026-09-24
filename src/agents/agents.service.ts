@@ -38,6 +38,7 @@ import {
 import { CustomHttpToolService } from '../orchestration/tools/custom/custom-http-tool.service';
 import { VoiceConfig } from '../common/types/voice-config.types';
 import { reconcileVoiceConfig } from '../tts/voice-catalog';
+import { assertValidVariables } from '../orchestration/template-variables';
 
 /** Tool names must be safe LLM function identifiers. */
 const TOOL_NAME_PATTERN = /^[a-zA-Z][a-zA-Z0-9_]{0,63}$/;
@@ -88,6 +89,7 @@ export class AgentsService {
       throw new BadRequestException('name is required');
     }
     const name = input.name.trim();
+    assertValidVariables(input.variableDefaults, 'variableDefaults');
 
     let agentId: string;
     if (input.agentId) {
@@ -164,6 +166,7 @@ export class AgentsService {
     patch: UpdateAgentInput,
   ): Promise<AgentRecord> {
     const current = await this.get(agentId, ownerId);
+    assertValidVariables(patch.variableDefaults, 'variableDefaults');
     // Reconcile against the *merged* state: changing only the language must
     // still be able to move the model or reset the voice, and vice versa.
     const requested = foldLegacyVoiceFields(patch) ?? current.voice;
@@ -367,6 +370,7 @@ export class AgentsService {
       voice: agent.voice,
       language: agent.language,
       disallowedTopics: agent.disallowedTopics,
+      variableDefaults: agent.variableDefaults,
       interruptionSensitivity: agent.interruptionSensitivity,
       enabledTools,
       toolConfigs,

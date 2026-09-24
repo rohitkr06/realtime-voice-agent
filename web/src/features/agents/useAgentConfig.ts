@@ -50,6 +50,8 @@ export interface AgentDraft {
   phoneNumber: string;
   /** One topic per line. Empty = no restriction. */
   disallowedTopics: string;
+  /** `{{name}}` fallbacks. Empty values are dropped on save. */
+  variableDefaults: Record<string, string>;
   /** Empty string = global env defaults. 0-1 stored as text like voiceSpeed. */
   interruptionSensitivity: string;
 }
@@ -65,6 +67,7 @@ const EMPTY_DRAFT: AgentDraft = {
   language: '',
   phoneNumber: '',
   disallowedTopics: '',
+  variableDefaults: {},
   interruptionSensitivity: '',
 };
 
@@ -80,6 +83,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
     language: agent.language ?? '',
     phoneNumber: agent.phoneNumber ?? '',
     disallowedTopics: (agent.disallowedTopics ?? []).join('\n'),
+    variableDefaults: { ...(agent.variableDefaults ?? {}) },
     interruptionSensitivity:
       agent.interruptionSensitivity !== undefined ? String(agent.interruptionSensitivity) : '',
   };
@@ -220,10 +224,10 @@ export function useAgentConfig(agentId: string) {
 
   const isDirty = useMemo(() => {
     const agentChanged = (Object.keys(draft) as (keyof AgentDraft)[]).some((k) =>
-      // `voice` is an object and setField always replaces it, so identity
-      // comparison would report a change even when nothing moved.
-      k === 'voice'
-        ? JSON.stringify(draft.voice) !== JSON.stringify(baseline.current.voice)
+      // `voice` and `variableDefaults` are objects that setField always
+      // replaces, so identity comparison would report a change when nothing moved.
+      k === 'voice' || k === 'variableDefaults'
+        ? JSON.stringify(draft[k]) !== JSON.stringify(baseline.current[k])
         : draft[k] !== baseline.current[k],
     );
     if (agentChanged) return true;
@@ -257,6 +261,9 @@ export function useAgentConfig(agentId: string) {
           .split('\n')
           .map((t) => t.trim())
           .filter(Boolean),
+        variableDefaults: Object.fromEntries(
+          Object.entries(draft.variableDefaults).filter(([, v]) => v.trim() !== ''),
+        ),
         interruptionSensitivity: draft.interruptionSensitivity
           ? Number(draft.interruptionSensitivity)
           : undefined,

@@ -51,6 +51,9 @@ export class AgentToolResolverService {
       voice: partial.voice ?? resolved.voice,
       language: partial.language ?? resolved.language,
       disallowedTopics: partial.disallowedTopics ?? resolved.disallowedTopics,
+      // Server-side only: never taken from the request, whose per-call values
+      // travel in `dynamicVariables` and win over these at session start.
+      variableDefaults: resolved.variableDefaults,
       interruptionSensitivity:
         partial.interruptionSensitivity ?? resolved.interruptionSensitivity,
       enabledTools,

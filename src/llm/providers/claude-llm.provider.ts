@@ -309,6 +309,13 @@ export class ClaudeLlmProvider implements LlmProvider {
       });
     }
 
+    // The history can open on the agent's greeting (spoken before the caller
+    // said anything); Anthropic expects the conversation to start with a user
+    // turn, so anchor it with a neutral one rather than drop the greeting.
+    if (messages[0]?.role === 'assistant') {
+      messages.unshift({ role: 'user', content: '[The call connected.]' });
+    }
+
     // Ensure last message is from user
     if (!messages.length || messages[messages.length - 1].role !== 'user') {
       messages.push({ role: 'user', content: request.userUtterance });

@@ -1,14 +1,16 @@
 'use client';
 
+import { useEffect, useState } from 'react';
 import { Ear, BrainCircuit, AudioLines, Info, Check } from 'lucide-react';
-import { Field, Input, Select } from '@/components/ui/Field';
+import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import { Section, Panel } from '@/components/ui/Section';
 import type { AgentDraft } from '../useAgentConfig';
-import type {
-  StageProviderEntry,
-  TtsProviderEntry,
-  VoiceCatalog,
-  VoiceConfig,
+import {
+  fetchCartesiaVoices,
+  type StageProviderEntry,
+  type TtsProviderEntry,
+  type VoiceCatalog,
+  type VoiceConfig,
 } from '@/lib/api/agents';
 import { getTtsProvider, modelsFor, voicesFor } from '../voice-catalog';
 
@@ -32,6 +34,8 @@ export function VoiceTab({
   catalog: VoiceCatalog | null;
   notes: string[];
 }) {
+  const live = useLiveVoices(draft.voice.provider, draft.language || undefined);
+
   if (!catalog) {
     return (
       <p className="text-caption" style={{ color: 'var(--fg-muted)' }}>
@@ -45,7 +49,9 @@ export function VoiceTab({
   const provider = getTtsProvider(catalog, providerId);
   const models = modelsFor(provider, language);
   const model = models.find((m) => m.id === draft.voice.model) ?? models[0];
-  const voices = voicesFor(model, language);
+  // Catalog presets first, then the account's live library (deduped).
+  const presets = voicesFor(model, language);
+  const voices = [...presets, ...live.voices.filter((v) => !presets.some((p) => p.id === v.id))];
   const isCustomVoice = Boolean(
     draft.voice.voiceId && !voices.some((v) => v.id === draft.voice.voiceId),
   );
@@ -125,9 +131,13 @@ export function VoiceTab({
             <Field
               label="Voice"
               hint={
-                provider?.allowCustomVoiceId
-                  ? 'Pick a preset, or choose "Custom voice ID" to paste one from your provider dashboard.'
-                  : 'Preset voices for the selected provider.'
+                live.status === 'loading'
+                  ? 'Loading voices from your Cartesia account…'
+                  : live.error
+                    ? `${live.error} Showing presets only.`
+                    : provider?.allowCustomVoiceId
+                      ? 'Pick a voice, or choose "Custom voice ID" to paste one from your provider dashboard.'
+                      : 'Preset voices for the selected provider.'
               }
             >
               <Select
@@ -158,16 +168,18 @@ export function VoiceTab({
 
           <SpeedField provider={provider} voice={draft.voice} onChange={setVoice} />
 
-          {provider?.options.map((opt) => (
-            <NumberOption
-              key={String(opt.key)}
-              spec={opt}
-              value={draft.voice.options?.[String(opt.key)]}
-              onChange={(value) =>
-                setVoice({ options: { ...draft.voice.options, [String(opt.key)]: value } })
-              }
-            />
-          ))}
+          {provider?.options
+            .filter((opt) => !Array.isArray(opt.models) || opt.models.includes(model?.id))
+            .map((opt) => (
+              <ProviderOption
+                key={String(opt.key)}
+                spec={opt}
+                value={draft.voice.options?.[String(opt.key)]}
+                onChange={(value) =>
+                  setVoice({ options: { ...draft.voice.options, [String(opt.key)]: value } })
+                }
+              />
+            ))}
 
           {notes.length > 0 && (
             <div
@@ -195,6 +207,38 @@ export function VoiceTab({
 }
 
 const CUSTOM_VOICE = '__custom__';
+
+type LiveVoice = { id: string; label: string };
+
+/**
+ * Providers whose voice library is listed live from the account (only
+ * Cartesia today — the static catalog carries a single Cartesia preset).
+ * A failure degrades to presets plus a pasted id, never blocks the form.
+ */
+function useLiveVoices(providerId: string, language: string | undefined) {
+  const [state, setState] = useState<{
+    status: 'idle' | 'loading' | 'done';
+    voices: LiveVoice[];
+    error?: string;
+  }>({ status: 'idle', voices: [] });
+
+  useEffect(() => {
+    if (providerId !== 'cartesia') {
+      setState({ status: 'idle', voices: [] });
+      return;
+    }
+    let cancelled = false;
+    setState({ status: 'loading', voices: [] });
+    fetchCartesiaVoices(language)
+      .then((r) => !cancelled && setState({ status: 'done', voices: r.voices, error: r.error }))
+      .catch((err: Error) => !cancelled && setState({ status: 'done', voices: [], error: err.message }));
+    return () => {
+      cancelled = true;
+    };
+  }, [providerId, language]);
+
+  return state;
+}
 
 /** Speed bounds come from the catalogue; a provider without one disables the control. */
 function SpeedField({
@@ -244,23 +288,56 @@ function SpeedField({
 /**
  * Provider-specific knobs are rendered from their catalogue spec rather than
  * hardcoded per provider, so adding one to the backend needs no change here.
- * Only numeric knobs exist today; the spec carries a type for the rest.
+ * No provider declares a boolean knob yet, so that type renders nothing.
  */
-function NumberOption({
+function ProviderOption({
   spec,
   value,
   onChange,
 }: {
   spec: Record<string, unknown>;
   value: number | string | boolean | undefined;
-  onChange: (value: number) => void;
+  onChange: (value: number | string) => void;
 }) {
+  const label = String(spec.label);
+  const hint = spec.hint ? String(spec.hint) : undefined;
+
+  if (spec.type === 'enum' && Array.isArray(spec.values)) {
+    const current = typeof value === 'string' ? value : String(spec.default);
+    return (
+      <Field label={label} hint={hint} className="mt-4">
+        <Select value={current} aria-label={label} onChange={(e) => onChange(e.target.value)}>
+          {spec.values.map((v) => (
+            <option key={String(v)} value={String(v)}>
+              {String(v)[0].toUpperCase() + String(v).slice(1)}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    );
+  }
+
+  if (spec.type === 'text') {
+    return (
+      <Field label={label} hint={hint} className="mt-4">
+        <Textarea
+          rows={2}
+          maxLength={Number(spec.maxLength) || undefined}
+          value={typeof value === 'string' ? value : ''}
+          placeholder={String(spec.default)}
+          aria-label={label}
+          onChange={(e) => onChange(e.target.value)}
+        />
+      </Field>
+    );
+  }
+
   if (spec.type !== 'number') return null;
   const min = Number(spec.min);
   const max = Number(spec.max);
   const current = typeof value === 'number' ? value : Number(spec.default);
   return (
-    <Field label={String(spec.label)} hint={spec.hint ? String(spec.hint) : undefined} className="mt-4">
+    <Field label={label} hint={hint} className="mt-4">
       <input
         type="range"
         className="w-full"
@@ -268,7 +345,7 @@ function NumberOption({
         max={max}
         step={Number(spec.step) || 0.05}
         value={current}
-        aria-label={String(spec.label)}
+        aria-label={label}
         onChange={(e) => onChange(Number(e.target.value))}
       />
       <span className="text-caption" style={{ color: 'var(--fg-muted)' }}>

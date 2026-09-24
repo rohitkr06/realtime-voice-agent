@@ -29,17 +29,20 @@ export class PerformanceService {
    *   instead of overwriting. Used for `agent_playback_start`, where the
    *   metric of interest is when the user heard the *first* audio — a tool
    *   filler counts, and the final answer must not overwrite it.
+   * @param opts.at when the milestone really happened, if earlier than now —
+   *   `user_speech_end` passes the provider-derived end of speech, since the
+   *   event reporting it arrives only after the endpointing wait.
    */
   recordMilestone(
     callId: string,
     milestone: PerformanceMilestone,
-    opts?: { firstWins?: boolean },
+    opts?: { firstWins?: boolean; at?: number },
   ): LatencyMetrics {
     const record = this.getOrCreate(callId);
     if (opts?.firstWins && record.milestones[milestone] !== undefined) {
       return { ...record.latencyMetrics };
     }
-    const now = Date.now();
+    const now = opts?.at ?? Date.now();
     record.milestones[milestone] = now;
 
     switch (milestone) {
@@ -179,13 +182,12 @@ export class PerformanceService {
     const metrics: LatencyMetrics = { ...record.latencyMetrics };
 
     if (m.user_speech_end && m.stt_final_transcript) {
-      // Deepgram bundles the final transcript and the speech_final (end-of-
-      // speech) decision into the same message — there's no real gap to
-      // measure. Our own event-processing order (transcript must commit
-      // before turn-completion dispatch, see turn-detection.service.ts)
-      // always records stt_final_transcript a fraction of a ms before
-      // user_speech_end, producing a meaningless negative delta. Floor at 0
-      // rather than surface a latency that can't physically be negative.
+      // user_speech_end is when the caller actually stopped talking (derived
+      // from the provider's word timestamps, see DeepgramSttProvider), and
+      // stt_final_transcript is when the final transcript reached us — so
+      // this is the real endpointing + recognition delay. A provider without
+      // word timings reports both from the same message, which measures
+      // nothing and floors at 0.
       metrics.sttLatencyMs = Math.max(0, m.stt_final_transcript - m.user_speech_end);
     }
 

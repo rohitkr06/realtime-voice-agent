@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Optional,
   Param,
   Post,
   Put,
@@ -18,8 +19,11 @@ import {
   LLM_PROVIDERS,
   STT_PROVIDERS,
   TTS_CATALOG,
+  type VoiceCatalogEntry,
   type VoiceCatalogPayload,
 } from '../tts/voice-catalog';
+import { listCartesiaVoices } from '../tts/cartesia-voices';
+import { AccountService } from '../account/account.service';
 import { ToolExecutionService } from '../orchestration/tool-execution.service';
 import { CustomHttpToolService } from '../orchestration/tools/custom/custom-http-tool.service';
 import {
@@ -44,6 +48,8 @@ export class AgentsController {
     private readonly toolExecution: ToolExecutionService,
     private readonly customHttpTool: CustomHttpToolService,
     private readonly configService: ConfigService,
+    // Absent in memory mode, which has no accounts and so no BYOK keys.
+    @Optional() private readonly accountService?: AccountService,
   ) {}
 
   /**
@@ -64,6 +70,30 @@ export class AgentsController {
         language: DEFAULT_LANGUAGE,
       },
     };
+  }
+
+  /**
+   * Cartesia voices this account can use, listed live with its own key (the
+   * server key as a fallback). Never throws for a missing key or a Cartesia
+   * outage: the picker falls back to the static catalog plus a pasted id.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('voice-catalog/cartesia/voices')
+  async getCartesiaVoices(
+    @CurrentUser() user: AuthUser,
+    @Query('language') language?: string,
+  ): Promise<{ voices: VoiceCatalogEntry[]; error?: string }> {
+    const accountKey = this.accountService
+      ? (await this.accountService.getDecryptedKeys(user.userId)).cartesia
+      : undefined;
+    const key = accountKey ?? this.configService.get<string>('cartesia.apiKey');
+    if (!key) return { voices: [], error: 'Add a Cartesia API key to list its voices.' };
+    const lang = language && /^[a-z]{2}(-[A-Z]{2})?$/.test(language) ? language : undefined;
+    try {
+      return { voices: await listCartesiaVoices(key, lang) };
+    } catch (err) {
+      return { voices: [], error: `Couldn't load Cartesia voices: ${(err as Error).message}` };
+    }
   }
 
   @Get('tools/catalogue')

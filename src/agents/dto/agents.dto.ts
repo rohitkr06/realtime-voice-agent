@@ -113,6 +113,11 @@ export class CreateAgentDto {
   @MaxLength(80, { each: true })
   disallowedTopics?: string[];
 
+  /** `{{name}}` fallbacks. Names and sizes are checked by assertValidVariables in AgentsService. */
+  @IsOptional()
+  @IsObject()
+  variableDefaults?: Record<string, string>;
+
   /** 0-1, higher = interrupts the agent faster/more readily. */
   @IsOptional()
   @IsNumber()
@@ -178,6 +183,11 @@ export class UpdateAgentDto {
   @IsString({ each: true })
   @MaxLength(80, { each: true })
   disallowedTopics?: string[];
+
+  /** `{{name}}` fallbacks. Names and sizes are checked by assertValidVariables in AgentsService. */
+  @IsOptional()
+  @IsObject()
+  variableDefaults?: Record<string, string>;
 
   /** 0-1, higher = interrupts the agent faster/more readily. */
   @IsOptional()

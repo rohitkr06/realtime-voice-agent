@@ -31,17 +31,30 @@ function readTheme(): Theme {
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  // Sync with the pre-paint script on <html> so we never flash/stomp the wrong theme.
-  const [theme, setTheme] = useState<Theme>(readTheme);
+  // null until mounted: the server can't know the theme, so the first client
+  // render must also say 'dark' or anything reading `theme` (the AppShell
+  // toggle's icon and aria-label) fails hydration for light-mode users. The
+  // page itself is already painted correctly by the pre-paint script on
+  // <html>; this only syncs React's copy after hydration.
+  const [theme, setTheme] = useState<Theme | null>(null);
 
   useEffect(() => {
+    setTheme(readTheme());
+  }, []);
+
+  useEffect(() => {
+    // Skip the pre-mount null so it can't stomp the pre-paint script's choice.
+    if (!theme) return;
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('voice-agent-theme', theme);
   }, [theme]);
 
   return (
     <ThemeContext.Provider
-      value={{ theme, toggle: () => setTheme((t) => (t === 'dark' ? 'light' : 'dark')) }}
+      value={{
+        theme: theme ?? 'dark',
+        toggle: () => setTheme((t) => ((t ?? 'dark') === 'dark' ? 'light' : 'dark')),
+      }}
     >
       {children}
     </ThemeContext.Provider>

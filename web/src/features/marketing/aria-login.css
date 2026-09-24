@@ -1,0 +1,75 @@
+/* Aria login page — a 1:1 port of
+   Voice-agent-login/design_handoff_aria_login/Aria Login.dc.html.
+   Builds on aria-home.css (tokens, content-box, logo, .con-head/.live/.timer,
+   .who/.tool-chip, reduced motion), so import that first. */
+
+@keyframes aria-spin { to { transform: rotate(360deg); } }
+
+.aria .lg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 520px), 1fr)); min-height: 100%; }
+
+/* ─── Form column ─────────────────────────────────────────────────────── */
+
+.aria .lg-left { display: flex; flex-direction: column; padding: 28px clamp(24px, 5vw, 72px); }
+.aria .lg-center { flex: 1; display: flex; align-items: center; padding: 64px 0; }
+.aria .lg-form { width: 100%; max-width: 400px; margin: 0 auto; display: flex; flex-direction: column; gap: 28px; }
+.aria .lg-head { display: flex; flex-direction: column; gap: 14px; }
+.aria .lg-head h1 { font-size: 40px; line-height: 1.05; letter-spacing: -0.035em; text-wrap: wrap; }
+.aria .lg-sub { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.6; text-wrap: pretty; }
+.aria .lg-fields { display: flex; flex-direction: column; gap: 18px; }
+.aria .lg-field { display: flex; flex-direction: column; gap: 8px; }
+.aria .lg-label { display: flex; justify-content: space-between; font-size: 13px; font-weight: 500; color: #c6c9ce; }
+.aria .lg-label a { font-weight: 400; color: var(--muted); }
+.aria .lg-label a:hover { color: var(--amber); }
+
+.aria .lg-input { box-sizing: border-box; width: 100%; height: 46px; padding: 0 14px; background: #111317; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; color: var(--text); font: 400 15px/normal var(--font-geist), sans-serif; outline: none; transition: border-color .15s, box-shadow .15s; }
+.aria .lg-input::placeholder { color: #5e636b; }
+.aria .lg-input:focus, .aria .lg-input:focus-visible { outline: none; border-color: oklch(0.82 0.15 70 / 0.7); box-shadow: 0 0 0 4px oklch(0.82 0.15 70 / 0.12); }
+/* Browser autofill would otherwise paint the field light blue. */
+.aria .lg-input:-webkit-autofill { -webkit-text-fill-color: var(--text); caret-color: var(--text); box-shadow: 0 0 0 100px #111317 inset; }
+.aria .lg-input:-webkit-autofill:focus { box-shadow: 0 0 0 100px #111317 inset, 0 0 0 4px oklch(0.82 0.15 70 / 0.12); }
+.aria .lg-input.pw { padding-right: 64px; }
+.aria .lg-pw { position: relative; display: block; }
+.aria .lg-toggle { position: absolute; right: 6px; top: 6px; height: 34px; padding: 0 10px; background: transparent; border: 0; color: var(--muted); font: 500 11px/normal var(--mono); letter-spacing: 0.08em; cursor: pointer; border-radius: 6px; }
+.aria .lg-toggle:hover { color: var(--text); background: rgba(255,255,255,0.06); }
+
+.aria .lg-error { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 8px; background: oklch(0.7 0.19 25 / 0.1); border: 1px solid oklch(0.7 0.19 25 / 0.3); color: oklch(0.8 0.12 25); font-size: 13px; }
+
+.aria .lg-actions { display: flex; flex-direction: column; gap: 18px; }
+.aria .lg-submit { height: 48px; padding: 0; border: 0; border-radius: 10px; background: var(--amber); color: #0a0b0d; font: 600 15px/normal var(--font-geist), sans-serif; cursor: pointer; transition: background .15s; display: flex; align-items: center; justify-content: center; gap: 10px; }
+.aria .lg-submit:hover { background: var(--amber-hover); }
+.aria .lg-submit[aria-busy='true'], .aria .lg-submit[aria-busy='true']:hover { background: oklch(0.82 0.15 70 / 0.8); cursor: wait; }
+.aria .lg-spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(10,11,13,0.3); border-top-color: #0a0b0d; animation: aria-spin .7s linear infinite; }
+.aria .lg-alt { margin: 0; text-align: center; font-size: 14px; color: var(--muted); }
+.aria .lg-alt a, .aria .lg-alt a:hover { color: var(--text); font-weight: 500; }
+
+.aria .lg-foot { display: flex; gap: 20px; font-size: 12px; color: var(--faint); flex-wrap: wrap; }
+.aria .lg-foot a, .aria .lg-foot a:hover { color: var(--faint); }
+
+/* ─── Brand panel ─────────────────────────────────────────────────────── */
+
+.aria .lg-panel { position: relative; overflow: hidden; background: #0d0e11; border-left: 1px solid rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; padding: 64px clamp(24px, 5vw, 72px); min-height: 560px; }
+.aria .lg-grid { position: absolute; inset: 0; background-image: linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px); background-size: 64px 64px; -webkit-mask-image: radial-gradient(ellipse 70% 60% at 50% 50%, #000 30%, transparent 80%); mask-image: radial-gradient(ellipse 70% 60% at 50% 50%, #000 30%, transparent 80%); }
+.aria .lg-glow { position: absolute; left: 50%; top: 50%; width: 80%; height: 70%; transform: translate(-50%, -50%); background: radial-gradient(closest-side, oklch(0.82 0.15 70 / 0.1), transparent); pointer-events: none; }
+.aria .lg-stack { position: relative; width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 16px; }
+.aria .lg-card { background: #111317; border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; box-shadow: 0 40px 120px -40px rgba(0,0,0,0.8); overflow: hidden; }
+.aria .lg-wave { display: flex; align-items: center; gap: 3px; height: 44px; padding: 20px 18px 6px; }
+.aria .lg-wave span { flex: 1; border-radius: 2px; background: var(--amber); transform-origin: center; }
+.aria .lg-lines { padding: 10px 18px 20px; display: flex; flex-direction: column; gap: 12px; }
+.aria .lg-line { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: baseline; }
+.aria .lg-said { font-size: 14px; line-height: 1.5; }
+.aria .lg-line .tool-chip { font-size: 12px; padding: 5px 9px; }
+.aria .lg-prov { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; background: #0e0f12; overflow: hidden; font-family: var(--mono); font-size: 11px; }
+.aria .lg-prov > div { padding: 14px 16px; display: flex; flex-direction: column; gap: 6px; border-right: 1px solid rgba(255,255,255,0.07); }
+.aria .lg-prov > div:last-child { border-right: 0; }
+.aria .lg-prov-l { color: var(--faint); letter-spacing: 0.1em; }
+.aria .lg-prov-n { color: var(--text); font-size: 12px; }
+/* The design's "● your key": next/font's latin subset has no U+25CF, so the
+   glyph fell back to a larger system font. Sized to sit where the mono ● did. */
+.aria .lg-key i { display: inline-block; width: 5px; height: 5px; margin: 0 7px 1px 1px; border-radius: 50%; background: currentColor; vertical-align: middle; }
+.aria .lg-cap { margin: 8px 0 0; font-size: 15px; line-height: 1.6; color: var(--muted); text-wrap: pretty; }
+
+/* The waveform stops under reduced motion (aria-home.css); the spinner is
+   the only loading feedback, so it keeps turning, just slower. */
+@media (prefers-reduced-motion: reduce) {
+  .aria .lg-spin { animation: aria-spin 1.4s linear infinite !important; }
+}
