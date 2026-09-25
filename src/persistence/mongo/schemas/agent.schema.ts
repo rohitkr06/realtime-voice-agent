@@ -69,6 +69,16 @@ export class AgentEntity {
   @Prop()
   interruptionSensitivity?: number;
 
+  /** Owner opt-in to adult (18+) romantic/sensual conversation. */
+  @Prop()
+  matureContent?: boolean;
+  
+  @Prop({ type: Number })
+  llmTemperature?: number | null;
+  
+  @Prop({ type: [String] })
+  sttKeywords?: string[];
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

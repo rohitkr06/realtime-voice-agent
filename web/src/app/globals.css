@@ -1,99 +1,97 @@
 @import 'tailwindcss';
 
 /* ══════════════════════════════════════════════════════════════════════════
-   ElevenLabs product-UI design language.
+   Aria product UI.
 
-   Four rules, in priority order:
+   A neutral surface language with one brand hue: amber (--acc) marks primary
+   actions and the active item, never large fills. Status colour (--ok, --bad)
+   is for outcomes and deltas; chart series follow the colour rules in
+   components/charts/format.ts. Hairlines separate; shadows (--pop) are for
+   things that float — menus, dialogs, toasts.
 
-     1. Neutral, high-contrast.       #111111 canvas, #1d1d1d rail, near-white
-                                      ink. No warm tint, no cool blue-grey.
-     2. Hairlines, not shadows.       Borders separate. Elevation is reserved
-                                      for things that genuinely float.
-     3. Colour is never chrome.       Hue is licensed in exactly two places —
-                                      status, and product visuals (the orb,
-                                      chart data marks). Never UI text,
-                                      borders, hover states, active nav rows,
-                                      tab underlines, or focus rings.
-     4. Compact.                      32px nav rows, 14px labels, 16px icons,
-                                      48px top bar, 36px buttons.
+   Two kinds of token live here:
 
-   Two kinds of token live here and the split is load-bearing:
-
-     SCALES     complete ramps (type, space, radii, weights). Spare rungs are
-                fine; a scale with holes is worse than one with unused steps.
-                Theme-independent — they never flip.
-     SEMANTIC   a named decision (--bg-app, --fg-body). Every one must be
-                referenced by something. Only these flip in light mode, which
-                is why the second theme is ~30 overrides and not a second
-                stylesheet.
+     SCALES     complete ramps (type, space, radii, weights). Theme-independent.
+     SEMANTIC   the palette below plus the older names (--bg-app, --fg-body, …)
+                re-pointed at it. Only these flip in light mode.
 
    The app ships dark, so :root carries the dark values and light is the
-   override. Note the elevation relationship inverts between themes: the rail
-   is *lighter* than the canvas on dark and *darker* on light. Surfaces move
-   toward the viewer in both, which is not the same as moving toward white.
-
-   NB: the ElevenLabs *marketing* site is warm (eggshell canvas, warm ink,
-   full-pill buttons). This is the *product* language — neutral grey, 6-8px
-   radii. Don't mix the two.
+   override.
    ══════════════════════════════════════════════════════════════════════════ */
+/* ─── THEME TOKENS (Aria app handoff) ──────────────────────────────────────
+   The handoff's palette, switched by `data-theme` on <html>. The app ships
+   dark, so :root carries the dark values and light is the override — the
+   pre-paint script in layout.tsx sets the attribute before first paint.
 
-/* ─── SEMANTIC: dark (the shipped default) ──────────────────────────────── */
+   The older semantic names below (--bg-app, --surface-card, --fg-ink, …) are
+   kept and re-pointed at this palette, so every existing component — the
+   Voice Console included — inherits the new theme without being edited. */
 :root {
   color-scheme: dark;
 
-  /* Surfaces */
-  --bg-app: #111111;
-  --bg-sidebar: #1d1d1d;
-  --surface-card: #1d1d1d;
-  --surface-recessed: #141414;
-  --surface-selected: #303030;
-  --surface-hover: #272727;
-  --surface-press: #333333;
+  --bg: #0a0b0d;
+  --side: #0d0e11;
+  --surf: #111317;
+  --line: rgba(255, 255, 255, 0.07);
+  --line2: rgba(255, 255, 255, 0.12);
+  --tx: #ecedef;
+  --tx2: #c6c9ce;
+  --mut: #8a8f98;
+  --faint: #6e737c;
+  --hov: rgba(255, 255, 255, 0.03);
+  --sel: rgba(255, 255, 255, 0.06);
+  --chip: #16181c;
+  /* Brand amber: primary buttons and active marks. Text on it is always #0A0B0D. */
+  --acc: oklch(0.82 0.15 70);
+  /* Amber used as text or an icon stroke. */
+  --acc-tx: oklch(0.82 0.15 70);
+  --on-acc: #0a0b0d;
+  --ok: oklch(0.78 0.15 150);
+  --bad: oklch(0.75 0.16 25);
+  --cy: oklch(0.78 0.12 210);
+  --pop: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
 
-  /* Ink. --fg-ink is near-white here, so anything built as
-     `background: var(--fg-ink); color: var(--fg-on-ink)` inverts for free. */
-  --fg-ink: #f5f5f5;
+  /* ── Legacy semantic names → the palette above ── */
+  --bg-app: var(--bg);
+  --bg-sidebar: var(--side);
+  --surface-card: var(--surf);
+  --surface-recessed: var(--side);
+  --surface-selected: var(--sel);
+  --surface-hover: var(--hov);
+  --surface-press: rgba(255, 255, 255, 0.08);
+
+  --fg-ink: var(--tx);
   --fg-ink-hover: #ffffff;
-  --fg-strong: #e5e5e5;
-  --fg-body: #a3a3a3;
-  --fg-muted: #737373;
-  /* Interactive muted: --fg-muted fails AA (3.98:1), so idle *interactive*
-     labels and glyphs use this instead. Decorative icons may stay muted. */
-  --fg-interactive-muted: #7d7d7d;
-  --fg-on-ink: #111111;
-  /* Secondary text *on* an ink fill — a count inside an active chip, a hint
-     inside the primary button. --fg-muted is unreadable there, and dropping
-     opacity fades the glyph edges instead of the colour. */
+  --fg-strong: var(--tx2);
+  --fg-body: var(--tx2);
+  --fg-muted: var(--mut);
+  --fg-interactive-muted: var(--mut);
+  --fg-on-ink: var(--bg);
   --fg-on-ink-muted: #575757;
 
-  /* Lines */
-  --line-hairline: #2a2a2a;
-  --line-strong: #3d3d3d;
+  --line-hairline: var(--line);
+  --line-strong: var(--line2);
 
-  /* Status — lifted to hold contrast against near-black */
-  --status-success: #22c55e;
-  --status-warning: #fbbf24;
-  --status-error: #f87171;
+  /* Same colours as --ok / --acc-tx / --bad, routed through an sRGB mix so the
+     resolved value is `color(srgb …)` rather than `oklch(…)`. The Voice
+     Console's particle orb reads --status-error into three.js, whose parser
+     accepts the former and not the latter. */
+  --status-success: color-mix(in srgb, var(--ok) 100%, transparent);
+  --status-warning: color-mix(in srgb, var(--acc-tx) 100%, transparent);
+  --status-error: color-mix(in srgb, var(--bad) 100%, transparent);
 
-  /* Status washes and inks. The measured badge fills are ~10-18% veils of the
-     hue over the canvas — never the hue at full strength, which is a
-     marketing-site move. Mixing against --bg-app means the whole set flips
-     with the theme for free. No dark badge exists anywhere in the reference
-     library, so both dark rungs are derived: wash at 18% over canvas, ink
-     lifted toward white far enough to clear 4.5:1 on it. */
-  --status-success-wash: color-mix(in srgb, var(--status-success) 18%, var(--bg-app));
-  --status-success-ink: color-mix(in srgb, var(--status-success) 72%, #ffffff);
-  --status-warning-wash: color-mix(in srgb, var(--status-warning) 18%, var(--bg-app));
-  --status-warning-ink: color-mix(in srgb, var(--status-warning) 78%, #ffffff);
-  --status-error-wash: color-mix(in srgb, var(--status-error) 18%, var(--bg-app));
-  --status-error-ink: color-mix(in srgb, var(--status-error) 80%, #ffffff);
+  /* Status tints: the hue at 14% (amber at 22%) over whatever is underneath,
+     with the hue itself as the ink. */
+  --status-success-wash: color-mix(in oklch, var(--ok) 14%, transparent);
+  --status-success-ink: var(--ok);
+  --status-warning-wash: color-mix(in oklch, var(--acc) 22%, transparent);
+  --status-warning-ink: var(--acc-tx);
+  --status-error-wash: color-mix(in oklch, var(--bad) 14%, transparent);
+  --status-error-ink: var(--bad);
 
   /* ─── Product accent ───
-     Product visuals ONLY: the orb, chart line series, waveforms. Never UI
-     text, borders, hover states, active nav rows, or focus rings. Every blue
-     on screen derives from this one value via color-mix(), so recolouring the
-     product visual is a single edit. #0447ff is lifted here because it sits
-     too close to near-black to read on a #111111 canvas. */
+     The orb, waveforms and other Voice Console product visuals. Unchanged by
+     the refresh on purpose: the Console's inside is out of scope. */
   --product-accent: #2b62ff;
 
   --accent-wash: color-mix(in srgb, var(--product-accent) 9%, transparent);
@@ -104,67 +102,46 @@
   --accent-tint-1: color-mix(in srgb, var(--product-accent) 15%, #ffffff);
   --accent-tint-2: color-mix(in srgb, var(--product-accent) 42%, #ffffff);
   --accent-tint-3: color-mix(in srgb, var(--product-accent) 78%, #ffffff);
-  /* Shades bottom out in navy, not black, which would dissolve into #111111. */
   --accent-shade-1: color-mix(in srgb, var(--product-accent) 92%, #0a1030);
   --accent-shade-2: color-mix(in srgb, var(--product-accent) 74%, #0a1030);
 
-  /* Elevation — shadow does less work on dark, so the alphas run higher and
-     the hairline carries more. box-shadow is rationed: overlays, the floating
-     composer, the active segmented thumb, and the orb. Nothing else. */
   --shadow-soft: 0 4px 16px rgb(0 0 0 / 0.45);
-  --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.6);
-  --scrim: rgb(0 0 0 / 0.65);
+  --shadow-modal: var(--pop);
+  --scrim: rgba(10, 11, 13, 0.45);
   --shadow-orb:
     0 22px 52px var(--accent-glow), 0 0 0 1px rgb(255 255 255 / 0.14) inset,
     inset 0 -16px 40px rgb(2 10 40 / 0.5);
   --orb-ring: rgb(255 255 255 / 0.28);
 
-  /* Focus — ink, never the accent. A blue focus ring is the most common
-     colour-as-chrome violation in this language. */
   --focus-ring-width: 2px;
-  --focus-ring-color: var(--fg-ink);
+  --focus-ring-color: var(--tx);
   --focus-ring-offset: 2px;
 }
 
-/* ─── SEMANTIC: light ───────────────────────────────────────────────────────
-   Only semantic tokens appear here. No scale changes, no component CSS. */
 [data-theme='light'] {
   color-scheme: light;
 
-  --bg-app: #ffffff;
-  --bg-sidebar: #fafafa;
-  --surface-card: #ffffff;
-  --surface-recessed: #f7f7f7;
-  --surface-selected: #efefef;
-  --surface-hover: #f4f4f4;
-  --surface-press: #eaeaea;
+  --bg: #ffffff;
+  --side: #fafaf9;
+  --surf: #ffffff;
+  --line: rgba(10, 11, 13, 0.08);
+  --line2: rgba(10, 11, 13, 0.12);
+  --tx: #0a0b0d;
+  --tx2: #3a3d42;
+  --mut: #6b7079;
+  --faint: #9a9fa8;
+  --hov: rgba(10, 11, 13, 0.035);
+  --sel: rgba(10, 11, 13, 0.055);
+  --chip: #f4f4f2;
+  --acc-tx: oklch(0.52 0.12 60);
+  --ok: oklch(0.6 0.15 150);
+  --bad: oklch(0.58 0.2 25);
+  --cy: oklch(0.62 0.11 210);
+  --pop: 0 12px 32px -8px rgba(10, 11, 13, 0.18);
 
-  --fg-ink: #171717;
+  --surface-press: rgba(10, 11, 13, 0.07);
   --fg-ink-hover: #000000;
-  --fg-strong: #404040;
-  --fg-body: #525252;
-  --fg-muted: #8f8f8f;
-  --fg-interactive-muted: #6f6f6f;
-  --fg-on-ink: #ffffff;
   --fg-on-ink-muted: #b0b0b0;
-
-  --line-hairline: #ececec;
-  --line-strong: #dcdcdc;
-
-  --status-success: #16a34a;
-  --status-warning: #d97706;
-  --status-error: #dc2626;
-
-  /* Light runs the asymmetry the other way: a deep shade of the hue on a pale
-     tint. #16a34a on its own 16% tint is only 2.85:1, which is why the step
-     toward black exists here and the step toward white exists in dark. The two
-     success values are the measured pair off the reference; the rest derive. */
-  --status-success-wash: #dcfde9;
-  --status-success-ink: #254632;
-  --status-warning-wash: color-mix(in srgb, var(--status-warning) 16%, var(--bg-app));
-  --status-warning-ink: color-mix(in srgb, var(--status-warning) 62%, #000000);
-  --status-error-wash: #fee2e2;
-  --status-error-ink: color-mix(in srgb, var(--status-error) 62%, #000000);
 
   --product-accent: #0447ff;
   --accent-wash: color-mix(in srgb, var(--product-accent) 4.5%, transparent);
@@ -174,11 +151,6 @@
   --accent-shade-2: color-mix(in srgb, var(--product-accent) 68%, #000000);
 
   --shadow-soft: 0 4px 16px rgb(0 0 0 / 0.04);
-  --shadow-modal: 0 24px 64px rgb(0 0 0 / 0.18);
-  /* Light scrims bleach rather than dim: a translucent neutral grey, not
-     black at 50%. Ship rgba(0,0,0,.5) and every white value is right while
-     the whole page reads wrong. */
-  --scrim: rgb(213 213 213 / 0.42);
   --shadow-orb:
     0 22px 52px var(--accent-glow), 0 0 0 1px rgb(255 255 255 / 0.22) inset,
     inset 0 -16px 40px rgb(6 30 96 / 0.24);
@@ -188,13 +160,12 @@
 @theme {
   /* ═══════════════════════════ SCALES ═══════════════════════════ */
 
-  /* Type. Inter runs the entire UI. Space Grotesk (standing in for the
-     proprietary Waldenburg 300) is the display face and is used for exactly
-     one thing: the 48px voice-stage headline. Using it for a page title
-     imports the marketing system. */
-  --font-sans: var(--font-inter), 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  /* Type. Geist runs the UI, Geist Mono carries IDs, numbers, durations and
+     small uppercase labels. Space Grotesk stays as the display face the
+     Voice Console already references. */
+  --font-sans: var(--font-geist), 'Geist', ui-sans-serif, system-ui, -apple-system, sans-serif;
   --font-display: var(--font-grotesk), 'Space Grotesk', var(--font-sans);
-  --font-mono: var(--font-mono-var), ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+  --font-mono: var(--font-geist-mono), 'Geist Mono', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
 
   --text-display-xl: 48px;
   --text-display-lg: 28px;
@@ -253,7 +224,7 @@
   --nav-item-height: 32px;
   --nav-item-gap: 12px;
   --button-height: 36px;
-  --input-height: 36px;
+  --input-height: 38px;
   --icon-button-size: 28px;
   --chip-height: 28px;
   --chip-height-sm: 22px;
@@ -270,7 +241,7 @@
   --control-height: 52px;
   --row-height: 56px;
   --empty-tile-size: 44px;
-  --modal-width: 520px;
+  --modal-width: 460px;
   --measure-form: 720px;
   --measure-prose: 420px;
 
@@ -495,22 +466,32 @@ button {
     cursor: not-allowed;
   }
 
+  /* Brand amber. Text on amber is always #0A0B0D, in both themes. */
   .btn--primary {
-    background: var(--fg-ink);
-    color: var(--fg-on-ink);
+    background: var(--acc);
+    color: var(--on-acc);
+    font-weight: var(--weight-semibold);
   }
 
   .btn--primary:hover:not(:disabled) {
-    background: var(--fg-ink-hover);
+    filter: brightness(1.06);
   }
 
   .btn--secondary {
-    border-color: var(--line-strong);
-    color: var(--fg-ink);
+    border-color: var(--line2);
+    background: var(--surf);
+    color: var(--tx);
   }
 
   .btn--secondary:hover:not(:disabled) {
-    background: var(--surface-hover);
+    border-color: var(--acc);
+  }
+
+  /* The page-header primary action: 40px, radius 9, 14/600. */
+  .btn--lg {
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 9px;
   }
 
   .btn--ghost {
@@ -580,6 +561,19 @@ button {
 
   .icon-btn--bordered {
     border: 1px solid var(--line-hairline);
+  }
+
+  /* Row "⋯" actions: 32×32, radius 7. */
+  .icon-btn--row {
+    width: 32px;
+    height: 32px;
+    border-radius: 7px;
+  }
+
+  .icon-btn--row:hover:not(:disabled),
+  .icon-btn--row[aria-expanded='true'] {
+    background: var(--sel);
+    color: var(--tx);
   }
 
   .icon-btn--round {
@@ -704,12 +698,12 @@ button {
   .select {
     width: 100%;
     padding: 0 var(--space-3);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    background: var(--surface-card);
+    border: 1px solid var(--line2);
+    border-radius: 9px;
+    background: var(--surf);
     font-family: inherit;
     font-size: var(--text-nav);
-    color: var(--fg-ink);
+    color: var(--tx);
     transition: border-color var(--duration-hover) ease;
   }
 
@@ -727,7 +721,7 @@ button {
 
   .input::placeholder,
   .textarea::placeholder {
-    color: var(--fg-muted);
+    color: var(--faint);
   }
 
   .input:focus,
@@ -751,12 +745,11 @@ button {
   .select {
     appearance: none;
     padding-right: var(--space-8);
-    font-weight: var(--weight-medium);
     cursor: pointer;
   }
 
   .select:hover:not(:disabled) {
-    background: var(--surface-hover);
+    border-color: var(--mut);
   }
 
   .select:disabled,
@@ -846,12 +839,57 @@ button {
     gap: var(--space-3);
   }
 
-  /* ── Card ── hairline and radius. Never a shadow. */
+  /* ── Card ── hairline, radius 12, padding 20×22. Never a shadow. */
   .card {
-    padding: var(--space-4);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--radius-md);
-    background: var(--surface-card);
+    padding: 20px 22px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
+  }
+
+  /* Card with a header row and flush list rows under it (Dashboard lists). */
+  .card--list {
+    padding: 0;
+  }
+
+  .card__head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 54px;
+    padding: 0 20px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .card__title {
+    font-size: 15px;
+    font-weight: var(--weight-semibold);
+    color: var(--tx);
+  }
+
+  .card__sub {
+    font-size: 13px;
+    color: var(--mut);
+  }
+
+  .card__count {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    font-weight: var(--weight-medium);
+    color: var(--faint);
+  }
+
+  .card__link {
+    display: block;
+    padding: 14px 20px;
+    font-size: 13px;
+    color: var(--mut);
+    transition: color var(--duration-hover) ease;
+  }
+
+  .card__link:hover {
+    color: var(--acc-tx);
   }
 
   /* ── Code block ── verbatim payloads, request previews, JSON responses.
@@ -966,7 +1004,7 @@ button {
   }
 
   .tab[data-active]::after {
-    background: var(--fg-ink);
+    background: var(--acc);
   }
 
   /* ── Switch ──
@@ -1028,26 +1066,31 @@ button {
   }
 
   /* ── Segmented control ── */
+  /* 3px padding, --line2 border, radius 9; 30px options; the active one sits
+     on --sel with --tx text. */
   .segmented {
     display: inline-flex;
-    gap: var(--space-1);
-    padding: var(--space-1);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--radius-md);
-    background: var(--surface-recessed);
+    gap: 2px;
+    padding: 3px;
+    border: 1px solid var(--line2);
+    border-radius: 9px;
+    background: var(--surf);
   }
 
   .segmented__item {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     flex: 1 1 auto;
-    height: var(--icon-button-size);
-    padding: 0 var(--space-3);
+    height: 30px;
+    padding: 0 12px;
     border: 0;
-    border-radius: var(--radius-sm);
+    border-radius: 6px;
     background: transparent;
     font-family: inherit;
     font-size: var(--text-caption);
     font-weight: var(--weight-medium);
-    color: var(--fg-body);
+    color: var(--mut);
     white-space: nowrap;
     cursor: pointer;
     transition:
@@ -1069,47 +1112,99 @@ button {
   }
 
   .segmented__item[data-active] {
-    background: var(--surface-card);
-    color: var(--fg-ink);
-    box-shadow: var(--shadow-soft);
+    background: var(--sel);
+    color: var(--tx);
   }
 
-  /* On dark, --shadow-soft is a black blur on a near-black track and reads as
-     nothing, so the active thumb needs an actual edge. Selecting on
-     :not([data-theme='light']) rather than [data-theme='dark'] because the boot
-     script leaves the attribute off when the system preference already is
-     dark — keyed the other way, the thumb would lose its edge until hydration. */
-  :root:not([data-theme='light']) .segmented__item[data-active] {
-    box-shadow: 0 0 0 1px var(--line-strong);
+  /* A count beside a segment label (All 3 / Live 1 / Draft 2). */
+  .segmented__count {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--faint);
   }
 
-  /* ══ Page scaffolding ══ */
+  /* ══ Page scaffolding ══
+     Padding 40px clamp(20px,4vw,56px) 64px. A page opts into a centred
+     content column by setting --page-max (1200, Calls 1280); detail pages that
+     don't set it keep the full width. */
+  .page__header,
+  .page__body {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: calc(var(--page-max, 100vw) + 2 * clamp(20px, 4vw, 56px));
+    margin-inline: auto;
+    padding-inline: clamp(20px, 4vw, 56px);
+  }
+
   .page__header {
     display: flex;
-    align-items: center;
+    flex-wrap: wrap;
+    align-items: flex-end;
     justify-content: space-between;
-    gap: var(--space-4);
-    padding: var(--space-6) var(--space-6) var(--space-5);
+    gap: 16px;
+    padding-top: 40px;
+    padding-bottom: 24px;
   }
 
-  /* 28px Inter 500 — not the 300 display face, which belongs to the 48px
-     voice-stage headline alone. */
   .page__title {
     margin: 0;
-    font-size: var(--text-display-lg);
-    font-weight: var(--weight-medium);
-    letter-spacing: var(--tracking-wordmark);
-    line-height: var(--leading-tight);
-    color: var(--fg-ink);
+    font-size: 32px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+    color: var(--tx);
   }
 
   .page__meta {
-    font-size: var(--text-caption);
-    color: var(--fg-muted);
+    font-size: 15px;
+    color: var(--mut);
   }
 
   .page__body {
-    padding: 0 var(--space-6) var(--space-12);
+    padding-bottom: 64px;
+    /* Lets wide tables drop their own horizontal scroll (and so keep a
+       sticky header) whenever the column is wide enough — see .listing-scroll. */
+    container-type: inline-size;
+  }
+
+  /* Toolbar row under a page header: search, filters, a count on the right. */
+  .page-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 12px;
+  }
+
+  .page-toolbar__meta {
+    margin-left: auto;
+    font-size: 13px;
+    color: var(--mut);
+  }
+
+  /* Search input with a leading icon. */
+  .search {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex: 1 1 240px;
+    max-width: 420px;
+  }
+
+  .search > svg {
+    position: absolute;
+    left: 12px;
+    color: var(--faint);
+    pointer-events: none;
+  }
+
+  .search .input {
+    padding-left: 36px;
+    padding-right: 36px;
+  }
+
+  .search .icon-btn {
+    position: absolute;
+    right: 4px;
   }
 
   /* ── Top bar ── 48px, canvas fill (it belongs to the canvas, not the rail),
@@ -1171,14 +1266,36 @@ button {
     text-overflow: ellipsis;
   }
 
-  /* ══ Listing ══
-     No container, no filled header band, no row dividers. One hairline under
-     the column headers is the only rule on screen; rows cohere through a
-     fixed 56px pitch on a shared grid. Row dividers are the Log variant —
-     a different species, deliberately not this one. */
+  /* ══ Listing (table) ══
+     A card wrapper around a CSS-grid table. The page scrolls, not the table,
+     and the header row sticks to the top of the page.
+
+     An overflow-x:auto box is always its own scroll container, so a sticky
+     header inside it could never follow the page. The wrapper therefore only
+     scrolls sideways while the column is narrower than the table's min width
+     (--listing-min-width, declared per screen); at or above it, a container
+     query turns overflow off and the header sticks. */
   .listing-scroll {
-    margin-inline: calc(-1 * var(--space-3));
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
     overflow-x: auto;
+  }
+
+  @container (min-width: 720px) {
+    .listing-scroll[data-fit='720'] {
+      overflow: visible;
+    }
+  }
+  @container (min-width: 980px) {
+    .listing-scroll[data-fit='980'] {
+      overflow: visible;
+    }
+  }
+  @container (min-width: 1040px) {
+    .listing-scroll[data-fit='1040'] {
+      overflow: visible;
+    }
   }
 
   .listing {
@@ -1190,32 +1307,59 @@ button {
     display: grid;
     grid-template-columns: var(--listing-columns, 1fr);
     align-items: center;
-    gap: var(--space-4);
-    padding: 0 var(--space-3);
+    gap: var(--listing-gap, 16px);
+    padding: 0 16px 0 20px;
   }
 
   .listing__head {
-    height: var(--nav-item-height);
-    border-bottom: 1px solid var(--line-hairline);
-    font-size: var(--text-caption);
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    height: 42px;
+    border-bottom: 1px solid var(--line);
+    border-radius: 12px 12px 0 0;
+    background: var(--surf);
+    font-size: 12px;
     font-weight: var(--weight-medium);
-    color: var(--fg-muted);
+    color: var(--mut);
   }
 
   .listing__row {
-    min-height: var(--row-height);
-    border-radius: var(--radius-sm);
-    font-size: var(--text-nav);
-    color: var(--fg-body);
+    min-height: var(--row-height, 62px);
+    padding-top: 8px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--tx2);
     transition: background var(--duration-hover) ease;
   }
 
+  .listing__row:last-child {
+    border-bottom: 0;
+  }
+
+  .listing__row[data-clickable] {
+    cursor: pointer;
+  }
+
   .listing__row:hover {
-    background: var(--surface-hover);
+    background: var(--hov);
   }
 
   .listing__row[data-selected] {
-    background: var(--surface-selected);
+    background: var(--sel);
+  }
+
+  /* In-card footer (pagination). */
+  .listing__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 16px;
+    padding: 12px 20px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--mut);
   }
 
   .listing__right {
@@ -1258,7 +1402,7 @@ button {
 
   .listing__sort:hover,
   .listing__sort[data-active] {
-    color: var(--fg-strong);
+    color: var(--tx);
   }
 
   .listing__caret {
@@ -1274,31 +1418,36 @@ button {
   .data-table {
     width: 100%;
     border-collapse: collapse;
-    font-size: var(--text-nav);
+    font-size: 13px;
   }
 
   .data-table th {
-    padding: 0 var(--space-3) var(--space-2);
-    border-bottom: 1px solid var(--line-hairline);
-    font-size: var(--text-caption);
+    padding: 8px 0 8px 10px;
+    border-bottom: 1px solid var(--line);
+    font-size: 12px;
     font-weight: var(--weight-medium);
-    color: var(--fg-muted);
+    color: var(--mut);
     text-align: left;
   }
 
   .data-table td {
-    height: var(--row-height);
-    padding: var(--space-3);
-    color: var(--fg-body);
+    height: 40px;
+    padding: 6px 0 6px 10px;
+    color: var(--tx2);
     vertical-align: middle;
   }
 
+  .data-table th:first-child,
+  .data-table td:first-child {
+    padding-left: 0;
+  }
+
   .data-table tbody tr:hover {
-    background: var(--surface-hover);
+    background: var(--hov);
   }
 
   .data-table__strong {
-    color: var(--fg-ink);
+    color: var(--tx);
     font-weight: var(--weight-medium);
   }
 
@@ -1355,18 +1504,17 @@ button {
     color: var(--fg-ink);
   }
 
-  /* ── Empty state ──
-     There is no display type in an ElevenLabs empty state: title and body are
-     both 15px and hierarchy is carried entirely by weight and colour. Solid
-     hairline, never dashed. */
+  /* ── Empty state ── a dashed --line2 box, a 44px icon tile, a 16/600 title,
+     body text capped at 420px, and the primary CTA. When a list is empty the
+     CTA lives only here — the page header hides its duplicate. */
   .empty-state {
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: var(--space-8) var(--space-6);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--radius-md);
-    background: var(--surface-card);
+    padding: 64px 24px;
+    border: 1px dashed var(--line2);
+    border-radius: 14px;
+    background: transparent;
     text-align: center;
   }
 
@@ -1381,10 +1529,11 @@ button {
     place-items: center;
     width: var(--empty-tile-size);
     height: var(--empty-tile-size);
-    margin-bottom: var(--space-4);
-    border-radius: var(--radius-lg);
-    background: var(--surface-selected);
-    color: var(--fg-ink);
+    margin-bottom: 14px;
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    background: var(--chip);
+    color: var(--tx2);
   }
 
   .empty-state--bare .empty-state__tile {
@@ -1393,20 +1542,18 @@ button {
   }
 
   .empty-state__title {
-    margin: 0 0 var(--space-1);
-    font-size: var(--text-body);
+    margin: 0 0 8px;
+    font-size: 16px;
     font-weight: var(--weight-semibold);
-    color: var(--fg-ink);
+    color: var(--tx);
   }
 
-  /* The 4px title→body gap looks like a mistake and is not: widen it and the
-     two lines stop reading as one paragraph. */
   .empty-state__body {
-    margin: 0 0 var(--space-4);
+    margin: 0 0 20px;
     max-width: var(--measure-prose);
-    font-size: var(--text-body);
-    line-height: var(--leading-body);
-    color: var(--fg-muted);
+    font-size: 14px;
+    line-height: 1.6;
+    color: var(--mut);
   }
 
   .empty-state__actions {
@@ -1418,25 +1565,29 @@ button {
 
   /* ── Stat tile ── colour here is confined to a 12px arrow. Never tint the
      fill or the border by status. */
+  /* ── KPI card ── padding 18×20; 13px label, 30/600 value, then a coloured
+     delta plus a note that wraps as a unit. */
   .stat {
-    padding: var(--space-4);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--radius-md);
-    background: var(--surface-card);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 18px 20px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
   }
 
   .stat__label {
-    font-size: var(--text-caption);
-    color: var(--fg-muted);
+    font-size: 13px;
+    color: var(--mut);
   }
 
   .stat__value {
-    margin-top: var(--space-2);
-    font-size: var(--text-display-lg);
-    font-weight: var(--weight-medium);
-    letter-spacing: var(--tracking-wordmark);
-    line-height: var(--leading-tight);
-    color: var(--fg-ink);
+    font-size: 30px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.03em;
+    line-height: 1;
+    color: var(--tx);
     font-variant-numeric: tabular-nums;
   }
 
@@ -1449,26 +1600,30 @@ button {
   }
 
   .stat__foot {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-1);
-    margin-top: var(--space-2);
-    font-size: var(--text-caption);
-    color: var(--fg-muted);
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: 8px;
+    row-gap: 2px;
+    font-size: 12.5px;
+    color: var(--mut);
+  }
+
+  .stat__delta {
+    white-space: nowrap;
   }
 
   .stat__delta[data-direction='up'] {
-    color: var(--status-success);
+    color: var(--ok);
   }
 
   .stat__delta[data-direction='down'] {
-    color: var(--status-error);
+    color: var(--bad);
   }
 
   .stat-row {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--space-3);
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr));
+    gap: 12px;
   }
 
   /* ── Overlays ── the only things that genuinely float, so the only things
@@ -1482,16 +1637,16 @@ button {
     justify-content: center;
     padding: var(--space-5);
     background: var(--scrim);
-    backdrop-filter: blur(3px);
+    backdrop-filter: blur(2px);
   }
 
   .modal {
     width: min(var(--modal-width), 100%);
-    padding: var(--space-5);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--radius-lg);
-    background: var(--surface-card);
-    box-shadow: var(--shadow-modal);
+    padding: 18px 20px 20px;
+    border: 1px solid var(--line2);
+    border-radius: 14px;
+    background: var(--surf);
+    box-shadow: var(--pop);
   }
 
   .modal__head {
@@ -1503,10 +1658,9 @@ button {
 
   .modal__title {
     margin: 0;
-    font-size: var(--text-title-md);
-    font-weight: var(--weight-medium);
-    letter-spacing: var(--tracking-wordmark);
-    color: var(--fg-ink);
+    font-size: 16px;
+    font-weight: var(--weight-semibold);
+    color: var(--tx);
   }
 
   .modal__hint {
@@ -1525,15 +1679,648 @@ button {
     margin-top: var(--space-5);
   }
 
+  /* Bottom-centre toast: inverted (--tx fill, --bg text), radius 9. */
   .toast {
-    max-width: 320px;
-    padding: var(--space-3) var(--space-4);
-    border: 1px solid var(--line-hairline);
-    border-radius: var(--radius-md);
-    background: var(--surface-card);
-    box-shadow: var(--shadow-modal);
-    font-size: var(--text-caption);
-    color: var(--fg-ink);
+    position: fixed;
+    bottom: 24px;
+    left: 50%;
+    z-index: 80;
+    max-width: min(420px, calc(100vw - 32px));
+    transform: translateX(-50%);
+    padding: 10px 16px;
+    border-radius: 9px;
+    background: var(--tx);
+    box-shadow: var(--pop);
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: var(--bg);
+  }
+
+  /* ══ Sidebar ══ 248px, collapsible to a 64px icon rail. */
+  .side {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    flex-shrink: 0;
+    height: 100%;
+    padding: 18px 12px;
+    overflow: hidden;
+    border-right: 1px solid var(--line);
+    background: var(--side);
+    transition: width 0.2s var(--ease-standard), background-color 0.2s ease;
+  }
+
+  .side__head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 8px 18px;
+  }
+
+  .side[data-rail] .side__head {
+    padding-inline: 0;
+  }
+
+  .side__bars {
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 3px;
+    height: 18px;
+  }
+
+  .side__bars span {
+    width: 3px;
+    border-radius: 2px;
+    background: var(--acc);
+  }
+
+  .side__name {
+    margin-left: 4px;
+    font-size: 16px;
+    font-weight: var(--weight-semibold);
+    letter-spacing: -0.01em;
+    color: var(--tx);
+  }
+
+  .side__icon-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 28px;
+    height: 28px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--mut);
+    cursor: pointer;
+    transition: background var(--duration-hover) ease, color var(--duration-hover) ease;
+  }
+
+  .side__icon-btn:hover {
+    background: var(--sel);
+    color: var(--tx);
+  }
+
+  .side-console {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    margin-bottom: 18px;
+    padding: 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: 9px;
+    background: var(--surf);
+    font-size: 14px;
+    font-weight: var(--weight-medium);
+    color: var(--tx);
+    transition: border-color var(--duration-hover) ease, box-shadow var(--duration-hover) ease;
+  }
+
+  .side-console:hover,
+  .side-console[data-active] {
+    border-color: var(--acc);
+  }
+
+  .side-console[data-active] {
+    box-shadow: 0 0 0 3px color-mix(in oklch, var(--acc) 15%, transparent);
+  }
+
+  .side-console__dot {
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    margin: 0 3px;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+
+  .side-console__hint {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: var(--weight-medium);
+    color: var(--faint);
+  }
+
+  .side__label {
+    padding: 0 10px 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: var(--weight-medium);
+    letter-spacing: 0.12em;
+    color: var(--faint);
+  }
+
+  .side-nav__item {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    height: 36px;
+    padding: 0 10px;
+    border-radius: 8px;
+    font-size: 14px;
+    color: var(--mut);
+    transition: background var(--duration-hover) ease, color var(--duration-hover) ease;
+  }
+
+  .side-nav__item:hover {
+    background: var(--hov);
+    color: var(--tx);
+  }
+
+  .side-nav__item[data-active] {
+    background: var(--sel);
+    font-weight: var(--weight-medium);
+    color: var(--tx);
+  }
+
+  .side-profile {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    width: 100%;
+    padding: 8px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--tx);
+    cursor: pointer;
+    transition: background var(--duration-hover) ease;
+  }
+
+  .side-profile:hover,
+  .side-profile[aria-expanded='true'] {
+    background: var(--sel);
+  }
+
+  .side-profile__avatar {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    background: var(--tx);
+    font-size: 13px;
+    font-weight: var(--weight-semibold);
+    color: var(--bg);
+  }
+
+  .side-logout:hover {
+    color: var(--bad);
+  }
+
+  /* Portalled row menu (⋯) and profile menu. */
+  .menu {
+    position: fixed;
+    z-index: 70;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 190px;
+    padding: 6px;
+    border: 1px solid var(--line2);
+    border-radius: 10px;
+    background: var(--surf);
+    box-shadow: var(--pop);
+  }
+
+  .menu__item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--tx2);
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--duration-hover) ease, color var(--duration-hover) ease;
+  }
+
+  .menu__item:hover,
+  .menu__item:focus-visible {
+    background: var(--hov);
+    color: var(--tx);
+  }
+
+  .menu__item[data-danger] {
+    color: var(--bad);
+  }
+
+  .menu__sep {
+    height: 1px;
+    margin: 4px 0;
+    background: var(--line);
+  }
+
+  /* Chips: height 24, radius 6, --chip fill, --line border, with an optional
+     mono key label before the value (STT / LLM / TTS). */
+  .kchip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 24px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    background: var(--chip);
+    font-size: 12px;
+    color: var(--tx2);
+    white-space: nowrap;
+  }
+
+  .kchip__key {
+    font-family: var(--font-mono);
+    font-size: 9.5px;
+    font-weight: var(--weight-medium);
+    letter-spacing: 0.06em;
+    color: var(--faint);
+  }
+
+  /* Status / sentiment tag: 12px, radius 6, tinted fill. */
+  .tag {
+    display: inline-flex;
+    align-items: center;
+    padding: 3px 8px;
+    border-radius: 6px;
+    background: var(--chip);
+    font-size: 12px;
+    color: var(--tx2);
+    white-space: nowrap;
+  }
+
+  .tag--ok {
+    background: color-mix(in oklch, var(--ok) 14%, transparent);
+    color: var(--ok);
+  }
+
+  .tag--bad {
+    background: color-mix(in oklch, var(--bad) 14%, transparent);
+    color: var(--bad);
+  }
+
+  .tag--acc {
+    background: color-mix(in oklch, var(--acc) 22%, transparent);
+    color: var(--acc-tx);
+  }
+
+  .tag--strong {
+    font-weight: var(--weight-medium);
+  }
+
+  /* ══ Agent → Voice pipeline ══ */
+  .vp-strip {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 10px;
+  }
+
+  .vp-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: border-color var(--duration-hover) ease, background var(--duration-hover) ease;
+  }
+
+  .vp-stage:hover {
+    border-color: var(--line2);
+  }
+
+  .vp-stage[data-active] {
+    border-color: var(--tx);
+    background: var(--sel);
+  }
+
+  .vp-stage__label {
+    flex-shrink: 0;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: var(--weight-medium);
+    letter-spacing: 0.08em;
+    white-space: nowrap;
+    color: var(--mut);
+  }
+
+  .vp-stage[data-active] .vp-stage__label {
+    color: var(--acc-tx);
+  }
+
+  .vp-mono-faint {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--faint);
+  }
+
+  .vp-card {
+    box-sizing: border-box;
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
+  }
+
+  .vp-chip {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--line2);
+    border-radius: 13px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: var(--weight-medium);
+    color: var(--tx2);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .vp-chip[data-active] {
+    border-color: var(--tx);
+    background: var(--tx);
+    color: var(--bg);
+  }
+
+  .vp-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    font-family: inherit;
+    text-align: left;
+    cursor: pointer;
+    transition: background var(--duration-hover) ease;
+  }
+
+  .vp-row:hover {
+    background: var(--hov);
+  }
+
+  .vp-row[data-active] {
+    background: var(--sel);
+  }
+
+  .vp-radio {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 16px;
+    height: 16px;
+    margin-top: 2px;
+    border: 1.5px solid var(--line2);
+    border-radius: 50%;
+  }
+
+  .vp-radio > span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+  }
+
+  .vp-radio[data-on] {
+    border-color: var(--tx);
+  }
+
+  .vp-radio[data-on] > span {
+    background: var(--tx);
+  }
+
+  .vp-tag {
+    padding: 2px 6px;
+    border-radius: 4px;
+    background: var(--chip);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--mut);
+  }
+
+  .vp-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: color-mix(in oklch, var(--acc) 12%, transparent);
+    font-size: 12.5px;
+    color: var(--tx2);
+  }
+
+  .vp-range {
+    width: 100%;
+    accent-color: var(--acc);
+  }
+
+  /* Analytics / Dashboard card grid. */
+  .chart-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+    gap: 16px;
+    align-items: start;
+  }
+
+  .chart-grid > .card {
+    align-self: stretch;
+  }
+
+  /* Spans two tracks — only while at least two fit (page__body is the
+     container), otherwise it would force a phantom second column. */
+  @container (min-width: 700px) {
+    .span-2 {
+      grid-column: span 2;
+    }
+  }
+
+  /* Pagination Previous / Next: disabled reads --faint, not faded. */
+  .page-btn {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line2);
+    border-radius: 7px;
+    background: var(--surf);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: var(--tx);
+    cursor: pointer;
+    transition: border-color var(--duration-hover) ease;
+  }
+
+  .page-btn:hover:not(:disabled) {
+    border-color: var(--tx);
+  }
+
+  .page-btn:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
+
+  /* Inline text action in amber ("Clear filters"). */
+  .text-btn {
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: var(--acc-tx);
+    cursor: pointer;
+  }
+
+  .text-btn:hover {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+
+  /* Call recording: a 30px round play button with its label. Amber with a
+     pause glyph and "Playing" while active. */
+  .rec-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    color: var(--tx2);
+    cursor: pointer;
+  }
+
+  .rec-btn:hover:not(:disabled) {
+    color: var(--tx);
+  }
+
+  .rec-btn:disabled {
+    cursor: not-allowed;
+  }
+
+  .rec-btn__disc {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border: 1px solid var(--line2);
+    border-radius: 50%;
+    background: var(--surf);
+    color: var(--tx);
+    transition: background var(--duration-hover) ease, border-color var(--duration-hover) ease;
+  }
+
+  .rec-btn:hover:not(:disabled) .rec-btn__disc {
+    border-color: var(--tx);
+  }
+
+  .rec-btn[data-playing] .rec-btn__disc {
+    border-color: var(--acc);
+    background: var(--acc);
+    color: var(--on-acc);
+  }
+
+  /* 32px avatar tile (agent initial) with a status dot: --ok when live
+     (a number is attached), --faint for a draft. */
+  .agent-tile {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--chip);
+    font-size: 13px;
+    font-weight: var(--weight-semibold);
+    color: var(--tx2);
+  }
+
+  .agent-tile__dot {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--surf);
+    border-radius: 50%;
+    background: var(--faint);
+  }
+
+  .agent-tile__dot[data-live] {
+    background: var(--ok);
+  }
+
+  /* Pulsing live dot. */
+  .live-dot {
+    flex: 0 0 auto;
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--ok);
+    animation: dotPulse 1.4s ease-in-out infinite;
+  }
+
+  /* Stacked proportion bar (latency / cost / sentiment) and its legend rows. */
+  .sbar {
+    display: flex;
+    gap: 2px;
+    height: 10px;
+    overflow: hidden;
+    border-radius: 5px;
+    background: var(--chip);
+  }
+
+  .legend-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--tx2);
+  }
+
+  .legend-row__swatch {
+    flex: 0 0 auto;
+    width: 8px;
+    height: 8px;
+    border-radius: 2px;
+  }
+
+  .legend-row__value {
+    margin-left: auto;
+    font-family: var(--font-mono);
+    color: var(--tx);
+  }
+
+  .legend-row__pct {
+    width: 44px;
+    font-family: var(--font-mono);
+    color: var(--mut);
+    text-align: right;
   }
 
   /* ══ Charts ══

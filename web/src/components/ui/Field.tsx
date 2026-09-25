@@ -181,7 +181,12 @@ export function Select({
       )
         setOpen(false);
     };
-    const closeOnScroll = () => setOpen(false);
+    // Capture-phase so a scrolling page closes the fixed-position list — but
+    // scrolling the list itself also bubbles here and must not close it.
+    const closeOnScroll = (e: Event) => {
+      if (listRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
     document.addEventListener('mousedown', close);
     window.addEventListener('scroll', closeOnScroll, true);
     return () => {

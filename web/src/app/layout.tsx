@@ -1,18 +1,14 @@
 import type { Metadata, Viewport } from 'next';
-import { Inter, Space_Grotesk, JetBrains_Mono } from 'next/font/google';
+import { Space_Grotesk } from 'next/font/google';
 import { ThemeProvider } from '@/components/ThemeProvider';
 import { DevAnnotator } from '@/components/DevAnnotator';
+import { ariaFonts } from '@/features/marketing/fonts';
 import { APP_NAME } from '@/lib/env';
 import '@livekit/components-styles';
 import './globals.css';
 
-/* Inter runs the entire UI. */
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--font-inter',
-  weight: ['300', '400', '500', '600'],
-  display: 'swap',
-});
+/* Geist (UI) and Geist Mono (IDs, numbers, durations) run the entire app —
+   the same pair as the marketing pages, loaded once here. */
 
 /* The display face, reserved for the 48px voice-stage headline — the one
    product moment where a heavier, more expressive type idiom is used on
@@ -23,13 +19,6 @@ const spaceGrotesk = Space_Grotesk({
   subsets: ['latin'],
   variable: '--font-grotesk',
   weight: ['300', '400', '500', '600', '700'],
-  display: 'swap',
-});
-
-const jetbrainsMono = JetBrains_Mono({
-  subsets: ['latin'],
-  variable: '--font-mono-var',
-  weight: ['400', '500'],
   display: 'swap',
 });
 
@@ -55,7 +44,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${inter.variable} ${spaceGrotesk.variable} ${jetbrainsMono.variable}`}
+      className={`${ariaFonts} ${spaceGrotesk.variable}`}
       suppressHydrationWarning
     >
       <head>

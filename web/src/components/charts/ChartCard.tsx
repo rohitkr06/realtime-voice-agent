@@ -11,6 +11,7 @@ export function ChartCard({
   sub,
   trailing,
   footnote,
+  className = '',
   children,
 }: {
   title: string;
@@ -18,26 +19,32 @@ export function ChartCard({
   trailing?: ReactNode;
   /** Axis units, source, or sample size — keeps each chart self-describing. */
   footnote?: string;
+  /** Grid placement, e.g. spanning two columns. */
+  className?: string;
   children: ReactNode;
 }) {
   return (
     /* No shadow. The reference's apparent card glow decays within four image
        pixels and is absent from cleaner encodes of the same screen — it is WebP
        ringing, not elevation. A chart card separates with a hairline. */
-    <div className="card flex flex-col">
+    <div className={`card flex min-w-0 flex-col gap-4 ${className}`}>
       {/* Controls live top-right, which keeps the bottom edge clean and reuses
           this row instead of adding a footer strip. */}
-      <div className="mb-4 flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="section__title">{title}</p>
-          {sub && <p className="section__desc">{sub}</p>}
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex min-w-0 flex-col gap-1">
+          <span className="card__title">{title}</span>
+          {sub && <span className="card__sub">{sub}</span>}
         </div>
         {trailing && <div className="flex-shrink-0">{trailing}</div>}
       </div>
 
       <div className="flex-1">{children}</div>
 
-      {footnote && <p className="field__hint">{footnote}</p>}
+      {footnote && (
+        <p className="m-0 text-[12.5px] leading-[1.55]" style={{ color: 'var(--mut)' }}>
+          {footnote}
+        </p>
+      )}
     </div>
   );
 }
@@ -51,9 +58,13 @@ export function ChartCard({
  */
 export function SampleBadge({ n, reliable, unit = 'turns' }: { n: number; reliable: boolean; unit?: string }) {
   return (
-    <span className={`status-pill num ${reliable ? 'status-pill--neutral' : 'status-pill--warning'}`}>
+    <span
+      className={`kchip whitespace-nowrap font-mono ${reliable ? '' : 'tag--acc'}`}
+      style={{ fontSize: 11 }}
+      title={reliable ? undefined : 'Low confidence: too few samples for a stable distribution'}
+    >
       n = {n} {unit}
-      {!reliable && ' · low confidence'}
+      {!reliable && <span className="sr-only"> (low confidence)</span>}
     </span>
   );
 }

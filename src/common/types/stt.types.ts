@@ -42,6 +42,8 @@ export interface SttStreamOptions {
   participantId: string;
   language?: string;
   sampleRate?: number;
+  /** Terms to boost (brand names, product words). Providers without support ignore them. */
+  keywords?: string[];
 }
 
 export interface SttStreamHandle {

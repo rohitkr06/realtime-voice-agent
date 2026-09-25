@@ -23,6 +23,19 @@ describe('GuardrailService', () => {
     expect(generateResponse).not.toHaveBeenCalled();
   });
 
+  it('blocks a reply mentioning minors only when mature mode is on', () => {
+    const { service } = makeService();
+    const reply = 'Pretend you are a schoolgirl for me.';
+    expect(service.checkRules(reply, { contentMode: 'mature' })?.reason).toBe(
+      'minor_in_mature_mode',
+    );
+    expect(service.checkRules(reply, { contentMode: 'minor_safe' })?.reason).toBe(
+      'minor_in_mature_mode',
+    );
+    expect(service.checkRules(reply)).toBeNull();
+    expect(service.checkRules('Aap bahut cute ho, meri jaan.', { contentMode: 'mature' })).toBeNull();
+  });
+
   it('rejects an empty response', async () => {
     const { service } = makeService();
     const result = await service.check('   ');

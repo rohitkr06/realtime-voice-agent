@@ -125,6 +125,29 @@ export class CreateAgentDto {
   @Max(1)
   interruptionSensitivity?: number;
 
+  /**
+   * Owner opt-in to adult (18+) romantic/sensual conversation. Deliberately
+   * not on the per-call AgentConfigDto: only the agent's owner can enable it.
+   */
+  @IsOptional()
+  @IsBoolean()
+  matureContent?: boolean;
+  
+  /** LLM temperature 0–1. null clears it back to the provider default. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  llmTemperature?: number | null;
+  
+  /** Terms the STT should boost (brand names, product words). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  sttKeywords?: string[];
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -197,6 +220,29 @@ export class UpdateAgentDto {
   interruptionSensitivity?: number;
 
   /**
+   * Owner opt-in to adult (18+) romantic/sensual conversation. Deliberately
+   * not on the per-call AgentConfigDto: only the agent's owner can enable it.
+   */
+  @IsOptional()
+  @IsBoolean()
+  matureContent?: boolean;
+  
+  /** LLM temperature 0–1. null clears it back to the provider default. */
+  @IsOptional()
+  @IsNumber()
+  @Min(0)
+  @Max(1)
+  llmTemperature?: number | null;
+  
+  /** Terms the STT should boost (brand names, product words). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  @MaxLength(60, { each: true })
+  sttKeywords?: string[];
+
+  /**
    * E.164 phone number to assign to this agent.
    * Pass null to clear a previously assigned number.
    */
@@ -207,6 +253,24 @@ export class UpdateAgentDto {
     message: 'phoneNumber must be E.164 format, e.g. +15551234567',
   })
   phoneNumber?: string | null;
+}
+
+/** Synthesize a short sample with a (possibly unsaved) voice config. */
+export class VoicePreviewDto {
+  @ValidateNested()
+  @Type(() => VoiceConfigDto)
+  voice!: VoiceConfigDto;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(16)
+  language?: string;
+
+  /** What to say — usually the agent's greeting. Server default when omitted. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  text?: string;
 }
 
 export class UpsertAgentToolDto {

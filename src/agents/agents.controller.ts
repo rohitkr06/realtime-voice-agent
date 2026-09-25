@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -8,6 +9,7 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
@@ -19,10 +21,14 @@ import {
   LLM_PROVIDERS,
   STT_PROVIDERS,
   TTS_CATALOG,
+  getProviderEntry,
+  reconcileVoiceConfig,
   type VoiceCatalogEntry,
   type VoiceCatalogPayload,
 } from '../tts/voice-catalog';
 import { listCartesiaVoices } from '../tts/cartesia-voices';
+import { TtsService } from '../tts/tts.service';
+import { pcm16ToWav } from '../tts/wav';
 import { AccountService } from '../account/account.service';
 import { ToolExecutionService } from '../orchestration/tool-execution.service';
 import { CustomHttpToolService } from '../orchestration/tools/custom/custom-http-tool.service';
@@ -36,10 +42,20 @@ import {
   TestCustomToolDto,
   UpdateAgentDto,
   UpsertAgentToolsDto,
+  VoicePreviewDto,
 } from './dto/agents.dto';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 
 type AuthUser = { userId: string; email: string };
+
+/** The rate the voice pipeline already requests from every provider. */
+const PREVIEW_SAMPLE_RATE = 24000;
+
+/** A neutral line in the agent's language (English when there's no sample for it). */
+function previewText(language: string | undefined): string {
+  if (language === 'hi') return 'नमस्ते! कॉल पर मेरी आवाज़ कुछ ऐसी सुनाई देगी।';
+  return 'Hi there! This is how I will sound on your calls.';
+}
 
 @Controller()
 export class AgentsController {
@@ -48,6 +64,7 @@ export class AgentsController {
     private readonly toolExecution: ToolExecutionService,
     private readonly customHttpTool: CustomHttpToolService,
     private readonly configService: ConfigService,
+    private readonly tts: TtsService,
     // Absent in memory mode, which has no accounts and so no BYOK keys.
     @Optional() private readonly accountService?: AccountService,
   ) {}
@@ -94,6 +111,57 @@ export class AgentsController {
     } catch (err) {
       return { voices: [], error: `Couldn't load Cartesia voices: ${(err as Error).message}` };
     }
+  }
+
+  /**
+   * Speak a short sample with a (possibly unsaved) voice config, as WAV, so
+   * the Voice tab can preview before saving. Runs on the caller's own key when
+   * they have one, else the server key — which is why it is tightly throttled:
+   * every call bills a TTS request.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 10 } })
+  @Post('voice-preview')
+  async previewVoice(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: VoicePreviewDto,
+  ): Promise<StreamableFile> {
+    // Same rules as saving: rejects unknown providers, fixes model/voice for the language.
+    const { voice } = reconcileVoiceConfig(dto.voice, dto.language);
+    const entry = getProviderEntry(voice.provider)!;
+    const accountKey = this.accountService
+      ? (await this.accountService.getDecryptedKeys(user.userId))[entry.keyProvider]
+      : undefined;
+    const serverKey = this.configService.get<string>(`${entry.keyProvider}.apiKey`);
+    if (!accountKey && !serverKey) {
+      // Some providers return silence without a key; say why instead.
+      throw new BadRequestException(`Add a ${entry.label} API key to preview this voice.`);
+    }
+
+    const text = dto.text?.trim() || previewText(dto.language);
+    const result = await this.tts.synthesizeSpeech(
+      {
+        text,
+        voiceId: voice.voiceId,
+        model: voice.model,
+        language: dto.language,
+        speed: voice.speed,
+        options: voice.options,
+        format: 'pcm',
+        sampleRate: PREVIEW_SAMPLE_RATE,
+      },
+      voice.provider,
+      accountKey,
+      AbortSignal.timeout(20_000),
+    );
+
+    if (result.format === 'pcm') {
+      return new StreamableFile(pcm16ToWav(result.audio, result.sampleRate ?? PREVIEW_SAMPLE_RATE), {
+        type: 'audio/wav',
+      });
+    }
+    return new StreamableFile(result.audio, {
+      type: result.format === 'mp3' ? 'audio/mpeg' : `audio/${result.format}`,
+    });
   }
 
   @Get('tools/catalogue')

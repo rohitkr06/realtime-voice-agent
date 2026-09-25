@@ -31,11 +31,13 @@ import {
   reconcileVoiceConfig,
 } from '../tts/voice-catalog';
 import { SentenceCaptionScheduler } from './caption-scheduler';
+import { toSpeakableText } from '../tts/speakable-text';
 import { buildFallbackChain, runWithFallback } from './tts-fallback';
 import { BargeInPolicy, resolveBargeInPolicy } from './barge-in-policy';
 import { OrchestratorService } from '../orchestration/orchestrator.service';
 import { GuardrailService, MAX_VOICE_CHARS } from '../orchestration/guardrail.service';
 import type { TurnReconciliation } from '../orchestration/reconcile-turn';
+import { callerSaysUnderage, type ContentMode } from '../orchestration/mature-content';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
@@ -61,6 +63,7 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
   deepgram: 'deepgram.apiKey',
   pyai: 'pyai.apiKey',
   rumik: 'rumik.apiKey',
+  openrouter: 'openrouter.apiKey',
 };
 
 interface ActiveSessionContext {
@@ -121,6 +124,8 @@ interface ActiveSessionContext {
    * orchestrator, which fixes the committed history under its per-call lock.
    */
   pendingReconcile: TurnReconciliation | null;
+  /** The caller said they are under 18: mature mode is off for the rest of the call. */
+  matureLocked: boolean;
   /**
    * Debounced "stop being marked as speaking" timer. Handing audio to
    * enqueuePcm/publishPcm finishes far faster than the audio itself takes
@@ -404,6 +409,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       speculativeTranscript: null,
       speculativeGenerationId: null,
       pendingReconcile: null,
+      matureLocked: false,
       pendingEndSpeechTimer: null,
       agentSpeechEndsAtMs: 0,
       maxDurationTimer: null,
@@ -793,6 +799,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         participantId: context.session.participantId ?? 'pending-participant',
         language: config.language,
         sampleRate: 16000,
+        keywords: config.sttKeywords,
       },
       config.sttProvider,
       context.providerKeys[config.sttProvider ?? ''],
@@ -1068,6 +1075,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     onWordTimestamps?: (words: TtsWordTimestamp[]) => void,
   ): Promise<TtsResult> {
     const { callId, roomName } = context.session;
+    // The one door into TTS: no provider ever sees emoji or markdown.
+    request = { ...request, text: toSpeakableText(request.text) };
     const platformDefault =
       this.configService.get<string>('providers.tts') ?? DEFAULT_TTS_PROVIDER;
     const chain = buildFallbackChain(
@@ -1108,6 +1117,24 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
           onWordTimestamps,
         ),
     });
+  }
+
+  /**
+   * The LLM to fall back to if the agent's own fails before its first token
+   * (LLM_FALLBACK_PROVIDER). Only offered when a key for it exists — the
+   * caller's BYOK key, else the operator's — so a fallback can't turn one
+   * failure into two.
+   */
+  private llmFallbackRoutes(
+    context: ActiveSessionContext,
+  ): { provider: string; apiKey?: string }[] {
+    const fallback = this.configService.get<string>('providers.llmFallback');
+    if (!fallback || fallback === context.session.agentConfig.llmProvider) return [];
+    const userKey = context.providerKeys[fallback];
+    const configPath = PROVIDER_CONFIG_PATH[fallback];
+    const hasOperatorKey = Boolean(configPath && this.configService.get<string>(configPath));
+    if (!userKey && !hasOperatorKey) return [];
+    return [{ provider: fallback, apiKey: userKey }];
   }
 
   /** Catalog-resolved voice params for a provider other than the configured one. */
@@ -1166,7 +1193,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     onDurationKnown?: (durationMs: number) => void,
   ): Promise<'completed' | 'interrupted' | 'skipped'> {
     const context = this.sessions.get(roomName);
-    if (!context || !text.trim()) return 'skipped';
+    // Nothing speakable (e.g. an emoji-only sentence) — don't call TTS at all.
+    if (!context || !toSpeakableText(text)) return 'skipped';
 
     const gen = generationId ?? context.responseGenerationId;
     if (gen !== context.responseGenerationId) {
@@ -1325,7 +1353,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     generationId: number,
     context: ActiveSessionContext,
   ): Promise<{ chunks: Buffer[]; sampleRate: number; wordTimestamps: TtsWordTimestamp[] } | null> {
-    if (!text.trim() || generationId !== context.responseGenerationId) return null;
+    if (!toSpeakableText(text) || generationId !== context.responseGenerationId) return null;
 
     const ttsProvider = provider ?? context.session.agentConfig.voice?.provider;
     const start = Date.now();
@@ -1790,6 +1818,26 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     const { session } = context;
     const { agentConfig } = session;
 
+    // Mature mode is decided per turn, not per call: the moment a caller says
+    // they are under 18 it locks to minor_safe for the rest of the call — the
+    // prompt permission is withdrawn, not just left for the model to judge.
+    if (agentConfig.matureContent && !context.matureLocked && callerSaysUnderage(utterance)) {
+      context.matureLocked = true;
+      this.logger.warn(
+        `[${session.callId}] Caller indicated they are under 18 — mature content disabled for this call`,
+      );
+      this.publishNotice(roomName, {
+        severity: 'info',
+        source: 'pipeline',
+        message: 'Mature content turned off for this call: the caller said they are under 18.',
+      });
+    }
+    const contentMode: ContentMode | undefined = agentConfig.matureContent
+      ? context.matureLocked
+        ? 'minor_safe'
+        : 'mature'
+      : undefined;
+
     // Bookkeeping only — the LLM's context is state.llmMessages, windowed in
     // PromptBuilderService (call.maxHistoryMessages).
     session.conversationHistory.push({ role: 'user', content: utterance });
@@ -1859,7 +1907,9 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       pendingWordTimers.length = 0;
     };
     const revealWord = (word: string) => {
-      if (generationId !== context.responseGenerationId) return;
+      // Once the line is closed it stays closed: an interim after the final
+      // makes the browser open a second line repeating the whole reply.
+      if (captionFinalized || generationId !== context.responseGenerationId) return;
       captionSoFar = captionSoFar ? `${captionSoFar} ${word}` : word;
       void this.livekitRtcService.publishLiveTranscript(roomName, {
         role: 'assistant',
@@ -1995,6 +2045,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       if (streamStop) return;
       const blocked = this.guardrailService.checkRules(sentence, {
         disallowedTopics: agentConfig.disallowedTopics,
+        contentMode,
       });
       if (blocked) {
         streamStop = 'policy';
@@ -2019,14 +2070,24 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         systemPrompt: agentConfig.systemPrompt,
         llmProvider: agentConfig.llmProvider,
         llmApiKey: context.providerKeys[agentConfig.llmProvider ?? ''],
+        llmTemperature: agentConfig.llmTemperature,
+        llmFallback: this.llmFallbackRoutes(context),
         dynamicVariables: agentConfig.dynamicVariables,
         enabledTools: agentConfig.enabledTools,
         toolConfigs: agentConfig.toolConfigs,
         disallowedTopics: agentConfig.disallowedTopics,
+        contentMode,
         turnId: generationId,
         reconcilePrevious,
       },
       {
+        onLlmFallback: (failed, next) => {
+          this.publishNotice(roomName, {
+            severity: 'warning',
+            source: 'llm',
+            message: `Language model "${failed}" failed — answered with "${next}" instead.`,
+          });
+        },
         onBeforeToolExecution: async ({ fillerText, toolNames }) => {
           if (!fillerText) return;
           if (generationId !== context.responseGenerationId) return;
@@ -2210,7 +2271,18 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       scheduler.onSentenceSettled();
     }
     const ttsDuration = Date.now() - ttsStart;
-    finalizeCaption();
+    // Close the caption line when the audio *finishes playing*, not now:
+    // TTS resolves once audio is queued, while each word is still revealed on
+    // a timer at the moment it plays. Finalizing here closed the line after
+    // the first sentence, and the later word reveals then opened a second
+    // line repeating the whole reply. Tracked with the word timers so a
+    // barge-in still cancels it and finalizes at the words actually heard.
+    pendingWordTimers.push(
+      setTimeout(
+        finalizeCaption,
+        Math.max(0, context.agentSpeechEndsAtMs - Date.now()) + 150,
+      ),
+    );
 
     this.performanceService.recordMilestone(session.callId, 'tts_end');
 

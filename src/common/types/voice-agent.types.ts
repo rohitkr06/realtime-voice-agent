@@ -54,6 +54,15 @@ export interface AgentConfig {
    * to the global env-configured defaults.
    */
   interruptionSensitivity?: number;
+  /**
+   * Owner opt-in to adult (18+) conversation. Comes only from the stored
+   * agent (AgentToolResolverService) — never from a per-call override.
+   */
+  matureContent?: boolean;
+  /** LLM temperature 0–1 from the stored agent; unset = provider default. */
+  llmTemperature?: number;
+  /** Terms the STT should boost, from the stored agent. */
+  sttKeywords?: string[];
 }
 
 export interface VoiceAgentSession {

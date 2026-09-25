@@ -33,6 +33,9 @@ export const LLM_RATES: Record<string, LlmRate> = {
   'claude-3-5-haiku': { inputPerMillion: 0.8, outputPerMillion: 4 },
   'claude-sonnet-4-5': { inputPerMillion: 3, outputPerMillion: 15 },
   'claude-3-5-sonnet': { inputPerMillion: 3, outputPerMillion: 15 },
+  // OpenRouter (ids as requested; `:free` must outrank its base by prefix length)
+  'nvidia/nemotron-3-ultra-550b-a55b:free': { inputPerMillion: 0, outputPerMillion: 0 },
+  'nvidia/nemotron-3-ultra-550b-a55b': { inputPerMillion: 0.5, outputPerMillion: 2.2 },
 };
 
 /** Fallback when a model id matches no entry. Priced conservatively (mini-tier). */

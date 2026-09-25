@@ -28,4 +28,8 @@ export class UpdateKeysDto {
   @IsOptional()
   @IsString()
   rumik?: string | null;
+
+  @IsOptional()
+  @IsString()
+  openrouter?: string | null;
 }

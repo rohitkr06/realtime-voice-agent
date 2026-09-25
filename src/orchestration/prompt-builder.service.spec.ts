@@ -92,6 +92,24 @@ describe('PromptBuilderService', () => {
     expect(messages[messages.length - 1]).toEqual(user('latest'));
   });
 
+  it('adds the content policy only for mature agents, and the minor-safe one once locked', () => {
+    const toolRegistry = { listForPrompt: () => [] } as any;
+    const config = { get: () => 40 } as any;
+    const state = {
+      llmMessages: [],
+      dynamicVariables: {},
+      systemPrompt: 'You are Riya.',
+    } as unknown as ConversationState;
+    const builder = new PromptBuilderService(toolRegistry, config);
+    const system = (mode?: 'mature' | 'minor_safe') =>
+      builder.build(state, 'hi', mode).messages[0].content;
+
+    expect(system()).not.toMatch(/Content policy/);
+    expect(system('mature')).toMatch(/consenting adults/);
+    expect(system('minor_safe')).toMatch(/under 18/);
+    expect(system('minor_safe')).not.toMatch(/consenting adults/);
+  });
+
   it('does not mention the demo get_user_details tool unless it is enabled', () => {
     const { messages } = build([], 40);
     expect(messages[0].content).not.toContain('get_user_details');

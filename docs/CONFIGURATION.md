@@ -40,7 +40,11 @@ while `@Module` decorators are being defined.
 | Variable | Default | Notes |
 |---|---|---|
 | `DEFAULT_STT_PROVIDER` | `deepgram` | `deepgram` \| `pyai` |
-| `DEFAULT_LLM_PROVIDER` | `openai` | `openai` \| `claude` |
+| `DEFAULT_LLM_PROVIDER` | `openai` | `openai` \| `claude` \| `openrouter`. Also used by the guardrail classifier and post-call analysis, so with `openrouter` those spend the free daily quota too. |
+| `LLM_FALLBACK_PROVIDER` | `openai` | Retried when the agent's LLM fails before its first token. Only used if a key for it exists. Empty disables fallback. |
+| `OPENROUTER_API_KEY` | — | Operator key; tenants can add their own in Settings. |
+| `OPENROUTER_MODEL` | *(free Nemotron 3 Ultra)* | Any OpenRouter model id. |
+| `OPENROUTER_REASONING_EFFORT` | `none` | `none`/`minimal`/`low`/`medium`/`high`, or `default` to send nothing (for models whose reasoning is mandatory). |
 | `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai` \| `rumik`. Also the second link in the TTS fallback chain. |
 | `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY`, `RUMIK_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). The Rumik key needs the `tts` scope (playground.rumik.ai/api-keys). |
 

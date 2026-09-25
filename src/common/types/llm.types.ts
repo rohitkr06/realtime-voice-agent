@@ -29,6 +29,8 @@ export interface LlmRequest {
   /** Optional pre-built messages (when PromptBuilder owns assembly) */
   messages?: LlmMessage[];
   tools?: LlmToolDefinition[];
+  /** 0–1. Unset = the provider integration's own default. */
+  temperature?: number;
 }
 
 export interface LlmResponse {

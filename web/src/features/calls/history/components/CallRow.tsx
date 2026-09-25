@@ -1,27 +1,19 @@
 'use client';
 
-import {
-  ArrowDown,
-  MoreHorizontal,
-  Copy,
-  ExternalLink,
-  Play,
-  Pause,
-} from 'lucide-react';
-import Link from 'next/link';
+import { Play, Pause } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import type { CallSummary } from '@/lib/api/calls';
 import type { CallStatus } from '@/lib/types/call-log';
-import { Badge } from '@/components/ui/Badge';
+import { RowMenu } from '@/components/ui/RowMenu';
+import { useToast } from '@/components/ui/Toast';
 import {
   formatDateTime,
   formatDuration,
-  formatPhone,
   getAgentLabel,
   getCallerPhone,
   getContactLabel,
-  initialsFromLabel,
+  getDestinationPhone,
 } from '../utils';
 
 const PAUSE_OTHERS = 'call-history:pause-recordings';
@@ -36,14 +28,11 @@ function fmtTime(s: number): string {
   return `${m}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 }
 
-/* In-flight reads neutral, not warning: warning is reserved for a state the
-   user has to act on. */
-function statusVariant(
-  status: CallStatus,
-): 'success' | 'muted' | 'error' {
-  if (status === 'completed') return 'success';
-  if (status === 'in_progress') return 'muted';
-  return 'error';
+/** In-flight reads neutral, not warning: in-flight is not a problem. */
+function statusTag(status: CallStatus): string {
+  if (status === 'completed') return 'tag tag--ok tag--strong';
+  if (status === 'in_progress') return 'tag tag--strong';
+  return 'tag tag--bad tag--strong';
 }
 
 function statusLabel(status: CallStatus, endedBy?: string): string {
@@ -51,6 +40,21 @@ function statusLabel(status: CallStatus, endedBy?: string): string {
   if (status === 'completed') return 'Completed';
   if (status === 'in_progress') return 'In progress';
   return 'Error';
+}
+
+export function sentimentTag(sentiment: string): string {
+  if (sentiment === 'positive') return 'tag tag--ok';
+  if (sentiment === 'negative') return 'tag tag--bad';
+  return 'tag';
+}
+
+/**
+ * Where the call came in: the phone line when there is one (the number that
+ * was called, else the caller's), otherwise the browser Voice Console. This
+ * replaces the old Number column, which was empty for every Console call.
+ */
+export function callSource(call: CallSummary): string {
+  return getDestinationPhone(call) ?? getCallerPhone(call) ?? 'Console';
 }
 
 /** Compact in-row player — never navigates away from Call History. */
@@ -65,9 +69,7 @@ function InlineRecordingPlayer({ callId }: { callId: string }) {
     const onPauseOthers = (e: Event) => {
       const id = (e as CustomEvent<string>).detail;
       if (id === callId) return;
-      const audio = audioRef.current;
-      if (!audio) return;
-      audio.pause();
+      audioRef.current?.pause();
     };
     window.addEventListener(PAUSE_OTHERS, onPauseOthers);
     return () => window.removeEventListener(PAUSE_OTHERS, onPauseOthers);
@@ -88,7 +90,7 @@ function InlineRecordingPlayer({ callId }: { callId: string }) {
 
   return (
     <div
-      className="inline-flex min-w-0 items-center gap-2"
+      className="inline-flex min-w-0 items-center"
       onClick={(e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -132,170 +134,95 @@ function InlineRecordingPlayer({ callId }: { callId: string }) {
         onError={() => setError(true)}
       />
 
-      {/* Recording presence is data here, so the button stays visible instead of
-          revealing on row hover the way a voice-preview slot does. */}
       <button
         type="button"
         onClick={toggle}
         disabled={error}
         aria-label={playing ? 'Pause recording' : 'Play recording'}
         data-playing={playing || undefined}
-        className="play-btn play-btn--static focus-inset disabled:cursor-not-allowed disabled:opacity-40"
+        className="rec-btn focus-inset"
       >
-        {playing ? (
-          <Pause size={12} strokeWidth={2} />
+        <span className="rec-btn__disc" aria-hidden="true">
+          {playing ? (
+            <Pause size={11} strokeWidth={2.4} fill="currentColor" />
+          ) : (
+            <Play size={11} strokeWidth={2.2} style={{ marginLeft: 1 }} />
+          )}
+        </span>
+        {error ? (
+          <span style={{ color: 'var(--bad)' }}>Unavailable</span>
         ) : (
-          <Play size={12} strokeWidth={2} style={{ marginLeft: 1 }} />
+          <span className="flex min-w-0 flex-col items-start leading-tight">
+            <span>{playing ? 'Playing' : 'Play'}</span>
+            {duration > 0 && (
+              <span className="font-mono text-[11px]" style={{ color: 'var(--faint)' }}>
+                {playing || current > 0 ? `${fmtTime(current)} / ${fmtTime(duration)}` : fmtTime(duration)}
+              </span>
+            )}
+          </span>
         )}
       </button>
-
-      <span
-        className="truncate font-mono text-micro tabular-nums"
-        style={{ color: error ? 'var(--status-error)' : 'var(--fg-muted)' }}
-      >
-        {error
-          ? 'Unavailable'
-          : duration > 0
-            ? `${fmtTime(current)} / ${fmtTime(duration)}`
-            : playing
-              ? fmtTime(current)
-              : 'Play'}
-      </span>
     </div>
   );
 }
 
 function RowActions({ call }: { call: CallSummary }) {
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDoc = (e: MouseEvent) => {
-      if (!ref.current?.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDoc);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDoc);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const router = useRouter();
+  const { toast, showToast } = useToast();
 
   const copyId = async () => {
     try {
       await navigator.clipboard.writeText(call.callId);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      showToast('Call ID copied');
     } catch {
-      /* ignore */
+      showToast('Could not copy to the clipboard');
     }
   };
 
   return (
-    <div
-      ref={ref}
-      className="relative"
-      onClick={(e) => {
-        e.preventDefault();
-        e.stopPropagation();
-      }}
-    >
-      <button
-        type="button"
-        aria-label="Call actions"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        onClick={(e) => {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen((v) => !v);
-        }}
-        className="icon-btn focus-inset"
-      >
-        <MoreHorizontal size={16} strokeWidth={2} />
-      </button>
-      {open && (
-        /* A menu genuinely floats, so it is one of the few things that earns a
-           shadow. */
-        <div
-          role="menu"
-          className="absolute right-0 z-20 mt-1 min-w-[168px] overflow-hidden rounded-md py-1"
-          style={{
-            background: 'var(--surface-card)',
-            border: '1px solid var(--line-hairline)',
-            boxShadow: 'var(--shadow-soft)',
-          }}
-        >
-          <Link
-            href={`/calls/${encodeURIComponent(call.callId)}`}
-            role="menuitem"
-            className="flex items-center gap-2 px-3 py-2 text-caption text-[var(--fg-body)] transition-colors duration-[120ms] hover:bg-[var(--surface-hover)] hover:text-[var(--fg-ink)]"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <ExternalLink size={14} strokeWidth={2} />
-            Open details
-          </Link>
-          <button
-            type="button"
-            role="menuitem"
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-caption text-[var(--fg-body)] transition-colors duration-[120ms] hover:bg-[var(--surface-hover)] hover:text-[var(--fg-ink)]"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              void copyId();
-            }}
-          >
-            <Copy size={14} strokeWidth={2} />
-            {copied ? 'Copied' : 'Copy call ID'}
-          </button>
-        </div>
-      )}
-    </div>
+    <>
+      <RowMenu
+        label="Call actions"
+        items={[
+          {
+            label: 'Open details',
+            onSelect: () => router.push(`/calls/${encodeURIComponent(call.callId)}`),
+          },
+          { label: 'Copy call ID', onSelect: () => void copyId() },
+        ]}
+      />
+      {toast}
+    </>
   );
 }
 
 /**
- * Screen-local grid geometry. Column tracks are the one thing a screen owns
- * rather than inherits, so they ride on the page root as custom properties.
+ * Screen-local grid geometry:
+ * Contact · Source · Agent · Date · Duration · Recording · Outcome · ⋯
  */
 export const CALL_TABLE_COLUMNS =
-  'minmax(180px, 1.6fr) 120px minmax(104px, 1fr) 116px 76px 120px 180px 28px';
+  'minmax(200px, 2.4fr) 118px 100px 116px 72px 120px 160px 32px';
 
-export const CALL_TABLE_MIN_WIDTH = '1060px';
+/* Column minimums + 7 × 12px gaps + 36px row padding. Must match the
+   container-query bucket on the wrapper (data-fit="1040"). */
+export const CALL_TABLE_MIN_WIDTH = '1040px';
 
 export function CallTableHeader() {
   return (
     <div className="listing__head hidden md:grid" role="row">
       <span role="columnheader">Contact</span>
-      <span role="columnheader">Number</span>
+      <span role="columnheader">Source</span>
       <span role="columnheader">Agent</span>
-      {/* The list is served sorted by createdAt desc; the caret reports the
+      {/* The list is served sorted by createdAt desc; the arrow reports the
           active column rather than offering to change it. */}
-      <span
-        role="columnheader"
-        aria-sort="descending"
-        className="inline-flex items-center gap-1"
-        style={{ color: 'var(--fg-strong)' }}
-      >
-        Date
-        <ArrowDown
-          size={13}
-          strokeWidth={2}
-          aria-hidden
-          className="listing__caret"
-          data-direction="desc"
-        />
+      <span role="columnheader" aria-sort="descending" style={{ color: 'var(--tx)' }}>
+        Date <span aria-hidden="true">↓</span>
       </span>
       <span role="columnheader" className="listing__right">
         Duration
       </span>
       <span role="columnheader">Recording</span>
-      <span role="columnheader">Status</span>
+      <span role="columnheader">Outcome</span>
       <span role="columnheader">
         <span className="sr-only">Actions</span>
       </span>
@@ -314,7 +241,7 @@ export function CallRow({
 }) {
   const router = useRouter();
   const contact = getContactLabel(call);
-  const phone = getCallerPhone(call);
+  const source = callSource(call);
   const agent = getAgentLabel(call);
   const { date, time } = formatDateTime(call.createdAt);
   const sentiment = call.analysis?.sentiment;
@@ -325,20 +252,6 @@ export function CallRow({
     onSelect();
     router.push(href);
   };
-
-  const initials = (
-    <span
-      className="flex h-7 w-7 flex-shrink-0 items-center justify-center rounded-pill text-overline font-medium"
-      style={{
-        background: 'var(--surface-recessed)',
-        border: '1px solid var(--line-hairline)',
-        color: 'var(--fg-body)',
-      }}
-      aria-hidden
-    >
-      {initialsFromLabel(contact)}
-    </span>
-  );
 
   return (
     <div
@@ -354,39 +267,34 @@ export function CallRow({
       className="focus-inset cursor-pointer"
       aria-current={selected ? 'true' : undefined}
     >
-      <div
-        className="listing__row hidden md:grid"
-        role="row"
-        data-selected={selected || undefined}
-      >
-        <span className="flex min-w-0 items-center gap-2" role="cell">
-          {initials}
-          <span className="min-w-0">
-            <span className="listing__strong block truncate text-nav">
-              {contact}
-            </span>
-            {call.analysis?.summary ? (
-              <span className="listing__muted block truncate text-caption">
-                {call.analysis.summary}
-              </span>
-            ) : null}
+      <div className="listing__row hidden md:grid" role="row" data-selected={selected || undefined}>
+        <span className="flex min-w-0 flex-col gap-[3px]" role="cell">
+          <span className="truncate font-mono text-[13px] font-medium" style={{ color: 'var(--tx)' }}>
+            {contact}
           </span>
+          {call.analysis?.summary ? (
+            <span className="truncate text-[13px]" style={{ color: 'var(--mut)' }}>
+              {call.analysis.summary}
+            </span>
+          ) : null}
         </span>
 
-        <span className="truncate font-mono text-nav" role="cell">
-          {formatPhone(phone)}
+        <span className={`truncate ${source === 'Console' ? '' : 'font-mono'}`} role="cell" title={source}>
+          {source}
         </span>
 
         <span className="truncate" role="cell" title={agent}>
           {agent}
         </span>
 
-        <span className="flex flex-col leading-tight" role="cell">
-          <span>{date}</span>
-          <span className="listing__muted text-caption">{time}</span>
+        <span className="flex flex-col gap-0.5" role="cell">
+          <span style={{ color: 'var(--tx)' }}>{date}</span>
+          <span className="text-[12px]" style={{ color: 'var(--mut)' }}>
+            {time}
+          </span>
         </span>
 
-        <span className="listing__right tabular-nums" role="cell">
+        <span className="listing__right font-mono" role="cell">
           {formatDuration(call.durationMs)}
         </span>
 
@@ -394,47 +302,43 @@ export function CallRow({
           {hasRecording ? (
             <InlineRecordingPlayer callId={call.callId} />
           ) : (
-            <span className="listing__muted">—</span>
+            <span style={{ color: 'var(--faint)' }}>—</span>
           )}
         </span>
 
-        <span className="flex min-w-0 items-center gap-2" role="cell">
-          <Badge variant={statusVariant(call.status)}>
-            {statusLabel(call.status, call.endedBy)}
-          </Badge>
-          {sentiment ? <Badge variant="muted">{sentiment}</Badge> : null}
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5" role="cell">
+          <span className={statusTag(call.status)}>{statusLabel(call.status, call.endedBy)}</span>
+          {sentiment ? <span className={`${sentimentTag(sentiment)} capitalize`}>{sentiment}</span> : null}
         </span>
 
-        <span role="cell">
+        <span role="cell" onClick={(e) => e.stopPropagation()}>
           <RowActions call={call} />
         </span>
       </div>
 
       <div
-        className="flex flex-col gap-2 rounded-sm px-3 py-3 transition-colors duration-[120ms] hover:bg-[var(--surface-hover)] md:hidden"
-        style={selected ? { background: 'var(--surface-selected)' } : undefined}
+        className="flex flex-col gap-2 px-4 py-3 transition-colors duration-[120ms] hover:bg-[var(--hov)] md:hidden"
+        style={{
+          borderBottom: '1px solid var(--line)',
+          ...(selected ? { background: 'var(--sel)' } : {}),
+        }}
       >
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="truncate text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
+            <p className="truncate font-mono text-[13px] font-medium" style={{ color: 'var(--tx)' }}>
               {contact}
             </p>
-            <p className="truncate text-caption" style={{ color: 'var(--fg-muted)' }}>
-              {formatPhone(phone)} · {agent}
+            <p className="truncate text-[13px]" style={{ color: 'var(--mut)' }}>
+              {source} · {agent}
             </p>
           </div>
-          <Badge variant={statusVariant(call.status)}>
-            {statusLabel(call.status, call.endedBy)}
-          </Badge>
+          <span className={statusTag(call.status)}>{statusLabel(call.status, call.endedBy)}</span>
         </div>
-        <div
-          className="flex flex-wrap items-center gap-x-4 gap-y-2 text-caption"
-          style={{ color: 'var(--fg-body)' }}
-        >
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]" style={{ color: 'var(--tx2)' }}>
           <span>
             {date} · {time}
           </span>
-          <span className="tabular-nums">{formatDuration(call.durationMs)}</span>
+          <span className="font-mono">{formatDuration(call.durationMs)}</span>
           {hasRecording ? <InlineRecordingPlayer callId={call.callId} /> : null}
         </div>
       </div>

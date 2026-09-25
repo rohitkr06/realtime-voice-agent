@@ -54,6 +54,12 @@ export interface AgentDraft {
   variableDefaults: Record<string, string>;
   /** Empty string = global env defaults. 0-1 stored as text like voiceSpeed. */
   interruptionSensitivity: string;
+  /** Owner opt-in to adult (18+) conversation. */
+  matureContent: boolean;
+  /** Empty string = provider default. Text for the same reason as interruptionSensitivity. */
+  llmTemperature: string;
+  /** Comma-separated STT boost terms. */
+  sttKeywords: string;
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -69,6 +75,9 @@ const EMPTY_DRAFT: AgentDraft = {
   disallowedTopics: '',
   variableDefaults: {},
   interruptionSensitivity: '',
+  matureContent: false,
+  llmTemperature: '',
+  sttKeywords: '',
 };
 
 function draftFromAgent(agent: Agent): AgentDraft {
@@ -86,6 +95,9 @@ function draftFromAgent(agent: Agent): AgentDraft {
     variableDefaults: { ...(agent.variableDefaults ?? {}) },
     interruptionSensitivity:
       agent.interruptionSensitivity !== undefined ? String(agent.interruptionSensitivity) : '',
+    matureContent: agent.matureContent === true,
+    llmTemperature: agent.llmTemperature != null ? String(agent.llmTemperature) : '',
+    sttKeywords: (agent.sttKeywords ?? []).join(', '),
   };
 }
 
@@ -267,6 +279,12 @@ export function useAgentConfig(agentId: string) {
         interruptionSensitivity: draft.interruptionSensitivity
           ? Number(draft.interruptionSensitivity)
           : undefined,
+        matureContent: draft.matureContent,
+        llmTemperature: draft.llmTemperature ? Number(draft.llmTemperature) : null,
+        sttKeywords: draft.sttKeywords
+          .split(',')
+          .map((t) => t.trim())
+          .filter(Boolean),
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

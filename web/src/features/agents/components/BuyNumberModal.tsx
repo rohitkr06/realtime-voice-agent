@@ -18,8 +18,9 @@ const COUNTRY_OPTIONS = [
   { code: 'FR', label: 'France' },
 ];
 
-/** Hairline-bordered list container. Rows are flush; only the box has a rule. */
-const LIST_BOX = 'overflow-hidden rounded-md border border-[var(--line-hairline)]';
+export function capabilityLabel(c: { voice: boolean; sms: boolean }): string {
+  return [c.voice && 'Voice', c.sms && 'SMS'].filter(Boolean).join(' · ') || 'No capabilities';
+}
 
 function CountrySelect({
   value,
@@ -311,35 +312,40 @@ export function BuyNumberModal({ onClose, onPurchased }: BuyNumberModalProps) {
                   >
                     <span className="num">{results.length}</span> numbers available
                   </span>
-                  <ul className={LIST_BOX}>
-                    {results.map((n, i) => (
+                  <ul className="-mx-2.5 flex flex-col">
+                    {results.map((n) => (
                       <li
                         key={n.phoneNumber}
-                        style={{ borderTop: i === 0 ? undefined : '1px solid var(--line-hairline)' }}
+                        className="flex items-center gap-3 rounded-lg px-2.5 py-2.5 transition-colors duration-[var(--duration-hover)] hover:bg-[var(--hov)]"
                       >
-                        <button
-                          type="button"
-                          onClick={() => handleSelect(n)}
-                          className="flex w-full cursor-pointer items-center justify-between gap-4 px-3 py-3 text-left transition-colors duration-[var(--duration-hover)] hover:bg-[var(--surface-hover)]"
-                        >
-                          <span className="flex min-w-0 flex-col gap-1">
-                            <span
-                              className="font-mono text-nav font-medium"
-                              style={{ color: 'var(--fg-ink)' }}
-                            >
+                        <span className="flex min-w-0 flex-col gap-0.5">
+                          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                            <span className="font-mono text-[14px] font-medium" style={{ color: 'var(--tx)' }}>
                               {n.phoneNumber}
                             </span>
-                            <span className="text-caption" style={{ color: 'var(--fg-muted)' }}>
-                              {[n.locality, n.region].filter(Boolean).join(', ') || n.isoCountry}
+                            <span className="text-[12px]" style={{ color: 'var(--mut)' }}>
+                              {capabilityLabel(n.capabilities)}
                             </span>
                           </span>
-                          <span
-                            className="flex-shrink-0 text-caption font-medium"
-                            style={{ color: 'var(--fg-body)' }}
-                          >
-                            Select
+                          <span className="truncate text-[12px]" style={{ color: 'var(--faint)' }}>
+                            {[n.locality, n.region].filter(Boolean).join(', ') || n.isoCountry}
                           </span>
-                        </button>
+                        </span>
+                        <span
+                          className="ml-auto flex-shrink-0 font-mono text-[12.5px]"
+                          style={{ color: 'var(--mut)' }}
+                        >
+                          {n.monthlyPrice ? `$${n.monthlyPrice}/mo` : '—'}
+                        </span>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          className="flex-shrink-0"
+                          onClick={() => handleSelect(n)}
+                          aria-label={`Buy ${n.phoneNumber}`}
+                        >
+                          Buy
+                        </Button>
                       </li>
                     ))}
                   </ul>

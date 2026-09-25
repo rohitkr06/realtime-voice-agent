@@ -49,6 +49,14 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 - Shared state in Redis: concurrency counters, throttler storage, live-session registry.
 - `call_events` → one TTL'd collection, or batch-insert per turn instead of per event.
 - Per-owner spend caps and usage metering (the operator key is the billing exposure).
+- **Free tier.** Plans on users (free / BYOK / paid); minutes metered per owner per month and
+  enforced in `VoiceAgentService.prepareSession`. Free: web-only, capped minutes and call length,
+  OpenRouter free model with a paid fallback. Note OpenRouter's free limit (50 or 1,000 requests/day
+  per *account*) is shared by every free user on the operator key. Needs signup abuse controls
+  (email verification) first.
+- **Provider/model dropdowns.** Replace the STT/LLM/TTS card pickers with searchable selects grouped
+  by provider, driven by server catalogs (an LLM and STT catalog like the TTS voice catalog, with
+  per-agent model choice, L4). Badge options as free / needs key / paid.
 
 ## Phase 5: feature parity (Retell / Vapi / Dograh)
 

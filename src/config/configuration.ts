@@ -26,6 +26,11 @@ export default () => ({
   providers: {
     stt: process.env.DEFAULT_STT_PROVIDER ?? 'deepgram',
     llm: process.env.DEFAULT_LLM_PROVIDER ?? 'openai',
+    /**
+     * Tried when the agent's LLM fails before its first token — essential
+     * behind a rate-limited free model. Empty string disables it.
+     */
+    llmFallback: process.env.LLM_FALLBACK_PROVIDER ?? 'openai',
     tts: process.env.DEFAULT_TTS_PROVIDER ?? 'openai',
   },
   deepgram: {
@@ -53,6 +58,13 @@ export default () => ({
   },
   rumik: {
     apiKey: process.env.RUMIK_API_KEY ?? '',
+  },
+  openrouter: {
+    apiKey: process.env.OPENROUTER_API_KEY ?? '',
+    /** Any OpenRouter model id; empty = the free Nemotron 3 Ultra. */
+    model: process.env.OPENROUTER_MODEL ?? '',
+    /** reasoning.effort sent with each request; 'default' sends none. */
+    reasoningEffort: process.env.OPENROUTER_REASONING_EFFORT ?? 'none',
   },
   orchestration: {
     maxToolLoops: Number.parseInt(process.env.ORCHESTRATION_MAX_TOOL_LOOPS ?? '3', 10),

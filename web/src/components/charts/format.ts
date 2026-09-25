@@ -42,62 +42,47 @@ export function formatCount(n: number | null): string {
 }
 
 /* ── Chart palette ────────────────────────────────────────────────────────────
- * The data mark is a product visual; everything that frames it is chrome. So
- * colour is legal on a plotted series and illegal on the card border, the
- * gridlines, the ticks, the legend chip and the tooltip panel.
+ * One set of colour rules for every chart in the app (Aria handoff):
  *
- * Two constraints follow, and both are load-bearing:
+ *   Outcomes         Engaged --ok · No interaction --acc · Failed --bad
+ *   Pipeline stages  STT --cy · LLM --acc · TTS --tx   (latency AND cost)
+ *   Latency          p50 --acc · p95 --mut with an 8% area fill
+ *   Sentiment        Positive --ok · Neutral --faint · Negative --bad
  *
- *   One accent series per chart, hard limit. --product-accent is the only
- *   source of blue in the app (the orb's whole ramp derives from it), so a
- *   second and third hue would be an independent colour system with nothing
- *   tying it to the accent — instantly the loudest thing on screen.
- *
- *   A single-series bar field is NEUTRAL, not accent. Bars cover far more area
- *   than a line: at fourteen columns an accent bar field takes over the page.
- *   The reference's only bar chart measures at zero chroma.
+ * Gridlines, ticks and card borders stay neutral; only data marks take hue.
  * ────────────────────────────────────────────────────────────────────────── */
 
-/** Bars, single series. Neutral ink — see above. */
-export const BAR_FILL = 'var(--fg-ink)';
+/** Bars, single series. Neutral ink — a bar field covers too much area for hue. */
+export const BAR_FILL = 'var(--tx)';
 
-/** A single time-series line, and its area fill. The one licensed accent. */
-export const LINE_STROKE = 'var(--product-accent)';
-export const LINE_FILL = 'var(--accent-wash)';
+/** A single time-series line (the brand amber), and its area fill. */
+export const LINE_STROKE = 'var(--acc)';
+export const LINE_FILL = 'color-mix(in oklch, var(--acc) 12%, transparent)';
 
-/** A comparison / previous-period series: a neutral ghost, no fill. */
-export const LINE_COMPARE = 'var(--fg-muted)';
+/** A comparison series (p95, previous period): a neutral line. */
+export const LINE_COMPARE = 'var(--mut)';
 
 /** Track behind a proportional bar. */
-export const TRACK_FILL = 'var(--surface-hover)';
+export const TRACK_FILL = 'var(--chip)';
 
 /**
  * Conversational-latency colour scale. A voice turn feels immediate under
- * ~800ms and clearly laggy past ~1.5s, so the thresholds are tighter than a
- * generic API latency scale would be.
- *
- * This is a genuine status: a number the user is expected to act on. Never
- * reach for these tokens just to get a second series colour — it destroys the
- * signal.
+ * ~800ms and clearly laggy past ~1.5s. This is a genuine status, so it is the
+ * one place latency takes --ok / --acc / --bad.
  */
 export function latencyColor(ms: number | null): string {
-  if (ms == null) return 'var(--fg-muted)';
-  if (ms < 800) return 'var(--status-success)';
-  if (ms < 1500) return 'var(--status-warning)';
-  return 'var(--status-error)';
+  if (ms == null) return 'var(--mut)';
+  if (ms < 800) return 'var(--ok)';
+  if (ms < 1500) return 'var(--acc)';
+  return 'var(--bad)';
 }
 
-/**
- * Colour per conversation outcome.
- *
- * `in_progress` is neutral, not warning: in-flight is not a problem, and
- * warning is reserved for a state the user must do something about.
- */
+/** `in_progress` is neutral: in-flight is not a problem. */
 export const OUTCOME_COLORS: Record<string, string> = {
-  engaged: 'var(--status-success)',
-  no_interaction: 'var(--status-warning)',
-  failed: 'var(--status-error)',
-  in_progress: 'var(--fg-muted)',
+  engaged: 'var(--ok)',
+  no_interaction: 'var(--acc)',
+  failed: 'var(--bad)',
+  in_progress: 'var(--mut)',
 };
 
 export const OUTCOME_LABELS: Record<string, string> = {
@@ -108,20 +93,16 @@ export const OUTCOME_LABELS: Record<string, string> = {
 };
 
 export const SENTIMENT_COLORS: Record<string, string> = {
-  positive: 'var(--status-success)',
-  neutral: 'var(--fg-body)',
-  negative: 'var(--status-error)',
+  positive: 'var(--ok)',
+  neutral: 'var(--faint)',
+  negative: 'var(--bad)',
 };
 
-/**
- * Latency stages in a composition bar. Four categories differentiated by
- * lightness rather than hue: a four-way categorical ramp is exactly the second
- * colour system the accent rule exists to prevent, and none of these stages is
- * a status. The ink ladder gives four clearly separable steps in both themes.
- */
 export const STAGE_COLORS: Record<string, string> = {
-  stt: 'var(--fg-ink)',
-  llm: 'var(--fg-body)',
-  tts: 'var(--fg-muted)',
-  unaccounted: 'var(--line-strong)',
+  stt: 'var(--cy)',
+  llm: 'var(--acc)',
+  tts: 'var(--tx)',
+  /* No longer drawn on Analytics (replaced by an explanatory note); kept for
+     any other surface that still plots it. */
+  unaccounted: 'var(--line2)',
 };

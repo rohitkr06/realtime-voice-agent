@@ -118,6 +118,8 @@ export class DeepgramSttProvider implements SttProvider {
         model: 'nova-2',
         language: options.language ?? 'en',
       });
+      // nova-2 boosts via repeated `keywords=` (nova-3 would need `keyterm`).
+      for (const term of options.keywords ?? []) params.append('keywords', term);
 
       ws = new WebSocket(
         `wss://api.deepgram.com/v1/listen?${params.toString()}`,

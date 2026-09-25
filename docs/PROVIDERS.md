@@ -34,11 +34,20 @@ the stream, the rest of the response is buffered.
 |---|---|---|---|
 | OpenAI | `openai` | `gpt-4.1-nano` (hard-coded) | Chat Completions SSE, `max_tokens 400`, `temperature 0.7`. |
 | Anthropic | `claude` | `claude-haiku-4-5-20251001` (hard-coded) | Messages API over raw `fetch`, `max_tokens 512`, maps `tool_use`/`tool_result`. |
+| OpenRouter | `openrouter` | `OPENROUTER_MODEL`, default `nvidia/nemotron-3-ultra-550b-a55b:free` | Subclass of the OpenAI provider (same protocol). Sends `reasoning.effort` = `OPENROUTER_REASONING_EFFORT` (default `none`: reasoning models otherwise think before the first spoken word). Keep-alive `: OPENROUTER PROCESSING` lines are skipped, and in-stream errors (HTTP 200) throw. Cost is keyed on the *requested* id, so `:free` prices at $0. **Free-model limits: 20 req/min, 50 req/day per account (1,000/day after $10 of credits), then 429.** Every turn is at least one request. |
+
+**LLM fallback.** When the agent's LLM fails *before its first token* (429, 5xx, stalled stream,
+empty reply), the turn is retried on `LLM_FALLBACK_PROVIDER` (default `openai`), if a key for it
+exists (BYOK, else operator). Once a token has streamed it does not fall back, because that text may
+already be spoken. It's never retried after a barge-in abort. The console gets a `notice`. The
+runner is shared with TTS (`src/common/utils/provider-fallback.ts`). Empty replies from OpenAI,
+Claude and OpenRouter now throw instead of speaking "Sorry, I could not generate a response.", so
+they can fall back.
 
 Requests go through [fetch-with-retry.ts](../src/common/utils/fetch-with-retry.ts): one retry on a
-network error, 429 or 5xx, and an 8 s timeout **until the response headers arrive**. After that, a
-stalled stream has no timeout (KNOWN_ISSUES #R2). The model isn't configurable per agent. There's no
-LLM fallback.
+network error, 429 or 5xx, and an 8 s timeout until the response headers arrive; after that,
+bodies abort on 15 s of silence (`readWithIdleTimeout`). The model isn't configurable per agent
+(only OpenRouter's, globally, via env).
 
 ## Text-to-speech
 

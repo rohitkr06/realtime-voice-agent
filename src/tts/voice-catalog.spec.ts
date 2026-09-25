@@ -1,5 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import {
+  LLM_PROVIDERS,
+  STT_PROVIDERS,
   TTS_CATALOG,
   getProviderEntry,
   normalizeStoredVoice,
@@ -139,5 +141,23 @@ describe('catalog integrity', () => {
     for (const model of provider.models) {
       expect(model.voices.length).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('provider registry metadata', () => {
+  it('gives every provider the fields the Voice tab compares on', () => {
+    for (const p of [...STT_PROVIDERS, ...LLM_PROVIDERS, ...TTS_CATALOG]) {
+      expect(p.latencyMs).toBeGreaterThan(0);
+      expect(typeof p.streaming).toBe('boolean');
+      expect(p.keyProvider).toBeTruthy();
+    }
+    for (const p of [...STT_PROVIDERS, ...LLM_PROVIDERS]) expect(p.models.length).toBeGreaterThan(0);
+  });
+
+  it('derives prices from the cost table, null where no rate is published', () => {
+    expect(getProviderEntry('openai')?.pricePerMin).toBe(0.0135); // $15 / 1M chars × 900 chars/min
+    expect(getProviderEntry('rumik')?.pricePerMin).toBeNull();
+    expect(STT_PROVIDERS.find((p) => p.id === 'deepgram')?.pricePerMin).toBe(0.0043);
+    expect(LLM_PROVIDERS.every((p) => p.pricePerMin === null)).toBe(true);
   });
 });

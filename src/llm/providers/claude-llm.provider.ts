@@ -27,7 +27,8 @@ interface AnthropicStreamEvent {
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const ANTHROPIC_API_VERSION = '2023-06-01';
-const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
+/** Also read by the voice catalog, so the Voice tab shows the model actually used. */
+export const DEFAULT_MODEL = 'claude-haiku-4-5-20251001';
 const MAX_TOKENS = 512;
 
 interface AnthropicMessage {
@@ -90,6 +91,8 @@ export class ClaudeLlmProvider implements LlmProvider {
       max_tokens: MAX_TOKENS,
       system: systemPrompt,
       messages,
+      // Unset keeps Anthropic's own default, which is what agents always got.
+      ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
     };
 
     if (request.tools?.length) {
@@ -143,8 +146,11 @@ export class ClaudeLlmProvider implements LlmProvider {
     const finishReason: LlmResponse['finishReason'] =
       data.stop_reason === 'tool_use' ? 'tool_calls' : 'stop';
 
+    if (!text && toolCalls.length === 0) {
+      throw new Error('Claude returned an empty response');
+    }
     return {
-      text: text || (toolCalls.length > 0 ? '' : 'Sorry, I could not generate a response.'),
+      text,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason,
       model: data.model,
@@ -225,11 +231,13 @@ export class ClaudeLlmProvider implements LlmProvider {
 
     const toolCalls = this.finalizeStreamedToolCalls(toolBlocks);
     if (toolCalls.length > 0) finishReason = 'tool_calls';
+    // Nothing was spoken, so the turn can still fail over (LlmService).
+    if (!text.trim() && toolCalls.length === 0) {
+      throw new Error('Claude returned an empty response');
+    }
 
     return {
-      text:
-        text.trim() ||
-        (toolCalls.length > 0 ? '' : 'Sorry, I could not generate a response.'),
+      text: text.trim(),
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason,
       model: model ?? DEFAULT_MODEL,

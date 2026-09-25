@@ -21,6 +21,7 @@ for (const key of [
   'CARTESIA_API_KEY',
   'PYAI_API_KEY',
   'RUMIK_API_KEY',
+  'OPENROUTER_API_KEY',
 ]) {
   process.env[key] = '';
 }

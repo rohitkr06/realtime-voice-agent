@@ -12,6 +12,8 @@ interface VoiceStore {
   phase: ConnectionPhase;
   connection: SessionConnection | null;
   error: string | null;
+  /** When the live session connected (epoch ms) — drives the sidebar timer. */
+  connectedAt: number | null;
 
   startRequest: () => void;
   setConnected: (connection: SessionConnection) => void;
@@ -26,12 +28,13 @@ export const useVoiceStore = create<VoiceStore>((set) => ({
   phase: 'idle',
   connection: null,
   error: null,
+  connectedAt: null,
 
   startRequest: () => set({ phase: 'requesting', error: null }),
-  setConnected: (connection) => set({ phase: 'connected', connection }),
-  setError: (message) => set({ phase: 'error', error: message }),
-  signalAgentError: () => set({ phase: 'error', error: 'The agent encountered an error and ended the session.' }),
+  setConnected: (connection) => set({ phase: 'connected', connection, connectedAt: Date.now() }),
+  setError: (message) => set({ phase: 'error', error: message, connectedAt: null }),
+  signalAgentError: () => set({ phase: 'error', error: 'The agent encountered an error and ended the session.', connectedAt: null }),
   reset: () => set((s) => s.phase === 'error'
     ? s  // preserve error — LiveKit disconnect must not wipe it
-    : { phase: 'idle', connection: null, error: null }),
+    : { phase: 'idle', connection: null, error: null, connectedAt: null }),
 }));

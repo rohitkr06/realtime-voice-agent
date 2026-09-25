@@ -372,6 +372,9 @@ export class AgentsService {
       disallowedTopics: agent.disallowedTopics,
       variableDefaults: agent.variableDefaults,
       interruptionSensitivity: agent.interruptionSensitivity,
+      matureContent: agent.matureContent,
+      llmTemperature: agent.llmTemperature ?? undefined,
+      sttKeywords: agent.sttKeywords,
       enabledTools,
       toolConfigs,
     };

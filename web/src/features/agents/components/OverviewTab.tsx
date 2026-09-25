@@ -194,7 +194,7 @@ export function OverviewTab({
               Unsaved edits are not used by the session. Save first, then start a call.
             </p>
             <Link
-              href={`/?agentId=${encodeURIComponent(agent.agentId)}`}
+              href={`/voice?agentId=${encodeURIComponent(agent.agentId)}`}
               className="btn btn--secondary flex-shrink-0"
             >
               Start voice session
