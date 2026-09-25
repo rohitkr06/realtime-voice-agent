@@ -93,59 +93,42 @@ export interface CompositionSegment {
 }
 
 /**
- * Single stacked bar showing how a total decomposes, with a legend beneath.
- * Used for cost composition and the latency waterfall.
+ * Single stacked bar showing how a total decomposes, with legend rows beneath
+ * (swatch · label · value · share). Used for latency by stage, cost by stage
+ * and sentiment.
  */
-export function CompositionBar({ segments }: { segments: CompositionSegment[] }) {
+export function CompositionBar({
+  segments,
+  emptyLabel,
+}: {
+  segments: CompositionSegment[];
+  emptyLabel?: string;
+}) {
   const total = segments.reduce((sum, s) => sum + Math.max(s.value, 0), 0);
-  if (total <= 0) return <EmptyChart height={60} />;
+  if (total <= 0) return <EmptyChart height={60} label={emptyLabel} />;
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex h-[10px] overflow-hidden rounded-[3px]" style={{ background: TRACK_FILL }}>
+    <div className="flex flex-col gap-4">
+      <div className="sbar">
         {segments.map((seg) =>
           seg.value > 0 ? (
-            <div
+            <span
               key={seg.label}
-              style={{
-                width: `${(seg.value / total) * 100}%`,
-                background: seg.color,
-              }}
+              style={{ width: `${(seg.value / total) * 100}%`, background: seg.color }}
               title={`${seg.label}: ${seg.display ?? seg.value}`}
             />
           ) : null,
         )}
       </div>
 
-      {/* The swatch is the legend's whole job — it is the one place a series
-          colour is allowed to appear outside the plot. Everything else in the
-          row is ink. Segments come from the ink ladder in `format.ts`, so a
-          hairline keeps the lightest step visible against the card. */}
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-2.5">
         {segments.map((seg) => (
-          <div key={seg.label} className="flex items-center gap-2">
-            <span
-              className="flex-shrink-0 rounded-[2px]"
-              style={{
-                width: 8,
-                height: 8,
-                background: seg.color,
-                boxShadow: '0 0 0 1px var(--line-hairline)',
-              }}
-            />
-            <span className="text-[13px]" style={{ color: 'var(--fg-body)' }}>
-              {seg.label}
-            </span>
-            <span className="ml-auto flex items-baseline gap-2 pl-3">
-              <span className="num text-[13px]" style={{ color: 'var(--fg-ink)' }}>
-                {seg.display ?? seg.value}
-              </span>
-              <span
-                className="num text-[12px]"
-                style={{ color: 'var(--fg-muted)', minWidth: 34, textAlign: 'right' }}
-              >
-                {Math.round((seg.value / total) * 100)}%
-              </span>
+          <div key={seg.label} className="legend-row">
+            <span className="legend-row__swatch" style={{ background: seg.color }} />
+            {seg.label}
+            <span className="legend-row__value">{seg.display ?? seg.value}</span>
+            <span className="legend-row__pct">
+              {Math.round((Math.max(seg.value, 0) / total) * 100)}%
             </span>
           </div>
         ))}

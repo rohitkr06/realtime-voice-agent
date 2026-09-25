@@ -18,22 +18,19 @@ const VARIANT_CLASS: Record<ButtonVariant, string> = {
   danger: 'btn--danger',
 };
 
-/* Height is the only thing size changes. `md` is the 36px reference button;
-   `sm` drops to the 28px icon-button height for dense toolbars. */
+/* `md` is the 36px reference button; `sm` drops to the 28px icon-button height
+   for dense toolbars; `lg` is the 40px page-header primary action. */
 const SIZE_CLASS: Record<ButtonSize, string> = {
   sm: 'btn--sm',
   md: '',
-  lg: '',
+  lg: 'btn--lg',
 };
 
 /**
- * Every pressable surface in this language is a neutral rounded rect, and the
- * only filled control is ink. That is why `primary` needs no light/dark
- * variant: it is `background: var(--fg-ink); color: var(--fg-on-ink)`, both of
- * which flip, so the white-fill/dark-label button falls out for free.
+ * Every pressable surface is a rounded rect. The only filled control is
+ * `primary`, in brand amber with #0A0B0D text in both themes.
  *
- * No scale-on-hover, no brightness filter, no shadow. Colour transitions only
- * — elevation belongs to overlays, and a button that grows under the cursor
+ * No scale-on-hover and no shadow — a button that grows under the cursor
  * moves its neighbours.
  */
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(

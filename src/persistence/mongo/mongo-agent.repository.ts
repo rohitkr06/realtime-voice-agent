@@ -42,6 +42,9 @@ export class MongoAgentRepository implements AgentRepository {
       disallowedTopics: input.disallowedTopics,
       variableDefaults: input.variableDefaults,
       interruptionSensitivity: input.interruptionSensitivity,
+      matureContent: input.matureContent,
+      llmTemperature: input.llmTemperature,
+      sttKeywords: input.sttKeywords,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -195,6 +198,9 @@ export class MongoAgentRepository implements AgentRepository {
     disallowedTopics?: string[];
     variableDefaults?: Record<string, string>;
     interruptionSensitivity?: number;
+    matureContent?: boolean;
+    llmTemperature?: number | null;
+    sttKeywords?: string[];
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -211,6 +217,9 @@ export class MongoAgentRepository implements AgentRepository {
       disallowedTopics: doc.disallowedTopics,
       variableDefaults: doc.variableDefaults,
       interruptionSensitivity: doc.interruptionSensitivity,
+      matureContent: doc.matureContent,
+      llmTemperature: doc.llmTemperature,
+      sttKeywords: doc.sttKeywords,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

@@ -51,6 +51,8 @@ export interface OrchestrationTurnHooks {
   onAssistantTextChunk?: (chunk: string) => void;
   /** Fires before every LLM request in the turn: loop 1, then once per tool round. */
   onLlmRequestStart?: (loop: number) => void;
+  /** The LLM failed before its first token and the turn moved to `next`. */
+  onLlmFallback?: (failed: string, next: string, error: Error) => void;
 }
 
 /**
@@ -199,6 +201,7 @@ export class OrchestratorService {
       const { messages, tools } = this.promptBuilder.build(
         state,
         input.userUtterance,
+        input.contentMode,
       );
 
       this.logger.log(
@@ -247,18 +250,32 @@ export class OrchestratorService {
         );
         hooks?.onLlmRequestStart?.(loops);
 
-        let llmResponse = await this.llmService.generateResponse(
-          {
-            conversationHistory: state.llmMessages,
-            userUtterance: input.userUtterance,
-            messages: workingMessages,
-            tools,
-          },
-          input.llmProvider ?? state.llmProvider,
-          input.llmApiKey,
-          signal,
-          hooks?.onAssistantTextChunk,
-        );
+        const llmRequest = {
+          conversationHistory: state.llmMessages,
+          userUtterance: input.userUtterance,
+          messages: workingMessages,
+          tools,
+          temperature: input.llmTemperature,
+        };
+        const primaryLlm = input.llmProvider ?? state.llmProvider;
+        let llmResponse = input.llmFallback?.length
+          ? await this.llmService.generateWithFallback(
+              llmRequest,
+              [
+                { provider: primaryLlm ?? '', apiKey: input.llmApiKey },
+                ...input.llmFallback,
+              ].filter((r) => r.provider),
+              signal,
+              hooks?.onAssistantTextChunk,
+              hooks?.onLlmFallback,
+            )
+          : await this.llmService.generateResponse(
+              llmRequest,
+              primaryLlm,
+              input.llmApiKey,
+              signal,
+              hooks?.onAssistantTextChunk,
+            );
 
         this.logger.log(
           `[${input.callId}] LLM loop ${loops} done: finishReason=${llmResponse.finishReason} textLen=${(llmResponse.text ?? '').length} toolCalls=${JSON.stringify((llmResponse.toolCalls ?? []).map((c) => ({ name: c.name, args: c.arguments })))}`,
@@ -380,6 +397,7 @@ export class OrchestratorService {
 
       const guarded = await this.guardrailService.check(planned.speakableText, {
         disallowedTopics: state.disallowedTopics,
+        contentMode: input.contentMode,
       });
 
       this.logger.log(

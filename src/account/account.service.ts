@@ -15,6 +15,7 @@ export const PROVIDER_NAMES = [
   'deepgram',
   'pyai',
   'rumik',
+  'openrouter',
 ] as const;
 
 @Injectable()

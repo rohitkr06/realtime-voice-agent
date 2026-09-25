@@ -1,5 +1,9 @@
 import { BadRequestException } from '@nestjs/common';
 import { VoiceConfig } from '../common/types/voice-config.types';
+import { resolveSttRate, resolveTtsRate } from '../cost/cost-rates';
+import { OPENAI_LLM_MODEL } from '../llm/providers/openai-llm.provider';
+import { DEFAULT_MODEL as CLAUDE_LLM_MODEL } from '../llm/providers/claude-llm.provider';
+import { OPENROUTER_DEFAULT_MODEL } from '../llm/providers/openrouter-llm.provider';
 
 /**
  * The single source of truth for which TTS providers, models, voices and
@@ -53,7 +57,26 @@ export type TtsOptionSpec = TtsOptionBase &
     | { type: 'text'; default: string; maxLength: number }
   );
 
-export interface TtsProviderCatalogEntry {
+/**
+ * What the Voice tab needs to compare providers within a stage. Registry data,
+ * never UI constants: adding a provider means adding these fields here.
+ */
+export interface ProviderMeta {
+  /**
+   * Typical time to first output, ms.
+   * ponytail: static published/observed figures; replace with each provider's
+   * measured p50 from call analytics once stage latency is recorded per provider.
+   */
+  latencyMs: number;
+  /** USD per minute of conversation; null when there is no published rate. */
+  pricePerMin: number | null;
+  /** Emits output incrementally rather than after the whole request. */
+  streaming: boolean;
+  /** Account key this provider runs on (AccountService.PROVIDER_NAMES). */
+  keyProvider: string;
+}
+
+export interface TtsProviderCatalogEntry extends ProviderMeta {
   id: string;
   label: string;
   note: string;
@@ -65,6 +88,23 @@ export interface TtsProviderCatalogEntry {
   options: TtsOptionSpec[];
   /** True when a voice id outside the catalog (a cloned/custom voice) is usable. */
   allowCustomVoiceId: boolean;
+}
+
+/**
+ * Spoken English runs ~150 words (~900 characters) a minute, which turns a
+ * per-character TTS list price into the per-minute figure the Voice tab shows.
+ */
+const TTS_CHARS_PER_MINUTE = 900;
+
+/** Per-minute TTS price from the cost table; null when the provider has no published rate. */
+function ttsPricePerMin(provider: string): number | null {
+  const { rate, matched } = resolveTtsRate(provider);
+  return matched ? Math.round(((rate * TTS_CHARS_PER_MINUTE) / 1_000_000) * 10_000) / 10_000 : null;
+}
+
+function sttPricePerMin(provider: string): number | null {
+  const { rate, matched } = resolveSttRate(provider);
+  return matched ? rate : null;
 }
 
 /** OpenAI's voices are model-independent, so the same list serves every model. */
@@ -125,6 +165,10 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
     label: 'OpenAI',
     note: 'Nine preset voices',
     requiresKey: false,
+    latencyMs: 300,
+    pricePerMin: ttsPricePerMin('openai'),
+    streaming: true,
+    keyProvider: 'openai',
     defaultModel: 'tts-1',
     models: [
       { id: 'tts-1', label: 'tts-1 — fastest', languages: [ANY_LANGUAGE], voices: OPENAI_VOICES },
@@ -145,6 +189,10 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
     label: 'Cartesia',
     note: 'Native PCM, fastest playback, word timings',
     requiresKey: true,
+    latencyMs: 90,
+    pricePerMin: ttsPricePerMin('cartesia'),
+    streaming: true,
+    keyProvider: 'cartesia',
     defaultModel: 'sonic-3.6',
     models: [
       {
@@ -173,6 +221,10 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
     label: 'ElevenLabs',
     note: 'Highest voice quality',
     requiresKey: true,
+    latencyMs: 250,
+    pricePerMin: ttsPricePerMin('elevenlabs'),
+    streaming: true,
+    keyProvider: 'elevenlabs',
     // eleven_turbo_v2 is English-only. Kept as the default because it is what
     // this codebase has always sent; selecting a non-English agent language
     // moves the model to a multilingual one via reconcileVoiceConfig.
@@ -215,6 +267,10 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
     label: 'PyAI',
     note: 'Speak — streaming',
     requiresKey: true,
+    latencyMs: 200,
+    pricePerMin: ttsPricePerMin('pyai'),
+    streaming: true,
+    keyProvider: 'pyai',
     defaultModel: 'pyai-speak',
     models: [
       {
@@ -234,6 +290,10 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
     label: 'Rumik',
     note: 'Expressive Indian voices — Hindi, Hinglish, 22 Indian languages',
     requiresKey: true,
+    latencyMs: 180,
+    pricePerMin: ttsPricePerMin('rumik'),
+    streaming: true,
+    keyProvider: 'rumik',
     // Rumik's own guidance: Mulberry for low-latency conversation, Muga for
     // maximum expressiveness (it synthesises whole paragraphs, not tokens).
     defaultModel: 'mulberry',
@@ -305,21 +365,90 @@ export const DEFAULT_TTS_PROVIDER = 'openai';
  * file because the tab fetches one payload, and splitting it would recreate
  * the duplication this module exists to remove.
  */
-export interface StageProviderEntry {
+export interface StageProviderEntry extends ProviderMeta {
   id: string;
   label: string;
   note: string;
   requiresKey?: boolean;
+  /**
+   * The model(s) the provider runs. Today each STT/LLM provider runs exactly
+   * one, fixed in its implementation — listed so the tab shows what is used.
+   */
+  models: { id: string; label: string }[];
+  /** ISO 639-1 codes it transcribes; [ANY_LANGUAGE] for any; null = language-agnostic (LLM). */
+  languages: string[] | null;
+  /** Per-agent settings this integration honours; the Voice tab shows only these. */
+  capabilities?: { temperature?: boolean; keywords?: boolean };
 }
 
 export const STT_PROVIDERS: StageProviderEntry[] = [
-  { id: 'deepgram', label: 'Deepgram', note: 'Streaming, lowest latency' },
-  { id: 'pyai', label: 'PyAI', note: 'Hear — streaming, $0.001/min', requiresKey: true },
+  {
+    id: 'deepgram',
+    label: 'Deepgram',
+    note: 'Streaming, lowest latency',
+    latencyMs: 150,
+    pricePerMin: sttPricePerMin('deepgram'),
+    streaming: true,
+    keyProvider: 'deepgram',
+    models: [{ id: 'nova-2', label: 'Nova-2' }],
+    capabilities: { keywords: true },
+    // nova-2 covers every language in LANGUAGES below.
+    languages: [ANY_LANGUAGE],
+  },
+  {
+    id: 'pyai',
+    label: 'PyAI',
+    note: 'Hear — streaming, low cost',
+    requiresKey: true,
+    latencyMs: 220,
+    pricePerMin: sttPricePerMin('pyai'),
+    streaming: true,
+    keyProvider: 'pyai',
+    models: [{ id: 'pyai-hear', label: 'Hear' }],
+    languages: [ANY_LANGUAGE],
+  },
 ];
 
 export const LLM_PROVIDERS: StageProviderEntry[] = [
-  { id: 'openai', label: 'OpenAI', note: 'GPT models, tool calling' },
-  { id: 'claude', label: 'Claude', note: 'Anthropic, strong instruction following' },
+  {
+    id: 'openai',
+    label: 'OpenAI',
+    note: 'GPT models, tool calling',
+    latencyMs: 350,
+    // Priced per token (see cost-rates.ts); no fair per-minute figure.
+    pricePerMin: null,
+    streaming: true,
+    keyProvider: 'openai',
+    models: [{ id: OPENAI_LLM_MODEL, label: OPENAI_LLM_MODEL }],
+    capabilities: { temperature: true },
+    languages: null,
+  },
+  {
+    id: 'claude',
+    label: 'Claude',
+    note: 'Anthropic, strong instruction following',
+    latencyMs: 450,
+    pricePerMin: null,
+    streaming: true,
+    keyProvider: 'claude',
+    models: [{ id: CLAUDE_LLM_MODEL, label: CLAUDE_LLM_MODEL }],
+    capabilities: { temperature: true },
+    languages: null,
+  },
+  {
+    id: 'openrouter',
+    label: 'OpenRouter',
+    note: 'Free Nemotron 3 Ultra by default (50 requests/day on a free account)',
+    requiresKey: true,
+    // Reasoning model: it thinks before the first token.
+    latencyMs: 900,
+    pricePerMin: null,
+    streaming: true,
+    keyProvider: 'openrouter',
+    models: [{ id: OPENROUTER_DEFAULT_MODEL, label: OPENROUTER_DEFAULT_MODEL }],
+    capabilities: { temperature: true },
+    languages: null,
+  },
 ];
 
 /** ISO 639-1, the codes Deepgram and PyAI STT already accept. */

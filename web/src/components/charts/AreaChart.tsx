@@ -8,6 +8,8 @@ export interface AreaSeries {
   key: string;
   label: string;
   color: string;
+  /** Area under the line: a fading gradient (default), none, or a flat fill at this opacity. */
+  area?: 'gradient' | 'none' | number;
 }
 
 export interface AreaPoint {
@@ -33,11 +35,14 @@ export function AreaChart({
   series,
   height = 160,
   format = (v: number | null) => (v == null ? '—' : String(Math.round(v))),
+  maxTicks = 7,
 }: {
   points: AreaPoint[];
   series: AreaSeries[];
   height?: number;
   format?: (v: number | null) => string;
+  /** Most date labels to draw; lower it for narrow cards. */
+  maxTicks?: number;
 }) {
   const uid = useId();
   const [hovered, setHovered] = useState<number | null>(null);
@@ -60,7 +65,7 @@ export function AreaChart({
   const xFor = (i: number) =>
     points.length === 1 ? vw / 2 : (i / (points.length - 1)) * vw;
   const yFor = (v: number) => padTop + chartH - (v / max) * chartH;
-  const labelEvery = points.length <= 7 ? 1 : Math.ceil(points.length / 6);
+  const labelEvery = Math.max(1, Math.ceil(points.length / maxTicks));
   const baseline = padTop + chartH;
 
   return (
@@ -112,8 +117,9 @@ export function AreaChart({
           if (validPts.length === 0) return null;
 
           const linePath = smoothPath(validPts);
+          const area = s.area ?? 'gradient';
           const areaPath =
-            validPts.length > 1
+            validPts.length > 1 && area !== 'none'
               ? `${linePath} L ${validPts[validPts.length - 1].x} ${baseline} L ${validPts[0].x} ${baseline} Z`
               : '';
           const hoveredPt = hovered != null ? validPts.find((p) => p.i === hovered) : null;
@@ -121,7 +127,12 @@ export function AreaChart({
           return (
             <g key={s.key}>
               {areaPath && (
-                <path d={areaPath} fill={`url(#${uid}-grad-${s.key})`} stroke="none" />
+                <path
+                  d={areaPath}
+                  fill={typeof area === 'number' ? s.color : `url(#${uid}-grad-${s.key})`}
+                  fillOpacity={typeof area === 'number' ? area : undefined}
+                  stroke="none"
+                />
               )}
               <path
                 d={linePath}
@@ -138,7 +149,7 @@ export function AreaChart({
                   cy={hoveredPt.y}
                   r={4}
                   fill={s.color}
-                  stroke="var(--surface-card)"
+                  stroke="var(--surf)"
                   strokeWidth={1.5}
                 />
               )}
@@ -164,15 +175,31 @@ export function AreaChart({
                 }}
                 onMouseLeave={() => setHovered(null)}
               />
-              {i % labelEvery === 0 && (
-                <text className="chart__tick" x={xFor(i)} y={height - 5} textAnchor="middle">
-                  {formatShortDate(point.date)}
-                </text>
-              )}
             </g>
           );
         })}
       </svg>
+
+      {/* Ticks are HTML, not SVG text: the plot stretches horizontally
+          (preserveAspectRatio="none"), which would squash glyphs in a narrow card. */}
+      <div className="relative" style={{ height: 14, marginTop: -padBottom + 6 }} aria-hidden="true">
+        {points.map((point, i) =>
+          i % labelEvery === 0 ? (
+            <span
+              key={`${point.date}-${i}`}
+              className="absolute whitespace-nowrap font-mono text-[11px]"
+              style={{
+                left: `${(xFor(i) / vw) * 100}%`,
+                transform:
+                  i === 0 ? 'none' : i === points.length - 1 ? 'translateX(-100%)' : 'translateX(-50%)',
+                color: 'var(--faint)',
+              }}
+            >
+              {formatShortDate(point.date)}
+            </span>
+          ) : null,
+        )}
+      </div>
 
       {hovered !== null && (
         <div

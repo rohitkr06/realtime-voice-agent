@@ -24,6 +24,12 @@ export interface AgentRecord {
   variableDefaults?: Record<string, string>;
   /** 0-1, higher = interrupts the agent faster/more readily. Unset = global default. */
   interruptionSensitivity?: number;
+  /** Owner opt-in to adult (18+) romantic/sensual conversation. See mature-content.ts. */
+  matureContent?: boolean;
+  /** LLM temperature 0–1; null/unset = the provider integration's default. */
+  llmTemperature?: number | null;
+  /** Terms the STT should boost (brand names, product words). */
+  sttKeywords?: string[];
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -56,6 +62,12 @@ export interface CreateAgentInput {
   disallowedTopics?: string[];
   variableDefaults?: Record<string, string>;
   interruptionSensitivity?: number;
+  /** Owner opt-in to adult (18+) romantic/sensual conversation. See mature-content.ts. */
+  matureContent?: boolean;
+  /** LLM temperature 0–1; null/unset = the provider integration's default. */
+  llmTemperature?: number | null;
+  /** Terms the STT should boost (brand names, product words). */
+  sttKeywords?: string[];
   phoneNumber?: string;
 }
 
@@ -73,6 +85,12 @@ export interface UpdateAgentInput {
   disallowedTopics?: string[];
   variableDefaults?: Record<string, string>;
   interruptionSensitivity?: number;
+  /** Owner opt-in to adult (18+) romantic/sensual conversation. See mature-content.ts. */
+  matureContent?: boolean;
+  /** LLM temperature 0–1; null/unset = the provider integration's default. */
+  llmTemperature?: number | null;
+  /** Terms the STT should boost (brand names, product words). */
+  sttKeywords?: string[];
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -95,6 +113,12 @@ export interface ResolvedAgentSessionConfig {
   disallowedTopics?: string[];
   variableDefaults?: Record<string, string>;
   interruptionSensitivity?: number;
+  /** Owner opt-in to adult (18+) romantic/sensual conversation. See mature-content.ts. */
+  matureContent?: boolean;
+  /** LLM temperature 0–1; unset = the provider integration's default. */
+  llmTemperature?: number;
+  /** Terms the STT should boost (brand names, product words). */
+  sttKeywords?: string[];
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

@@ -46,6 +46,9 @@ export const agentSchema = z.object({
   disallowedTopics: z.array(z.string()).optional(),
   variableDefaults: z.record(z.string()).optional(),
   interruptionSensitivity: z.number().optional(),
+  matureContent: z.boolean().optional(),
+  llmTemperature: z.number().nullish(),
+  sttKeywords: z.array(z.string()).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -75,6 +78,25 @@ export async function fetchCatalogue(): Promise<CatalogueTool[]> {
  * keep its own copy in features/agents/providers.ts, which drifted from the
  * backend every time a provider changed.
  */
+/** STT / LLM registry entry. Registry fields are optional so an older backend still parses. */
+const stageProviderSchema = z.object({
+  id: z.string(),
+  label: z.string(),
+  note: z.string(),
+  requiresKey: z.boolean().optional(),
+  latencyMs: z.number().optional(),
+  pricePerMin: z.number().nullable().optional(),
+  streaming: z.boolean().optional(),
+  keyProvider: z.string().optional(),
+  models: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  /** null = language-agnostic (LLM); ['*'] = any language. */
+  languages: z.array(z.string()).nullable().optional(),
+  /** Which per-agent knobs this provider honours; the Voice tab only shows those. */
+  capabilities: z
+    .object({ temperature: z.boolean().optional(), keywords: z.boolean().optional() })
+    .optional(),
+});
+
 export const voiceCatalogSchema = z.object({
   tts: z.array(
     z.object({
@@ -98,27 +120,17 @@ export const voiceCatalogSchema = z.object({
           ),
         }),
       ),
+      latencyMs: z.number().optional(),
+      pricePerMin: z.number().nullable().optional(),
+      streaming: z.boolean().optional(),
+      keyProvider: z.string().optional(),
       speedRange: z.object({ min: z.number(), max: z.number() }).nullable(),
       options: z.array(z.record(z.string(), z.unknown())),
       allowCustomVoiceId: z.boolean(),
     }),
   ),
-  stt: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      note: z.string(),
-      requiresKey: z.boolean().optional(),
-    }),
-  ),
-  llm: z.array(
-    z.object({
-      id: z.string(),
-      label: z.string(),
-      note: z.string(),
-      requiresKey: z.boolean().optional(),
-    }),
-  ),
+  stt: z.array(stageProviderSchema),
+  llm: z.array(stageProviderSchema),
   languages: z.array(z.object({ id: z.string(), label: z.string() })),
   defaults: z.object({
     stt: z.string(),
@@ -158,6 +170,25 @@ export async function fetchCartesiaVoices(
   const res = await fetch(`/api/voice-catalog/cartesia/voices${query}`);
   if (!res.ok) throw new Error('Failed to load Cartesia voices');
   return liveVoicesSchema.parse(await res.json());
+}
+
+/** Speak `text` (or a server sample) with an unsaved voice config. Resolves to a playable blob. */
+export async function previewVoice(
+  voice: VoiceConfig,
+  language?: string,
+  text?: string,
+): Promise<Blob> {
+  const res = await fetch('/api/voice-preview', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ voice, language, text }),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
+    const message = Array.isArray(err?.message) ? err.message.join(', ') : err?.message;
+    throw new Error(message ?? 'Preview failed');
+  }
+  return res.blob();
 }
 
 export async function fetchAgents(): Promise<Agent[]> {
@@ -206,6 +237,10 @@ export async function updateAgent(
     /** Replaces the whole map; `{}` clears every default. */
     variableDefaults?: Record<string, string>;
     interruptionSensitivity?: number;
+    matureContent?: boolean;
+    /** null clears back to the provider default. */
+    llmTemperature?: number | null;
+    sttKeywords?: string[];
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

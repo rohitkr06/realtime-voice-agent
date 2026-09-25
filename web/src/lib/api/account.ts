@@ -8,6 +8,7 @@ export const PROVIDER_NAMES = [
   'deepgram',
   'pyai',
   'rumik',
+  'openrouter',
 ] as const;
 export type ProviderName = (typeof PROVIDER_NAMES)[number];
 
@@ -19,6 +20,7 @@ export const PROVIDER_LABELS: Record<ProviderName, string> = {
   deepgram: 'Deepgram',
   pyai: 'PyAI',
   rumik: 'Rumik',
+  openrouter: 'OpenRouter',
 };
 
 export const PROVIDER_ROLES: Record<ProviderName, string> = {
@@ -29,6 +31,7 @@ export const PROVIDER_ROLES: Record<ProviderName, string> = {
   deepgram: 'STT',
   pyai: 'STT · TTS',
   rumik: 'TTS',
+  openrouter: 'LLM',
 };
 
 const keyStatusSchema = z.object({

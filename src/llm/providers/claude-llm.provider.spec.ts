@@ -75,7 +75,14 @@ describe('ClaudeLlmProvider streaming', () => {
 
   it('anchors a history that opens on the agent greeting with a user turn', async () => {
     const fetchMock = jest.fn(async () =>
-      sseResponse([JSON.stringify({ type: 'message_stop' })]),
+      sseResponse([
+        JSON.stringify({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: 'Hi!' },
+        }),
+        JSON.stringify({ type: 'message_stop' }),
+      ]),
     );
     global.fetch = fetchMock as any;
 

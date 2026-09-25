@@ -1,21 +1,23 @@
 'use client';
 
 import Link from 'next/link';
-import { FormEvent, useEffect, useState, type CSSProperties } from 'react';
-import {
-  AlertCircle,
-  ArrowRight,
-  Bot,
-  Plus,
-  Search,
-  Sparkles,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { FormEvent, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { AlertCircle, ArrowRight, Bot, Plus, Search, Sparkles, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
 import { Field, Input } from '@/components/ui/Field';
 import { EmptyState } from '@/components/ui/Section';
-import { createAgent, deleteAgent } from '@/lib/api/agents';
+import { RowMenu } from '@/components/ui/RowMenu';
+import { useToast } from '@/components/ui/Toast';
+import { useSlashFocus } from '@/components/ui/useSlashFocus';
+import {
+  createAgent,
+  deleteAgent,
+  fetchAgentTools,
+  saveAgentTools,
+  updateAgent,
+  SECRET_MASK,
+} from '@/lib/api/agents';
 import type { Agent } from '@/lib/api/agents';
 import { useAgentsList, type AgentSort } from '@/features/agents/useAgentsList';
 import { providerLabel, useVoiceCatalog } from '@/features/agents/voice-catalog';
@@ -34,14 +36,13 @@ function useEscapeToClose(active: boolean, onEscape: () => void) {
   }, [active, onEscape]);
 }
 
-/* Column tracks and row pitch are this screen's own geometry, so they ride on
-   the page root rather than the shared listing primitive. Two-line rows measure
-   60px in the reference, not 56. */
+/* Agent · Pipeline · Tools · Phone number · Created · Updated · ⋯ */
 const LISTING_GEOMETRY = {
+  '--page-max': '1200px',
   '--listing-columns':
-    'minmax(0, 1.3fr) 92px minmax(0, 1.3fr) 76px 96px 96px var(--icon-button-size)',
-  '--listing-min-width': '940px',
-  '--row-height': '60px',
+    'minmax(160px, 1.4fr) minmax(300px, 2.6fr) 56px minmax(130px, 1.1fr) 80px 90px 32px',
+  '--listing-min-width': '980px',
+  '--row-height': '64px',
 } as CSSProperties;
 
 /* The hook sorts each key in one fixed direction, so a header reports that
@@ -52,72 +53,157 @@ const SORT_DIRECTION: Record<AgentSort, 'asc' | 'desc'> = {
   updated: 'desc',
 };
 
+type StatusFilter = 'all' | 'live' | 'draft';
+
+/** Live = a phone number is attached; Draft = none is. */
+const isLive = (a: Agent) => Boolean(a.phoneNumber);
+
 export default function AgentsPage() {
+  const router = useRouter();
   const { agents, visible, toolCounts, loading, error, query, setQuery, sort, setSort, reload } =
     useAgentsList();
+  const [status, setStatus] = useState<StatusFilter>('all');
   const [showForm, setShowForm] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<Agent | null>(null);
+  const { toast, showToast } = useToast();
+  const searchRef = useRef<HTMLInputElement>(null);
+  useSlashFocus(searchRef);
 
   const hasAgents = agents.length > 0;
+  const counts = useMemo(
+    () => ({
+      all: agents.length,
+      live: agents.filter(isLive).length,
+      draft: agents.filter((a) => !isLive(a)).length,
+    }),
+    [agents],
+  );
+  const shown = useMemo(
+    () =>
+      status === 'all' ? visible : visible.filter((a) => (status === 'live' ? isLive(a) : !isLive(a))),
+    [visible, status],
+  );
+
+  const duplicate = async (agent: Agent) => {
+    try {
+      const copy = await createAgent({
+        name: `${agent.name} copy`,
+        systemPrompt: agent.systemPrompt ?? '',
+      });
+      await updateAgent(copy.agentId, {
+        greeting: agent.greeting,
+        defaultProviders: agent.defaultProviders
+          ? { stt: agent.defaultProviders.stt, llm: agent.defaultProviders.llm }
+          : undefined,
+        voice: agent.voice,
+        language: agent.language,
+        disallowedTopics: agent.disallowedTopics,
+        variableDefaults: agent.variableDefaults,
+        interruptionSensitivity: agent.interruptionSensitivity,
+        matureContent: agent.matureContent,
+        llmTemperature: agent.llmTemperature,
+        sttKeywords: agent.sttKeywords,
+      });
+      // Secret headers come back masked and the copy has no stored original
+      // to restore them from, so custom tools carrying one are left out.
+      const tools = await fetchAgentTools(agent.agentId);
+      const copyable = tools.filter((t) => !JSON.stringify(t.config ?? {}).includes(SECRET_MASK));
+      if (copyable.length > 0) {
+        await saveAgentTools(
+          copy.agentId,
+          copyable.map((t) => ({ toolName: t.toolName, enabled: t.enabled, config: t.config })),
+        );
+      }
+      const skipped = tools.length - copyable.length;
+      showToast(
+        skipped > 0
+          ? `Duplicated as ${copy.name} · ${skipped} tool${skipped === 1 ? '' : 's'} with secrets not copied`
+          : `Duplicated as ${copy.name}`,
+      );
+      await reload();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Duplicate failed');
+    }
+  };
+
+  const copyId = async (agent: Agent) => {
+    try {
+      await navigator.clipboard.writeText(agent.agentId);
+      showToast('Agent ID copied');
+    } catch {
+      showToast('Could not copy to the clipboard');
+    }
+  };
 
   return (
     <div style={LISTING_GEOMETRY}>
       <header className="page__header">
-        <div className="min-w-0">
+        <div className="flex min-w-0 flex-col gap-2">
           <h1 className="page__title">Agents</h1>
-          <p className="page__meta mt-1">
+          <p className="page__meta m-0">
             Configure voice agents, assign tools, then launch a live session.
           </p>
         </div>
+        {/* Hidden while the list is empty: the empty state owns the only CTA. */}
         {hasAgents && (
-          <Button variant="primary" size="sm" onClick={() => setShowForm(true)}>
-            <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+          <Button variant="primary" size="lg" onClick={() => setShowForm(true)}>
+            <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
             New agent
           </Button>
         )}
       </header>
 
       <div className="page__body">
-        <div className="mx-auto flex max-w-5xl flex-col gap-5">
-          {/* Toolbar */}
+        <div className="flex flex-col gap-6">
           {hasAgents && (
-            <div className="flex flex-wrap items-center gap-3">
-              <div className="relative min-w-[200px] max-w-[360px] flex-1">
-                <Search
-                  size={16}
-                  strokeWidth={2}
-                  aria-hidden="true"
-                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2"
-                  style={{ color: 'var(--fg-muted)' }}
-                />
-                <Input
+            <div className="page-toolbar">
+              <div className="search">
+                <Search size={15} strokeWidth={2} aria-hidden="true" />
+                <input
+                  ref={searchRef}
+                  className="input"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={(e) => e.key === 'Escape' && setQuery('')}
                   placeholder="Search by name or ID"
                   aria-label="Search agents"
-                  className="pl-9 pr-9"
+                  aria-keyshortcuts="/"
                 />
                 {query && (
                   <button
                     type="button"
                     onClick={() => setQuery('')}
                     aria-label="Clear search"
-                    className="icon-btn absolute right-1 top-1/2 -translate-y-1/2"
+                    className="icon-btn"
                   >
-                    <X size={16} strokeWidth={2} aria-hidden="true" />
+                    <X size={15} strokeWidth={2} aria-hidden="true" />
                   </button>
                 )}
               </div>
 
+              <div className="segmented" role="group" aria-label="Filter by status">
+                {(['all', 'live', 'draft'] as const).map((key) => (
+                  <button
+                    key={key}
+                    type="button"
+                    className="segmented__item"
+                    data-active={status === key || undefined}
+                    aria-pressed={status === key}
+                    onClick={() => setStatus(key)}
+                  >
+                    {key === 'all' ? 'All' : key === 'live' ? 'Live' : 'Draft'}
+                    <span className="segmented__count">{counts[key]}</span>
+                  </button>
+                ))}
+              </div>
+
               {/* Filter results are announced from here, never from the table. */}
-              <span className="page__meta ml-auto" role="status" aria-live="polite">
-                {visible.length} of {agents.length} agent{agents.length === 1 ? '' : 's'}
+              <span className="page-toolbar__meta" role="status" aria-live="polite">
+                {shown.length} of {agents.length} agent{agents.length === 1 ? '' : 's'}
               </span>
             </div>
           )}
 
-          {/* Body */}
           {loading ? (
             <AgentsSkeleton />
           ) : error ? (
@@ -126,12 +212,20 @@ export default function AgentsPage() {
             <EmptyAgents onNew={() => setShowForm(true)} />
           ) : (
             <AgentListing
-              agents={visible}
+              agents={shown}
               toolCounts={toolCounts}
               query={query}
+              filtered={status !== 'all'}
               sort={sort}
               onSort={setSort}
-              onClearQuery={() => setQuery('')}
+              onClearFilters={() => {
+                setQuery('');
+                setStatus('all');
+              }}
+              onOpen={(a) => router.push(`/agents/${encodeURIComponent(a.agentId)}`)}
+              onTest={(a) => router.push(`/voice?agentId=${encodeURIComponent(a.agentId)}`)}
+              onDuplicate={(a) => void duplicate(a)}
+              onCopyId={(a) => void copyId(a)}
               onRequestDelete={setConfirmDelete}
             />
           )}
@@ -155,6 +249,8 @@ export default function AgentsPage() {
           void reload();
         }}
       />
+
+      {toast}
     </div>
   );
 }
@@ -165,29 +261,39 @@ function AgentListing({
   agents,
   toolCounts,
   query,
+  filtered,
   sort,
   onSort,
-  onClearQuery,
+  onClearFilters,
+  onOpen,
+  onTest,
+  onDuplicate,
+  onCopyId,
   onRequestDelete,
 }: {
   agents: Agent[];
   toolCounts: Record<string, number | undefined>;
   query: string;
+  filtered: boolean;
   sort: AgentSort;
   onSort: (next: AgentSort) => void;
-  onClearQuery: () => void;
+  onClearFilters: () => void;
+  onOpen: (agent: Agent) => void;
+  onTest: (agent: Agent) => void;
+  onDuplicate: (agent: Agent) => void;
+  onCopyId: (agent: Agent) => void;
   onRequestDelete: (agent: Agent) => void;
 }) {
   return (
-    <div className="listing-scroll">
+    <div className="listing-scroll" data-fit="980">
       <div className="listing" role="table" aria-label="Agents">
         <div className="listing__head" role="row">
           <SortHeader label="Agent" sortKey="name" sort={sort} onSort={onSort} />
-          <span role="columnheader">Engine</span>
           <span role="columnheader">Pipeline</span>
           <span role="columnheader">Tools</span>
-          <SortHeader label="Created" sortKey="created" sort={sort} onSort={onSort} align="right" />
-          <SortHeader label="Updated" sortKey="updated" sort={sort} onSort={onSort} align="right" />
+          <span role="columnheader">Phone number</span>
+          <SortHeader label="Created" sortKey="created" sort={sort} onSort={onSort} />
+          <SortHeader label="Updated" sortKey="updated" sort={sort} onSort={onSort} />
           <span role="columnheader">
             <span className="sr-only">Actions</span>
           </span>
@@ -196,11 +302,13 @@ function AgentListing({
         {agents.length === 0 ? (
           /* A row may contain only cells, so the empty copy is wrapped rather
              than left as a bare text node. */
-          <div role="row">
+          <div role="row" className="px-5 py-2">
             <div role="cell" aria-colspan={7} className="flex flex-col items-start">
-              <p className="listing__empty">No agents match &ldquo;{query}&rdquo;.</p>
-              <Button variant="ghost" size="sm" onClick={onClearQuery}>
-                Clear search
+              <p className="listing__empty">
+                {query ? <>No agents match &ldquo;{query}&rdquo;{filtered ? ' with this filter' : ''}.</> : 'No agents match this filter.'}
+              </p>
+              <Button variant="ghost" size="sm" onClick={onClearFilters}>
+                Clear filters
               </Button>
             </div>
           </div>
@@ -210,6 +318,10 @@ function AgentListing({
               key={agent.agentId}
               agent={agent}
               toolCount={toolCounts[agent.agentId]}
+              onOpen={onOpen}
+              onTest={onTest}
+              onDuplicate={onDuplicate}
+              onCopyId={onCopyId}
               onRequestDelete={onRequestDelete}
             />
           ))
@@ -221,20 +333,18 @@ function AgentListing({
 
 /**
  * Sorting affordance. `aria-sort` belongs on the columnheader, not the button;
- * the caret is decorative and appears on the active column only.
+ * the arrow appears on the active column only.
  */
 function SortHeader({
   label,
   sortKey,
   sort,
   onSort,
-  align,
 }: {
   label: string;
   sortKey: AgentSort;
   sort: AgentSort;
   onSort: (next: AgentSort) => void;
-  align?: 'right';
 }) {
   const active = sort === sortKey;
   const direction = SORT_DIRECTION[sortKey];
@@ -243,7 +353,6 @@ function SortHeader({
     <span
       role="columnheader"
       aria-sort={active ? (direction === 'asc' ? 'ascending' : 'descending') : 'none'}
-      className={align === 'right' ? 'listing__right' : undefined}
     >
       <button
         type="button"
@@ -251,26 +360,8 @@ function SortHeader({
         data-active={active || undefined}
         onClick={() => onSort(sortKey)}
       >
-        <span>{label}</span>
-        {active && (
-          <svg
-            className="listing__caret"
-            data-direction={direction}
-            viewBox="0 0 12 12"
-            width={12}
-            height={12}
-            aria-hidden="true"
-          >
-            <path
-              d="M3 5l3 3 3-3"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        )}
+        {label}
+        {active && <span aria-hidden="true">{direction === 'asc' ? '↑' : '↓'}</span>}
       </button>
     </span>
   );
@@ -279,60 +370,96 @@ function SortHeader({
 function AgentRow({
   agent,
   toolCount,
+  onOpen,
+  onTest,
+  onDuplicate,
+  onCopyId,
   onRequestDelete,
 }: {
   agent: Agent;
   toolCount: number | undefined;
+  onOpen: (agent: Agent) => void;
+  onTest: (agent: Agent) => void;
+  onDuplicate: (agent: Agent) => void;
+  onCopyId: (agent: Agent) => void;
   onRequestDelete: (agent: Agent) => void;
 }) {
   const catalog = useVoiceCatalog();
-  const stt = providerLabel(catalog?.stt, agent.defaultProviders?.stt || catalog?.defaults.stt);
-  const llm = providerLabel(catalog?.llm, agent.defaultProviders?.llm || catalog?.defaults.llm);
-  const tts = providerLabel(catalog?.tts, agent.voice?.provider || catalog?.defaults.tts);
-  const pipeline = `${stt} · ${llm} · ${tts}`;
+  const pipeline = [
+    ['STT', providerLabel(catalog?.stt, agent.defaultProviders?.stt || catalog?.defaults.stt)],
+    ['LLM', providerLabel(catalog?.llm, agent.defaultProviders?.llm || catalog?.defaults.llm)],
+    ['TTS', providerLabel(catalog?.tts, agent.voice?.provider || catalog?.defaults.tts)],
+  ];
+  const live = isLive(agent);
+  const initial = agent.name.trim().charAt(0).toUpperCase() || 'A';
 
   return (
-    <div className="listing__row" role="row">
-      <span className="flex min-w-0 flex-col justify-center" role="cell">
-        <Link
-          href={`/agents/${encodeURIComponent(agent.agentId)}`}
-          className="listing__strong truncate"
-        >
-          {agent.name}
-        </Link>
-        <span
-          className="listing__muted truncate font-mono"
-          style={{ fontSize: 'var(--text-caption)' }}
-        >
-          {agent.agentId}
+    <div
+      className="listing__row"
+      role="row"
+      data-clickable
+      onClick={() => onOpen(agent)}
+    >
+      <span className="flex min-w-0 items-center gap-3" role="cell">
+        <span className="agent-tile" aria-hidden="true">
+          {initial}
+          <span className="agent-tile__dot" data-live={live || undefined} />
+        </span>
+        <span className="flex min-w-0 flex-col gap-0.5">
+          <Link
+            href={`/agents/${encodeURIComponent(agent.agentId)}`}
+            className="listing__strong truncate text-[14px]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {agent.name}
+          </Link>
+          {/* The ID only earns a line when it says something the name doesn't. */}
+          {agent.agentId !== agent.name && (
+            <span className="truncate font-mono text-[12px]" style={{ color: 'var(--faint)' }}>
+              {agent.agentId}
+            </span>
+          )}
+          <span className="sr-only">{live ? 'Live' : 'Draft'}</span>
         </span>
       </span>
 
-      <span className="listing__muted truncate" role="cell" title={pipeline}>
-        {pipeline}
+      <span className="flex flex-wrap gap-[5px]" role="cell">
+        {pipeline.map(([k, v]) => (
+          <span key={k} className="kchip">
+            <span className="kchip__key">{k}</span>
+            {v}
+          </span>
+        ))}
       </span>
 
-      <span className="listing__muted" role="cell">
-        {toolCount ? `${toolCount} tool${toolCount === 1 ? '' : 's'}` : '—'}
+      <span role="cell">{toolCount != null ? toolCount : '—'}</span>
+
+      <span
+        className="truncate font-mono"
+        role="cell"
+        style={{ color: live ? 'var(--tx2)' : 'var(--faint)' }}
+      >
+        {agent.phoneNumber ?? 'Not assigned'}
       </span>
 
-      <span className="listing__right listing__muted num" role="cell">
+      <span className="num" role="cell" style={{ color: 'var(--mut)' }} title={new Date(agent.createdAt).toLocaleString()}>
         {shortDate(agent.createdAt)}
       </span>
 
-      <span className="listing__right listing__muted num" role="cell">
+      <span className="num" role="cell" style={{ color: 'var(--mut)' }} title={new Date(agent.updatedAt).toLocaleString()}>
         {relativeTime(agent.updatedAt)}
       </span>
 
-      <span role="cell">
-        <button
-          type="button"
-          className="icon-btn"
-          aria-label={`Delete ${agent.name}`}
-          onClick={() => onRequestDelete(agent)}
-        >
-          <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-        </button>
+      <span role="cell" onClick={(e) => e.stopPropagation()}>
+        <RowMenu
+          label={`Actions for ${agent.name}`}
+          items={[
+            { label: 'Test in console', onSelect: () => onTest(agent) },
+            { label: 'Duplicate', onSelect: () => onDuplicate(agent) },
+            { label: 'Copy ID', onSelect: () => onCopyId(agent) },
+            { label: 'Delete agent', onSelect: () => onRequestDelete(agent), danger: true },
+          ]}
+        />
       </span>
     </div>
   );
@@ -348,8 +475,8 @@ function EmptyAgents({ onNew }: { onNew: () => void }) {
       description="An agent bundles a prompt, a voice pipeline, and a set of tools. Define one, then start talking to it in seconds."
       action={
         <>
-          <Button variant="primary" size="md" onClick={onNew}>
-            <Plus size={16} strokeWidth={2.2} aria-hidden="true" />
+          <Button variant="primary" size="lg" onClick={onNew}>
+            <Plus size={17} strokeWidth={2.2} aria-hidden="true" />
             New agent
           </Button>
           <Link href="/voice" className="btn btn--ghost">
@@ -381,25 +508,33 @@ function ErrorPanel({ message, onRetry }: { message: string; onRetry: () => void
    shimmers. */
 function AgentsSkeleton() {
   return (
-    <div className="listing" aria-hidden="true">
-      <div className="listing__head" />
-      {[...Array(4)].map((_, i) => (
-        <div key={i} className="flex items-center px-3" style={{ height: 'var(--row-height)' }}>
-          <div
-            className="w-full"
-            style={{
-              height: 36,
-              background: 'var(--surface-hover)',
-              borderRadius: 'var(--radius-sm)',
-            }}
-          />
-        </div>
-      ))}
+    <div className="listing-scroll" aria-hidden="true">
+      <div className="listing">
+        <div className="listing__head" />
+        {[...Array(4)].map((_, i) => (
+          <div key={i} className="flex items-center px-5" style={{ height: 'var(--row-height)' }}>
+            <div className="w-full" style={{ height: 32, background: 'var(--hov)', borderRadius: 8 }} />
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
 
 // ─── Create agent ─────────────────────────────────────────────────────────────
+
+function DialogHead({ id, title, onClose }: { id: string; title: string; onClose: () => void }) {
+  return (
+    <div className="modal__head items-center">
+      <h2 className="modal__title" id={id}>
+        {title}
+      </h2>
+      <button type="button" className="icon-btn" aria-label="Close" onClick={onClose}>
+        <X size={16} strokeWidth={2} aria-hidden="true" />
+      </button>
+    </div>
+  );
+}
 
 function CreateAgentModal({
   open,
@@ -446,14 +581,8 @@ function CreateAgentModal({
         onClick={onClose}
       />
       <div className="modal relative">
-        <div className="modal__head">
-          <h2 className="modal__title" id="create-agent-title">
-            New agent
-          </h2>
-        </div>
-        <p className="modal__hint">
-          Give it a name. You can configure everything else next.
-        </p>
+        <DialogHead id="create-agent-title" title="New agent" onClose={onClose} />
+        <p className="modal__hint">Give it a name. You can configure everything else next.</p>
 
         <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
           <Field label="Display name" htmlFor="new-agent-name">
@@ -520,11 +649,11 @@ function DeleteAgentModal({
         onClick={() => !deleting && onClose()}
       />
       <div className="modal relative">
-        <div className="modal__head">
-          <h2 className="modal__title" id="delete-agent-title">
-            Delete {agent.name}?
-          </h2>
-        </div>
+        <DialogHead
+          id="delete-agent-title"
+          title={`Delete ${agent.name}?`}
+          onClose={() => !deleting && onClose()}
+        />
         <p className="modal__hint">
           This permanently removes the agent and all its configuration. This cannot be undone.
         </p>

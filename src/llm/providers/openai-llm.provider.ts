@@ -10,8 +10,13 @@ import { LlmProvider } from '../interfaces/llm-provider.interface';
 import { fetchWithRetry } from '../../common/utils/fetch-with-retry';
 import { readSseLines } from '../../common/utils/read-sse-lines';
 
+/** Also read by the voice catalog, so the Voice tab shows the model actually used. */
+export const OPENAI_LLM_MODEL = 'gpt-4.1-nano';
+
 interface OpenAiStreamChunk {
   model?: string;
+  /** OpenRouter: an error after the response started arrives in-stream, with HTTP 200. */
+  error?: { code?: number | string; message?: string };
   choices?: Array<{
     delta?: {
       content?: string | null;
@@ -38,12 +43,33 @@ interface OpenAiChatMessage {
   name?: string;
 }
 
+/**
+ * OpenAI Chat Completions — and, through the protected hooks below, any
+ * endpoint that speaks the same protocol (see OpenRouterLlmProvider).
+ */
 @Injectable()
 export class OpenAiLlmProvider implements LlmProvider {
-  readonly name = 'openai';
-  private readonly logger = new Logger(OpenAiLlmProvider.name);
+  readonly name: string = 'openai';
+  protected readonly label: string = 'OpenAI';
+  protected readonly url: string = 'https://api.openai.com/v1/chat/completions';
+  protected readonly apiKeyConfigPath: string = 'openai.apiKey';
+  protected readonly logger = new Logger(OpenAiLlmProvider.name);
 
-  constructor(private readonly configService: ConfigService) {}
+  constructor(protected readonly configService: ConfigService) {}
+
+  protected model(): string {
+    return OPENAI_LLM_MODEL;
+  }
+
+  /** Endpoint-specific request fields. */
+  protected extraBody(): Record<string, unknown> {
+    return { service_tier: 'fast' };
+  }
+
+  /** The model id to report for usage/cost — the server's echo by default. */
+  protected reportedModel(serverModel: string | undefined): string {
+    return serverModel ?? this.model();
+  }
 
   async generateResponse(
     request: LlmRequest,
@@ -51,14 +77,14 @@ export class OpenAiLlmProvider implements LlmProvider {
     signal?: AbortSignal,
     onToken?: (delta: string) => void,
   ): Promise<LlmResponse> {
-    const key = apiKey ?? this.configService.get<string>('openai.apiKey');
+    const key = apiKey ?? this.configService.get<string>(this.apiKeyConfigPath);
     if (!key) {
       this.logger.warn(
-        'OPENAI_API_KEY not set — returning simulated LLM response',
+        `${this.label} API key not set — returning simulated LLM response`,
       );
       return {
         text: `I understand you said: "${request.userUtterance}". How can I help?`,
-        model: 'gpt-4.1-nano',
+        model: this.model(),
         finishReason: 'stop',
       };
     }
@@ -66,11 +92,11 @@ export class OpenAiLlmProvider implements LlmProvider {
     const messages = this.buildOpenAiMessages(request);
 
     const body: Record<string, unknown> = {
-      model: 'gpt-4.1-nano',
+      model: this.model(),
       messages,
       max_tokens: 400,
-      temperature: 0.7,
-      service_tier: 'fast',
+      temperature: request.temperature ?? 0.7,
+      ...this.extraBody(),
     };
 
     if (request.tools && request.tools.length > 0) {
@@ -91,7 +117,7 @@ export class OpenAiLlmProvider implements LlmProvider {
     }
 
     const response = await fetchWithRetry(
-      'https://api.openai.com/v1/chat/completions',
+      this.url,
       {
         method: 'POST',
         headers: {
@@ -105,7 +131,7 @@ export class OpenAiLlmProvider implements LlmProvider {
 
     if (!response.ok) {
       const errorText = await response.text();
-      throw new Error(`OpenAI API error (${response.status}): ${errorText}`);
+      throw new Error(`${this.label} API error (${response.status}): ${errorText}`);
     }
 
     if (onToken && response.body) {
@@ -136,16 +162,15 @@ export class OpenAiLlmProvider implements LlmProvider {
       toolCalls.length > 0 || choice?.finish_reason === 'tool_calls'
         ? 'tool_calls'
         : 'stop';
+    if (!text && toolCalls.length === 0) {
+      throw new Error(`${this.label} returned an empty response`);
+    }
 
     return {
-      text:
-        text ||
-        (toolCalls.length > 0
-          ? ''
-          : 'Sorry, I could not generate a response.'),
+      text,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason,
-      model: data.model ?? 'gpt-4.1-nano',
+      model: this.reportedModel(data.model),
       usage: data.usage
         ? {
             promptTokens: data.usage.prompt_tokens,
@@ -189,6 +214,11 @@ export class OpenAiLlmProvider implements LlmProvider {
         continue;
       }
 
+      if (chunk.error) {
+        throw new Error(
+          `${this.label} stream error (${chunk.error.code ?? 'unknown'}): ${chunk.error.message ?? 'no message'}`,
+        );
+      }
       if (chunk.model) model = chunk.model;
       if (chunk.usage) {
         usage = {
@@ -221,14 +251,17 @@ export class OpenAiLlmProvider implements LlmProvider {
 
     const toolCalls = this.finalizeStreamedToolCalls(toolCallsByIndex);
     if (toolCalls.length > 0) finishReason = 'tool_calls';
+    // Nothing was spoken, so this is still safe to fail over (LlmService) —
+    // a canned "sorry" reply here used to mask a broken provider.
+    if (!text.trim() && toolCalls.length === 0) {
+      throw new Error(`${this.label} returned an empty response`);
+    }
 
     return {
-      text:
-        text.trim() ||
-        (toolCalls.length > 0 ? '' : 'Sorry, I could not generate a response.'),
+      text: text.trim(),
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason,
-      model: model ?? 'gpt-4.1-nano',
+      model: this.reportedModel(model),
       usage,
     };
   }

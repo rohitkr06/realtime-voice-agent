@@ -1,5 +1,6 @@
 import { LlmMessage } from '../../common/types/llm.types';
 import type { TurnReconciliation } from '../reconcile-turn';
+import type { ContentMode } from '../mature-content';
 
 export type OrchestrationStep =
   | 'listening'
@@ -60,10 +61,16 @@ export interface OrchestrationTurnInput {
   llmProvider?: string;
   /** Caller's BYOK key for llmProvider, if any (falls back to operator env key when absent). */
   llmApiKey?: string;
+  /** Agent's LLM temperature (0–1); unset = the provider integration's default. */
+  llmTemperature?: number;
+  /** Providers to try, in order, if llmProvider fails before its first token. */
+  llmFallback?: { provider: string; apiKey?: string }[];
   dynamicVariables?: Record<string, string>;
   enabledTools?: string[];
   toolConfigs?: Record<string, Record<string, unknown>>;
   disallowedTopics?: string[];
+  /** Mature-content mode for this turn; decided per turn (see mature-content.ts). */
+  contentMode?: ContentMode;
   /** Caller-side id for this turn (VoiceAgentService generation id). */
   turnId?: number;
   /** Fix-up for the previous turn if it was cut short — see reconcile-turn.ts. */

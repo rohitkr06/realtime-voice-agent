@@ -224,7 +224,7 @@ export default function AgentDetailPage() {
               Save changes
             </Button>
             <Link
-              href={`/?agentId=${encodeURIComponent(agentId)}`}
+              href={`/voice?agentId=${encodeURIComponent(agentId)}`}
               className="btn btn--secondary btn--sm"
             >
               <Mic2 size={16} strokeWidth={2} aria-hidden="true" />

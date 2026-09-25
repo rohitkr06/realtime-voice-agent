@@ -1,9 +1,9 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
 import type { CallSummary } from '@/lib/api/calls';
 import { Button } from '@/components/ui/Button';
-import { Select } from '@/components/ui/Field';
 import { CallRow, CallTableHeader } from './CallRow';
 import type { PageSizeOption } from '../useCallHistory';
 
@@ -15,13 +15,16 @@ export function CallTable({
   calls,
   selectedId,
   onSelect,
+  footer,
 }: {
   calls: CallSummary[];
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Pagination, rendered inside the card under the last row. */
+  footer?: ReactNode;
 }) {
   return (
-    <div className="listing-scroll">
+    <div className="listing-scroll" data-fit="1040">
       <div className="listing" role="table" aria-label="Call history">
         <CallTableHeader />
         <div role="rowgroup">
@@ -35,21 +38,27 @@ export function CallTable({
           ))}
         </div>
       </div>
+      {footer && <div className="listing__foot">{footer}</div>}
     </div>
   );
 }
 
-export function CallHistoryEmpty() {
+export function CallHistoryEmpty({ footer }: { footer?: ReactNode }) {
   return (
-    <div className="empty-state" aria-live="polite">
-      <span className="empty-state__tile" aria-hidden="true">
-        <Clock size={20} strokeWidth={1.7} />
-      </span>
-      <h2 className="empty-state__title">No calls match these filters</h2>
-      <p className="empty-state__body">
-        Try clearing search or widening the date range. New voice sessions appear here when they
-        complete.
-      </p>
+    <div className="flex flex-col gap-4">
+      <div className="empty-state" aria-live="polite">
+        <span className="empty-state__tile" aria-hidden="true">
+          <Clock size={19} strokeWidth={1.7} />
+        </span>
+        <h2 className="empty-state__title">No calls match these filters</h2>
+        <p className="empty-state__body">
+          Try clearing search or widening the date range. New voice sessions appear here when they
+          complete.
+        </p>
+      </div>
+      {/* Search and the Number filter only narrow the current page, so the
+          other pages can still hold matches — keep paging reachable. */}
+      {footer && <div className="listing__foot rounded-xl border" style={{ borderColor: 'var(--line)' }}>{footer}</div>}
     </div>
   );
 }
@@ -64,7 +73,7 @@ export function CallHistoryError({
   return (
     <div className="empty-state">
       <span className="empty-state__tile" aria-hidden="true">
-        <AlertCircle size={20} strokeWidth={1.7} style={{ color: 'var(--status-error)' }} />
+        <AlertCircle size={19} strokeWidth={1.7} style={{ color: 'var(--bad)' }} />
       </span>
       <h2 className="empty-state__title">Could not load call history</h2>
       <p className="empty-state__body">{message}</p>
@@ -77,20 +86,17 @@ export function CallHistoryError({
   );
 }
 
-/* Bars at row height, no shimmer: a travelling highlight would be the only
-   animated gradient in the app. The header stays live. */
+/* Bars at row height, no shimmer. The header stays live. */
 export function CallHistorySkeleton() {
   return (
-    <div className="listing-scroll">
+    <div className="listing-scroll" data-fit="1040">
       <div className="listing" aria-busy="true" aria-label="Loading calls">
         <CallTableHeader />
-        <div className="flex flex-col gap-1 pt-1">
+        <div className="flex flex-col">
           {[...Array(SKELETON_ROWS)].map((_, i) => (
-            <div
-              key={i}
-              className="rounded-sm"
-              style={{ height: 'var(--row-height)', background: 'var(--surface-hover)' }}
-            />
+            <div key={i} className="flex items-center px-5" style={{ height: 'var(--row-height)' }}>
+              <div className="w-full" style={{ height: 32, background: 'var(--hov)', borderRadius: 8 }} />
+            </div>
           ))}
         </div>
       </div>
@@ -119,50 +125,40 @@ export function CallPagination({
 }) {
   const from = total === 0 ? 0 : offset + 1;
   const to = Math.min(offset + pageSize, total);
+  const atStart = offset === 0;
+  const atEnd = offset + pageSize >= total;
 
   return (
-    <div className="flex w-full flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-2">
-        <span className="whitespace-nowrap text-caption" style={{ color: 'var(--fg-muted)' }}>
-          Rows per page
-        </span>
-        <Select
+    <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2">
+      <span className="tabular-nums">
+        {total === 0 ? 'No results' : `${from}–${to} of ${total}`}
+        {totalPages > 1 ? ` · Page ${page} of ${totalPages}` : null}
+      </span>
+
+      <label className="flex items-center gap-2">
+        <span className="whitespace-nowrap">Rows per page</span>
+        <select
+          className="select"
           aria-label="Rows per page"
           value={String(pageSize)}
           onChange={(e) => onPageSizeChange(Number(e.target.value) as PageSizeOption)}
-          style={{
-            height: 'var(--icon-button-size)',
-            minWidth: 84,
-            width: 'auto',
-            borderRadius: 'var(--radius-sm)',
-          }}
+          style={{ height: 32, width: 'auto', minWidth: 72, fontSize: 13, borderRadius: 7 }}
         >
           {PAGE_SIZE_OPTIONS.map((size) => (
             <option key={size} value={size}>
               {size}
             </option>
           ))}
-        </Select>
-      </div>
+        </select>
+      </label>
 
-      <div className="flex items-center gap-3">
-        <p className="text-caption tabular-nums" style={{ color: 'var(--fg-muted)' }}>
-          {total === 0 ? 'No results' : `${from}–${to} of ${total}`}
-          {totalPages > 1 ? ` · Page ${page} of ${totalPages}` : null}
-        </p>
-        <div className="flex gap-2">
-          <Button variant="ghost" size="sm" disabled={offset === 0} onClick={onPrev}>
-            Previous
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            disabled={offset + pageSize >= total}
-            onClick={onNext}
-          >
-            Next
-          </Button>
-        </div>
+      <div className="ml-auto flex gap-1.5">
+        <button type="button" className="page-btn" disabled={atStart} onClick={onPrev}>
+          Previous
+        </button>
+        <button type="button" className="page-btn" disabled={atEnd} onClick={onNext}>
+          Next
+        </button>
       </div>
     </div>
   );

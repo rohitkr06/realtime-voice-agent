@@ -1,26 +1,18 @@
 'use client';
 
 import type { SelectHTMLAttributes } from 'react';
-import { Select } from '@/components/ui/Field';
+import { ChevronDown } from 'lucide-react';
 
-/** Compact filter-bar select — wraps the design-system Select with filter-bar sizing. */
-export function FilterSelect({
-  className = '',
-  style,
-  ...props
-}: SelectHTMLAttributes<HTMLSelectElement>) {
+/** Filter-bar select: 38px, --line2 border, radius 9, with a trailing chevron. */
+export function FilterSelect({ className = '', style, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
   return (
-    <Select
-      className={className}
-      // width: auto overrides the w-full baked into CONTROL_BASE so it stays inline in the flex filter row.
-      style={{
-        height: 'var(--input-height)',
-        minWidth: 120,
-        width: 'auto',
-        borderRadius: 'var(--radius-md)',
-        ...style,
-      }}
-      {...props}
-    />
+    <span className="select-wrap">
+      <select
+        className={`select ${className}`}
+        style={{ width: 'auto', minWidth: 120, ...style }}
+        {...props}
+      />
+      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+    </span>
   );
 }

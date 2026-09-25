@@ -52,7 +52,7 @@ export function Donut({
       role="img"
       aria-label={`${centerLabel}: ${centerValue ?? total}`}
     >
-      <circle cx={c} cy={c} r={r} fill="none" stroke="var(--surface-hover)" strokeWidth={strokeW} />
+      <circle cx={c} cy={c} r={r} fill="none" stroke="var(--chip)" strokeWidth={strokeW} />
       {arcs.map((arc) => (
         <circle
           key={arc.label}

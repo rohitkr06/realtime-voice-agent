@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { Copy, Check, Webhook, BarChart3, ShoppingCart } from 'lucide-react';
 import { Section, Panel, Collapsible, DataRow } from '@/components/ui/Section';
 import { Button } from '@/components/ui/Button';
-import { Field, Input, Textarea, SegmentedControl } from '@/components/ui/Field';
+import { Field, Input, Textarea, SegmentedControl, Switch } from '@/components/ui/Field';
 import type { Agent } from '@/lib/api/agents';
 import type { AgentDraft, ToolDraft } from '../useAgentConfig';
 import { BuyNumberModal } from './BuyNumberModal';
@@ -109,6 +109,29 @@ export function AdvancedTab({
                 placeholder="competitor pricing&#10;medical advice&#10;legal advice"
               />
             </Field>
+
+            <div
+              className="flex items-start justify-between gap-4 pt-4"
+              style={{ borderTop: '1px solid var(--line-hairline)' }}
+            >
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
+                  Mature content (18+)
+                </span>
+                <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
+                  Allows flirting, romance and sensual conversation with adult callers. Anything
+                  involving minors, non-consent or real people is always blocked, and the call
+                  switches back to friendly-only if the caller says they are under 18. Only enable
+                  this if your callers are verified adults, and check that your LLM
+                  provider&apos;s terms allow adult content — models that don&apos;t will still decline.
+                </p>
+              </div>
+              <Switch
+                checked={draft.matureContent}
+                onChange={(v) => setField('matureContent', v)}
+                label="Mature content (18+)"
+              />
+            </div>
           </div>
         </Panel>
       </Section>

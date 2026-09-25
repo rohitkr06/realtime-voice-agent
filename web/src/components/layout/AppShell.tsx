@@ -1,27 +1,25 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { motion } from 'motion/react';
 import {
-  Mic2,
   LayoutDashboard,
   Bot,
   PhoneCall,
   BarChart3,
-  Settings,
   ChevronRight,
-  ChevronLeft,
   Sun,
   Moon,
   Phone,
-  LogOut,
+  PanelLeft,
+  MoreHorizontal,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 import { useVoiceStore } from '@/features/voice/state/voice.store';
 import { APP_NAME } from '@/lib/env';
-import { logout } from '@/lib/api/auth';
+import { fetchMe, logout } from '@/lib/api/auth';
 
 const MANUAL_RAIL_KEY = 'sidebar-manual-rail';
 
@@ -54,313 +52,317 @@ function useManualRail(): [boolean | null, (next: boolean | null) => void] {
   return [manual, update];
 }
 
+/** Below lg the sidebar is always the icon rail (unchanged from before). */
+function useNarrow(): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 1023px)');
+    const sync = () => setNarrow(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
+  return narrow;
+}
+
+/** mm:ss since `since`, ticking once a second while set. */
+function useElapsed(since: number | null): string | null {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (since == null) return;
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [since]);
+  if (since == null) return null;
+  const s = Math.max(0, Math.floor((now - since) / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+}
+
+const NAV = [
+  { href: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
+  { href: '/agents', icon: Bot, label: 'Agents' },
+  { href: '/phone-numbers', icon: Phone, label: 'Phone Numbers' },
+  { href: '/calls', icon: PhoneCall, label: 'Calls' },
+  { href: '/analytics', icon: BarChart3, label: 'Analytics' },
+];
+
 function NavItem({
   href,
   icon: Icon,
   label,
-  exact,
-  index,
   rail,
 }: {
   href: string;
   icon: React.ElementType;
   label: string;
-  exact?: boolean;
-  index: number;
   rail: boolean;
 }) {
   const pathname = usePathname();
-  const active = exact ? pathname === href : pathname.startsWith(href);
+  const active = pathname.startsWith(href);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, x: -8 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ duration: 0.38, delay: 0.06 + index * 0.05, ease: [0.22, 1, 0.36, 1] }}
+    <Link
+      href={href}
+      title={label}
+      aria-current={active ? 'page' : undefined}
+      className={`side-nav__item ${rail ? 'justify-center px-0' : ''}`}
+      data-active={active || undefined}
     >
-      <Link
-        href={href}
-        title={label}
-        className={`group relative flex items-center gap-3 rounded-[8px] py-[7px] ${
-          rail
-            ? 'justify-center px-0'
-            : 'px-3 max-lg:justify-center max-lg:px-0'
-        }`}
-        style={{ color: active ? 'var(--color-accent)' : 'var(--color-text-muted)' }}
-      >
-        {active && (
-          <motion.div
-            layoutId="nav-pill"
-            className="absolute inset-0 rounded-[8px]"
-            style={{
-              background: 'var(--color-nav-active-bg)',
-              border: '1px solid var(--color-accent-hairline)',
-            }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          />
-        )}
-
-        {/* A hardcoded white veil vanishes on a white canvas — the hover wash
-            has to come from a token so it inverts with the theme. */}
-        <span
-          className="absolute inset-0 rounded-[8px] opacity-0 group-hover:opacity-100 transition-opacity duration-[140ms] pointer-events-none"
-          style={{ background: 'var(--surface-hover)' }}
-        />
-
-        <span className="relative z-10 flex-shrink-0 transition-colors duration-[140ms]">
-          <Icon
-            size={15}
-            strokeWidth={active ? 2.2 : 1.75}
-            style={{ color: active ? 'var(--color-accent)' : undefined }}
-          />
-        </span>
-
-        {!rail && (
-          <span
-            className="relative z-10 text-[13px] font-[450] leading-none tracking-[-0.01em] transition-colors duration-[140ms] group-hover:text-(--color-text) max-lg:hidden"
-            style={{ color: active ? 'var(--color-accent)' : undefined }}
-          >
-            {label}
-          </span>
-        )}
-
-        {active && (
-          <motion.span
-            layoutId="nav-stripe"
-            className="absolute left-0 top-1/2 -translate-y-1/2 rounded-full"
-            style={{ width: 2.5, height: 16, background: 'var(--color-accent)' }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-          />
-        )}
-      </Link>
-    </motion.div>
+      <Icon
+        size={17}
+        strokeWidth={1.7}
+        aria-hidden="true"
+        className="flex-shrink-0"
+        style={active ? { color: 'var(--acc-tx)' } : undefined}
+      />
+      {!rail && <span className="truncate">{label}</span>}
+    </Link>
   );
 }
 
-/** Same row geometry as NavItem, but a <button> (it ends the session, it
-    doesn't navigate) and a danger-red hover tint instead of accent. */
-function LogoutRow({ rail }: { rail: boolean }) {
-  const [hover, setHover] = useState(false);
+/**
+ * Bordered Voice Console entry above the nav. Amber border + ring when the
+ * Console is the current page; during a live session its dot turns --ok and
+ * the ⌘K hint becomes the session timer.
+ */
+function ConsoleEntry({ rail }: { rail: boolean }) {
+  const pathname = usePathname();
+  const active = pathname === '/voice';
+  const phase = useVoiceStore((s) => s.phase);
+  const connectedAt = useVoiceStore((s) => s.connectedAt);
+  const live = phase === 'connected';
+  const timer = useElapsed(live ? connectedAt : null);
+  const [shortcut, setShortcut] = useState('⌘K');
+
+  useEffect(() => {
+    if (!/Mac|iPhone|iPad/i.test(navigator.platform || navigator.userAgent)) setShortcut('Ctrl K');
+  }, []);
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        void logout().then(() => {
-          window.location.href = '/login';
-        });
-      }}
-      title="Log out"
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
-      className={`group relative flex w-full items-center gap-3 rounded-[8px] py-[7px] transition-colors duration-[140ms] ${
-        rail ? 'justify-center px-0' : 'px-3 max-lg:justify-center max-lg:px-0'
-      }`}
-      style={{ background: hover ? 'var(--status-error-wash)' : 'transparent' }}
+    <Link
+      href="/voice"
+      title="Voice Console"
+      aria-current={active ? 'page' : undefined}
+      className={`side-console ${rail ? 'justify-center px-0' : ''}`}
+      data-active={active || undefined}
     >
-      <span className="flex-shrink-0" style={{ color: hover ? 'var(--status-error)' : 'var(--color-text-muted)' }}>
-        <LogOut size={15} strokeWidth={hover ? 2.2 : 1.75} />
-      </span>
+      <span
+        className={live ? 'live-dot' : 'side-console__dot'}
+        style={live ? { width: 8, height: 8, margin: '0 3px' } : undefined}
+        aria-hidden="true"
+      />
       {!rail && (
-        <span
-          className="text-[13px] font-[450] leading-none tracking-[-0.01em] max-lg:hidden"
-          style={{ color: hover ? 'var(--status-error)' : 'var(--color-text-muted)' }}
-        >
-          Log out
-        </span>
+        <>
+          <span className="whitespace-nowrap">Voice Console</span>
+          <span className="side-console__hint">
+            {live && timer ? <span style={{ color: 'var(--ok)' }}>{timer}</span> : shortcut}
+          </span>
+        </>
       )}
-    </button>
+      {live && <span className="sr-only">Session live</span>}
+    </Link>
+  );
+}
+
+/**
+ * Profile button at the foot of the sidebar. Settings, Theme and Log out live
+ * in its menu (they used to be separate rows that overlapped the avatar).
+ */
+function ProfileMenu({ rail }: { rail: boolean }) {
+  const { theme, toggle } = useTheme();
+  const [open, setOpen] = useState(false);
+  const [me, setMe] = useState<{ email: string } | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    void fetchMe().then(setMe);
+  }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: MouseEvent) => {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
+
+  const name = me?.email.split('@')[0] ?? 'Account';
+  const initial = name.charAt(0).toUpperCase() || 'A';
+
+  return (
+    <div ref={wrapRef} className="relative">
+      {open && (
+        <div
+          role="menu"
+          aria-label="Account"
+          className="menu"
+          style={{ position: 'absolute', bottom: 52, left: 0, width: 224 }}
+        >
+          {me && (
+            <span
+              className="truncate px-2.5 pb-1.5 pt-1 text-[12px]"
+              style={{ color: 'var(--mut)' }}
+              title={me.email}
+            >
+              {me.email}
+            </span>
+          )}
+          <Link href="/settings" role="menuitem" className="menu__item" onClick={() => setOpen(false)}>
+            Settings
+          </Link>
+          <button type="button" role="menuitem" className="menu__item justify-between" onClick={toggle}>
+            Theme
+            <span className="font-mono text-[11px] font-medium" style={{ color: 'var(--faint)' }}>
+              {theme === 'dark' ? 'Dark' : 'Light'}
+            </span>
+          </button>
+          <div className="menu__sep" />
+          <button
+            type="button"
+            role="menuitem"
+            className="menu__item side-logout"
+            onClick={() => {
+              void logout().then(() => {
+                window.location.href = '/login';
+              });
+            }}
+          >
+            Log out
+          </button>
+        </div>
+      )}
+      <button
+        type="button"
+        className={`side-profile ${rail ? 'justify-center' : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="Account menu"
+        onClick={() => setOpen((v) => !v)}
+      >
+        <span className="side-profile__avatar" aria-hidden="true">
+          {initial}
+        </span>
+        {!rail && (
+          <>
+            <span className="flex min-w-0 flex-col text-left">
+              <span className="truncate text-[13px] font-medium">{name}</span>
+              <span className="truncate text-[12px]" style={{ color: 'var(--mut)' }}>
+                Personal workspace
+              </span>
+            </span>
+            <MoreHorizontal
+              size={16}
+              strokeWidth={2}
+              aria-hidden="true"
+              className="ml-auto flex-shrink-0"
+              style={{ color: 'var(--faint)' }}
+            />
+          </>
+        )}
+      </button>
+    </div>
   );
 }
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { theme, toggle } = useTheme();
+  const router = useRouter();
   const phase = useVoiceStore((s) => s.phase);
   // Icon rail during an active / connecting call — expands again on idle/error,
   // unless the user has pinned a choice (see useManualRail).
   const autoRail = phase === 'requesting' || phase === 'connected';
   const [manualRail, setManualRail] = useManualRail();
+  const narrow = useNarrow();
   const callRail = manualRail ?? autoRail;
+  const rail = callRail || narrow;
+
+  // ⌘K / Ctrl+K opens the Voice Console from anywhere in the app.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        router.push('/voice');
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [router]);
 
   return (
-    <div
-      className={`fixed inset-0 z-10 flex ${
-        callRail
-          ? '[--sidebar-w:var(--width-sidebar-rail)]'
-          : '[--sidebar-w:var(--width-sidebar-rail)] lg:[--sidebar-w:var(--width-sidebar-full)]'
-      }`}
-    >
-      {/* Sidebar — full labels on lg+, icon rail when narrow or mid-call */}
+    <div className="fixed inset-0 z-10 flex">
       <motion.aside
-        className="relative flex h-full flex-shrink-0 flex-col overflow-hidden"
-        initial={{ opacity: 0, x: -16 }}
-        animate={{ opacity: 1, x: 0 }}
-        transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
-        style={{
-          width: 'var(--sidebar-w)',
-          background: 'var(--color-sidebar)',
-          borderRight: '1px solid var(--color-border)',
-        }}
-        data-rail={callRail ? 'true' : undefined}
-        aria-label={callRail ? 'Platform navigation (collapsed)' : 'Platform navigation'}
+        className="side"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
+        style={{ width: rail ? 64 : 248 }}
+        data-rail={rail ? 'true' : undefined}
+        aria-label={rail ? 'Platform navigation (collapsed)' : 'Platform navigation'}
       >
-        {/* Header — logo left, theme toggle right */}
-        <motion.div
-          className={`flex items-center gap-2 pb-5 pt-5 ${
-            callRail ? 'justify-center px-0' : 'px-4 max-lg:justify-center max-lg:px-0'
-          }`}
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.5, delay: 0.08, ease: 'easeOut' }}
-        >
-          <div
-            className="relative flex items-center justify-center rounded-[9px] flex-shrink-0"
-            style={{
-              width: 30,
-              height: 30,
-              background: 'linear-gradient(145deg, rgb(56 232 255 / 0.12), rgb(56 232 255 / 0.04))',
-              border: '1px solid rgb(56 232 255 / 0.22)',
-              boxShadow: '0 0 12px rgb(56 232 255 / 0.15)',
-            }}
-          >
-            <Mic2 size={13} color="var(--color-accent)" strokeWidth={2.2} />
-          </div>
-          {!callRail && (
-            <span
-              className="flex-1 text-[13.5px] font-[650] tracking-[-0.03em] leading-none max-lg:hidden"
-              style={{ color: 'var(--color-text)' }}
-            >
-              {APP_NAME}
+        {/* Logo, theme toggle, collapse toggle */}
+        <div className={`side__head ${rail ? 'flex-col' : ''}`}>
+          <Link href="/dashboard" className="flex items-center gap-2" aria-label={`${APP_NAME} home`}>
+            <span className="side__bars" aria-hidden="true">
+              <span style={{ height: 9 }} />
+              <span style={{ height: 18 }} />
+              <span style={{ height: 13 }} />
             </span>
-          )}
-          {/* Rail collapse toggle — reversible both ways; once pressed it pins
-              the choice and stops following the call-driven auto-collapse. */}
-          <button
-            type="button"
-            onClick={() => setManualRail(!callRail)}
-            aria-label={callRail ? 'Expand sidebar' : 'Collapse sidebar'}
-            title={callRail ? 'Expand sidebar' : 'Collapse sidebar'}
-            className={`flex-shrink-0 items-center justify-center rounded-[7px] transition-colors duration-[140ms] ${
-              callRail ? 'flex' : 'hidden lg:flex'
-            }`}
-            style={{ width: 26, height: 26, color: 'var(--color-text-faint)' }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--color-surface-raised)';
-              e.currentTarget.style.color = 'var(--color-text-muted)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent';
-              e.currentTarget.style.color = 'var(--color-text-faint)';
-            }}
-          >
-            {callRail ? <ChevronRight size={13} strokeWidth={2.2} /> : <ChevronLeft size={13} strokeWidth={2.2} />}
-          </button>
-          {/* Theme toggle — top-right of sidebar header (desktop) */}
-          <button
-            type="button"
-            onClick={toggle}
-            aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-            className={`flex-shrink-0 flex items-center justify-center rounded-[7px] transition-colors duration-[140ms] ${
-              callRail ? '' : 'max-lg:hidden'
-            }`}
-            style={{ width: 26, height: 26, color: 'var(--color-text-faint)' }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.background = 'var(--color-surface-raised)';
-              e.currentTarget.style.color = 'var(--color-text-muted)';
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.background = 'transparent';
-              e.currentTarget.style.color = 'var(--color-text-faint)';
-            }}
-          >
-            {theme === 'dark' ? (
-              <Sun size={13} strokeWidth={2} />
-            ) : (
-              <Moon size={13} strokeWidth={2} />
-            )}
-          </button>
-          {/* Theme toggle — mobile (< lg) */}
-          {!callRail && (
+            {!rail && <span className="side__name">{APP_NAME}</span>}
+          </Link>
+          {!rail && (
             <button
               type="button"
               onClick={toggle}
+              className="side__icon-btn ml-auto"
               aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} mode`}
-              className="lg:hidden flex-shrink-0 flex items-center justify-center rounded-[7px] transition-colors duration-[140ms]"
-              style={{ width: 26, height: 26, color: 'var(--color-text-faint)' }}
+              title="Toggle theme"
             >
               {theme === 'dark' ? (
-                <Sun size={13} strokeWidth={2} />
+                <Sun size={15} strokeWidth={1.8} aria-hidden="true" />
               ) : (
-                <Moon size={13} strokeWidth={2} />
+                <Moon size={15} strokeWidth={1.8} aria-hidden="true" />
               )}
             </button>
           )}
-        </motion.div>
-
-        {/* Nav — grouped: Voice Console / Platform items / Settings */}
-        <nav
-          className={`flex flex-1 flex-col gap-0.5 overflow-y-auto ${
-            callRail ? 'px-1.5' : 'px-2 max-lg:px-1.5'
-          }`}
-          aria-label="Major sections"
-        >
-          {/* Voice Console — top-of-nav, visually distinct */}
-          <NavItem href="/voice" icon={Mic2} label="Voice Console" exact index={0} rail={callRail} />
-
-          {/* Divider */}
-          {!callRail && (
-            <motion.div
-              className="mx-1 my-1.5 max-lg:hidden"
-              style={{ height: 1, background: 'var(--color-border)' }}
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.4, delay: 0.14 }}
-            />
-          )}
-
-          {/* Platform section label */}
-          {!callRail && (
-            <motion.div
-              className="px-3 pb-1 max-lg:hidden"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.4, delay: 0.14 }}
+          {/* Collapse toggle — once pressed it pins the choice and stops
+              following the call-driven auto-collapse. Hidden below lg, where
+              the rail is forced. */}
+          {!narrow && (
+            <button
+              type="button"
+              onClick={() => setManualRail(!callRail)}
+              className="side__icon-btn"
+              aria-label={rail ? 'Expand sidebar' : 'Collapse sidebar'}
+              title={rail ? 'Expand sidebar' : 'Collapse sidebar'}
             >
-              <span
-                className="text-[10px] font-[600] uppercase tracking-[0.1em]"
-                style={{ color: 'var(--color-text-faint)' }}
-              >
-                Platform
-              </span>
-            </motion.div>
+              <PanelLeft size={15} strokeWidth={1.8} aria-hidden="true" />
+            </button>
           )}
-
-          <NavItem href="/dashboard" icon={LayoutDashboard} label="Dashboard" index={1} rail={callRail} />
-          <NavItem href="/agents" icon={Bot} label="Agents" index={2} rail={callRail} />
-          <NavItem href="/phone-numbers" icon={Phone} label="Phone Numbers" index={3} rail={callRail} />
-          <NavItem href="/calls" icon={PhoneCall} label="Calls" index={4} rail={callRail} />
-          <NavItem href="/analytics" icon={BarChart3} label="Analytics" index={5} rail={callRail} />
-        </nav>
-
-        {/* Settings + logout — pinned outside the nav so overflow-y-auto never
-            clips them. Logout gets its own full row (icon + label), matching
-            every other destination here, rather than a bare icon crammed next
-            to Settings — and its hover tint is danger-red, not accent, since
-            it ends the session rather than navigating. */}
-        <div
-          className={`flex-shrink-0 flex flex-col gap-0.5 py-1.5 ${callRail ? 'px-1.5' : 'px-2 max-lg:px-1.5'}`}
-          style={{ borderTop: '1px solid var(--color-border)' }}
-        >
-          <NavItem href="/settings" icon={Settings} label="Settings" index={7} rail={callRail} />
-          <LogoutRow rail={callRail} />
         </div>
 
+        <ConsoleEntry rail={rail} />
+
+        {!rail && <span className="side__label">PLATFORM</span>}
+        <nav className="flex flex-col gap-0.5" aria-label="Major sections">
+          {NAV.map((n) => (
+            <NavItem key={n.href} {...n} rail={rail} />
+          ))}
+        </nav>
+
+        <div className="mt-auto">
+          <ProfileMenu rail={rail} />
+        </div>
       </motion.aside>
 
-      <main
-        className="relative flex-1 h-full overflow-y-auto overflow-x-hidden"
-        style={{ background: 'var(--color-void)' }}
-      >
+      <main className="relative h-full flex-1 overflow-y-auto overflow-x-hidden" style={{ background: 'var(--bg)' }}>
         {children}
       </main>
     </div>
@@ -415,26 +417,17 @@ export function PageHeader({
   compact?: boolean;
 }) {
   return (
-    /* No divider under the header: the title runs straight into the content,
-       and where a tab strip follows, that strip's own hairline closes the
-       block. Two rules 40px apart is the thing to avoid.
-
-       Opacity and translate only — animating height or padding would reflow
+    /* Opacity and translate only — animating height or padding would reflow
        every page on mount. */
     <motion.header
       className="page__header"
-      style={
-        compact ? { padding: 'var(--space-4) var(--space-6) var(--space-3)' } : undefined
-      }
+      style={compact ? { paddingTop: 'var(--space-4)', paddingBottom: 'var(--space-3)' } : undefined}
       initial={{ opacity: 0, y: -8 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
     >
-      <div className="flex min-w-0 flex-col" style={{ gap: 'var(--space-1)' }}>
+      <div className="flex min-w-0 flex-col" style={{ gap: 'var(--space-2)' }}>
         {breadcrumb && <PageBreadcrumb items={breadcrumb} />}
-        {/* Inter 500, not the 300 display face: the heavier display face
-            stands in for the marketing system. Using it on a page title
-            imports the marketing idiom. */}
         <h1
           className="page__title"
           style={compact ? { fontSize: 'var(--text-title-md)' } : undefined}

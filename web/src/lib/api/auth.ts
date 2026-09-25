@@ -18,6 +18,20 @@ export function login(email: string, password: string): Promise<void> {
   return post('/api/auth/login', { email, password });
 }
 
+/** The signed-in user, or null (memory mode has no accounts, so /auth/me 404s). */
+export async function fetchMe(): Promise<{ id: string; email: string } | null> {
+  try {
+    const res = await fetch('/api/auth/me', { cache: 'no-store' });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { id?: unknown; email?: unknown };
+    return typeof data.email === 'string' && typeof data.id === 'string'
+      ? { id: data.id, email: data.email }
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 export function logout(): Promise<void> {
   return post('/api/auth/logout', {});
 }

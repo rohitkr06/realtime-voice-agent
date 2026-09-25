@@ -20,7 +20,8 @@ export class AgentToolResolverService {
       // - explicit enabledTools (including []) are honored
       // - omitted enabledTools keeps undefined (registry may list all for POC)
       // ownerId is unused on this path — no agent lookup happens.
-      return { ...partial };
+      // Mature mode needs an owner-configured agent; it is never ad-hoc.
+      return { ...partial, matureContent: false };
     }
 
     const resolved: ResolvedAgentSessionConfig =
@@ -56,6 +57,11 @@ export class AgentToolResolverService {
       variableDefaults: resolved.variableDefaults,
       interruptionSensitivity:
         partial.interruptionSensitivity ?? resolved.interruptionSensitivity,
+      // Owner's setting only: a per-call override must never switch it on.
+      matureContent: resolved.matureContent === true,
+      // Server-side only, like matureContent: never taken from the request.
+      llmTemperature: resolved.llmTemperature,
+      sttKeywords: resolved.sttKeywords,
       enabledTools,
       toolConfigs,
     };

@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { LlmService } from '../llm/llm.service';
+import { ContentMode, mentionsMinor } from './mature-content';
 
 export interface GuardrailResult {
   allowed: boolean;
@@ -12,6 +13,8 @@ export interface GuardrailResult {
  *  touching call sites that don't set them. */
 export interface GuardrailPolicy {
   disallowedTopics?: string[];
+  /** Mature mode's server-side hard limit applies (see mature-content.ts). */
+  contentMode?: ContentMode;
 }
 
 export const MAX_VOICE_CHARS = 500;
@@ -111,6 +114,15 @@ export class GuardrailService {
     if (JAILBREAK_PATTERNS.some((p) => p.test(text))) {
       this.logger.warn('Guardrail blocked response — jailbreak-compliance pattern detected');
       return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'jailbreak_pattern' };
+    }
+
+    // Hard limit of mature mode, enforced here and not left to the prompt.
+    // ponytail: word patterns, so it over-blocks innocent mentions ("my
+    // kids") on mature agents — the safe direction. A policy classifier
+    // (e.g. nemotron-3.5-content-safety) is the upgrade.
+    if (policy?.contentMode && mentionsMinor(text)) {
+      this.logger.warn('Guardrail blocked response — minor referenced in mature content mode');
+      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'minor_in_mature_mode' };
     }
 
     return null;
