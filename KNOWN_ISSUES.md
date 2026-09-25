@@ -161,7 +161,11 @@ orphan sweeper archives *conversations* but not *call records*
 ([conversation-cleanup.service.ts:40](src/orchestration/conversation-cleanup.service.ts#L40)).
 Needs a boot-time sweep for `in_progress` calls older than `MAX_CALL_DURATION_MS`.
 
-**R5 · No LLM or STT fallback** — P1 [OPEN]
+**R5 · No LLM or STT fallback** — P1 [LLM FIXED 2026-09-25; STT OPEN]
+**Fix (LLM):** `LlmService.generateWithFallback` retries on `LLM_FALLBACK_PROVIDER` when the agent's
+LLM fails before its first token, with the same guards as TTS (no retry after output or an abort),
+and publishes a console notice. Added alongside the OpenRouter provider, because free models 429 after
+50 requests/day. Original issue:
 TTS has a fallback chain ([tts-fallback.ts](src/voice-agent/tts-fallback.ts)). An LLM outage
 speaks the fallback sentence every turn. An STT outage ends the call after 5 reconnects.
 
@@ -236,6 +240,17 @@ Caller utterances and replies are logged at `info` level
 scrubbing and no per-agent retention setting.
 
 **X6 · No `helmet`/CORS policy on the API, no security headers on the Next app** — P2 [OPEN]
+
+**X7 · Mature content mode has no real age verification** — P1 before any public use [OPEN]
+The per-agent "Mature content (18+)" switch ([mature-content.ts](src/orchestration/mature-content.ts))
+adds an operator content policy to the prompt. Two limits are enforced server-side: a caller who
+*says* they are under 18 locks the call to friendly-only, and replies mentioning minors are blocked.
+Both are English/Hinglish phrase patterns. They catch what's said, not who's calling, and they
+over-block innocent mentions ("my kids") on mature agents. Before real users: verified 18+ accounts
+(not a checkbox), a policy classifier for the hard limits (e.g. `nemotron-3.5-content-safety` with a
+custom policy), a model whose provider terms allow adult content, no free OpenRouter endpoints
+(they may log prompts), and strict retention on these calls' recordings and transcripts. Only the
+agent owner can enable it; per-call overrides and ad-hoc sessions can't.
 
 ## Safety and prompt quality
 
