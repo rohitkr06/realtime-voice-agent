@@ -45,6 +45,7 @@ export class InMemoryAgentRepository implements AgentRepository {
       matureContent: input.matureContent,
       llmTemperature: input.llmTemperature,
       sttKeywords: input.sttKeywords,
+      sttModel: input.sttModel,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,

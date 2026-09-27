@@ -8,6 +8,36 @@ import {
 } from '../../common/types/stt.types';
 import { SttProvider } from '../interfaces/stt-provider.interface';
 
+/**
+ * Query string for Deepgram's streaming `/v1/listen`. Exported for tests.
+ * - model: the resolved per-agent model (VoiceAgentService picks nova-3 for
+ *   languages only it has); nova-2 when unset.
+ * - boosting: nova-3 takes `keyterm`, older models `keywords` — each repeated
+ *   per term (https://developers.deepgram.com/docs/keyterm).
+ * - `language=multi` (Hinglish) is code-switching, for which Deepgram
+ *   recommends 100 ms endpointing.
+ */
+export function deepgramListenParams(options: SttStreamOptions): URLSearchParams {
+  const model = options.model ?? 'nova-2';
+  const language = options.language ?? 'en';
+  const params = new URLSearchParams({
+    encoding: 'linear16',
+    sample_rate: String(options.sampleRate ?? 16000),
+    channels: '1',
+    interim_results: 'true',
+    punctuate: 'true',
+    // Faster end-of-speech + more frequent partials for live captions.
+    utterance_end_ms: '1000',
+    vad_events: 'true',
+    endpointing: language === 'multi' ? '100' : '200',
+    model,
+    language,
+  });
+  const boostParam = model.startsWith('nova-3') ? 'keyterm' : 'keywords';
+  for (const term of options.keywords ?? []) params.append(boostParam, term);
+  return params;
+}
+
 /** Longest endpointing lag we believe; anything larger is a clock mix-up. */
 const MAX_PLAUSIBLE_STT_LAG_MS = 5000;
 
@@ -104,22 +134,7 @@ export class DeepgramSttProvider implements SttProvider {
     };
 
     const connect = () => {
-      const sampleRate = options.sampleRate ?? 16000;
-      const params = new URLSearchParams({
-        encoding: 'linear16',
-        sample_rate: String(sampleRate),
-        channels: '1',
-        interim_results: 'true',
-        punctuate: 'true',
-        // Faster end-of-speech + more frequent partials for live captions.
-        utterance_end_ms: '1000',
-        vad_events: 'true',
-        endpointing: '200',
-        model: 'nova-2',
-        language: options.language ?? 'en',
-      });
-      // nova-2 boosts via repeated `keywords=` (nova-3 would need `keyterm`).
-      for (const term of options.keywords ?? []) params.append('keywords', term);
+      const params = deepgramListenParams(options);
 
       ws = new WebSocket(
         `wss://api.deepgram.com/v1/listen?${params.toString()}`,

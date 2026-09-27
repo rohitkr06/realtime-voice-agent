@@ -56,8 +56,16 @@ export const TTS_RATES: Record<string, TtsRate> = {
 
 export const DEFAULT_TTS_RATE: TtsRate = 15;
 
+/**
+ * Keyed `provider`, `provider:model` or `provider:model:multi`; the most
+ * specific key present wins (see resolveSttRate).
+ */
 export const STT_RATES: Record<string, SttRate> = {
   deepgram: 0.0043, // nova-2 streaming, USD/min
+  // deepgram.com/pricing, pay-as-you-go streaming — regular price, not the
+  // time-limited promotional one shown beside it.
+  'deepgram:nova-3': 0.0077,
+  'deepgram:nova-3:multi': 0.0092, // code-switching (Hinglish)
   pyai: 0.001, // Hear streaming, USD/min (docs.pyai.com)
 };
 
@@ -93,6 +101,12 @@ export function resolveSttRate(provider: string | undefined): {
   rate: SttRate;
   matched: boolean;
 } {
-  if (provider && provider in STT_RATES) return { rate: STT_RATES[provider], matched: true };
+  // Most specific first: deepgram:nova-3:multi → deepgram:nova-3 → deepgram.
+  let key = provider;
+  while (key) {
+    if (key in STT_RATES) return { rate: STT_RATES[key], matched: true };
+    const cut = key.lastIndexOf(':');
+    key = cut === -1 ? undefined : key.slice(0, cut);
+  }
   return { rate: DEFAULT_STT_RATE, matched: false };
 }

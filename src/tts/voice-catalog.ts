@@ -371,15 +371,33 @@ export interface StageProviderEntry extends ProviderMeta {
   note: string;
   requiresKey?: boolean;
   /**
-   * The model(s) the provider runs. Today each STT/LLM provider runs exactly
-   * one, fixed in its implementation — listed so the tab shows what is used.
+   * The model(s) the provider runs, first = default. An STT model may narrow
+   * the provider's languages (Deepgram nova-2 vs nova-3); the Voice tab only
+   * offers models that transcribe the agent's language.
    */
-  models: { id: string; label: string }[];
+  models: { id: string; label: string; languages?: string[] }[];
   /** ISO 639-1 codes it transcribes; [ANY_LANGUAGE] for any; null = language-agnostic (LLM). */
   languages: string[] | null;
   /** Per-agent settings this integration honours; the Voice tab shows only these. */
   capabilities?: { temperature?: boolean; keywords?: boolean };
 }
+
+/**
+ * Hinglish — Hindi and English mixed in one sentence, the way most Indian
+ * callers actually talk. Not an ISO code: STT hears it with Deepgram's
+ * code-switching (`language=multi`), TTS speaks it with Hindi voices, and the
+ * LLM is told to reply in the same mix. See sttLanguageFor / voiceLanguage.
+ */
+export const HINGLISH = 'hinglish';
+
+/** Deepgram languages per model — https://developers.deepgram.com/docs/models-languages-overview */
+const DEEPGRAM_NOVA_2_LANGUAGES = ['en', 'es', 'fr', 'de', 'pt', 'hi', 'ja', 'ko', 'zh'];
+const DEEPGRAM_NOVA_3_LANGUAGES = [
+  ...DEEPGRAM_NOVA_2_LANGUAGES,
+  // Indian languages nova-2 does not have (no Malayalam or Odia on either).
+  'bn', 'ta', 'te', 'mr', 'gu', 'kn', 'pa', 'as', 'ne', 'ur',
+  HINGLISH,
+];
 
 export const STT_PROVIDERS: StageProviderEntry[] = [
   {
@@ -390,10 +408,16 @@ export const STT_PROVIDERS: StageProviderEntry[] = [
     pricePerMin: sttPricePerMin('deepgram'),
     streaming: true,
     keyProvider: 'deepgram',
-    models: [{ id: 'nova-2', label: 'Nova-2' }],
+    models: [
+      { id: 'nova-2', label: 'Nova-2', languages: DEEPGRAM_NOVA_2_LANGUAGES },
+      {
+        id: 'nova-3',
+        label: 'Nova-3 — Indian languages, Hinglish',
+        languages: DEEPGRAM_NOVA_3_LANGUAGES,
+      },
+    ],
     capabilities: { keywords: true },
-    // nova-2 covers every language in LANGUAGES below.
-    languages: [ANY_LANGUAGE],
+    languages: DEEPGRAM_NOVA_3_LANGUAGES,
   },
   {
     id: 'pyai',
@@ -495,14 +519,29 @@ export const KEY_PROVIDERS: KeyProviderEntry[] = KEY_PROVIDER_META.map((p) => ({
     .map(([stage]) => stage),
 }));
 
-/** ISO 639-1, the codes Deepgram and PyAI STT already accept. */
+/**
+ * ISO 639-1 (plus HINGLISH). Every entry must be transcribable by at least one
+ * STT model above — Deepgram nova-3 is what makes the Indian languages
+ * available; an agent on one of them runs nova-3 whatever model is selected.
+ */
 export const LANGUAGES: { id: string; label: string }[] = [
   { id: 'en', label: 'English' },
+  { id: 'hi', label: 'Hindi' },
+  { id: HINGLISH, label: 'Hinglish (Hindi + English)' },
+  { id: 'bn', label: 'Bengali' },
+  { id: 'ta', label: 'Tamil' },
+  { id: 'te', label: 'Telugu' },
+  { id: 'mr', label: 'Marathi' },
+  { id: 'gu', label: 'Gujarati' },
+  { id: 'kn', label: 'Kannada' },
+  { id: 'pa', label: 'Punjabi' },
+  { id: 'ur', label: 'Urdu' },
+  { id: 'as', label: 'Assamese' },
+  { id: 'ne', label: 'Nepali' },
   { id: 'es', label: 'Spanish' },
   { id: 'fr', label: 'French' },
   { id: 'de', label: 'German' },
   { id: 'pt', label: 'Portuguese' },
-  { id: 'hi', label: 'Hindi' },
   { id: 'ja', label: 'Japanese' },
   { id: 'ko', label: 'Korean' },
   { id: 'zh', label: 'Chinese' },
@@ -513,6 +552,53 @@ export const DEFAULT_LANGUAGE = 'en';
 /** For prompting the LLM — "Hindi" reads better to a model than "hi". */
 export function languageName(id: string): string {
   return LANGUAGES.find((l) => l.id === id)?.label ?? id;
+}
+
+/**
+ * The instruction that makes the LLM reply in the agent's language.
+ * Hinglish gets its own: "reply in Hinglish" alone yields either pure Hindi
+ * or romanised text a Hindi TTS voice mispronounces.
+ */
+export function replyLanguageInstruction(id: string): string {
+  if (id === HINGLISH) {
+    return 'Always reply in Hinglish: mix Hindi and English naturally, the way people talk in India. Write Hindi words in Devanagari and English words in English.';
+  }
+  return `Always reply in ${languageName(id)}, whatever language the caller uses.`;
+}
+
+/** The language voices speak for an agent language — Hinglish uses Hindi voices. */
+export function voiceLanguage(language: string | undefined): string | undefined {
+  return language === HINGLISH ? 'hi' : language;
+}
+
+/**
+ * The Deepgram model to run: the agent's choice when it transcribes the
+ * language, else the first (cheapest) model that does. So an agent switched
+ * to Tamil never starts nova-2 — a stream Deepgram would reject — just
+ * because nova-2 was saved earlier. Unknown ids fall back the same way.
+ */
+export function deepgramModelFor(
+  requested: string | undefined,
+  language: string | undefined,
+): string {
+  const models = STT_PROVIDERS.find((p) => p.id === 'deepgram')!.models;
+  const lang = language ?? DEFAULT_LANGUAGE;
+  const covers = (m: (typeof models)[number]) => !m.languages || m.languages.includes(lang);
+  const chosen = models.find((m) => m.id === requested);
+  if (chosen && covers(chosen)) return chosen.id;
+  return (models.find(covers) ?? models[models.length - 1]).id;
+}
+
+/**
+ * The `language` an STT provider is sent. Hinglish is Deepgram's
+ * code-switching mode (`multi`); providers without one hear it as Hindi.
+ */
+export function sttLanguageFor(
+  provider: string | undefined,
+  language: string | undefined,
+): string | undefined {
+  if (language !== HINGLISH) return language;
+  return provider === 'deepgram' ? 'multi' : 'hi';
 }
 
 export interface VoiceCatalogPayload {
@@ -586,6 +672,8 @@ export function reconcileVoiceConfig(
   requested: Partial<VoiceConfig> | undefined,
   language?: string,
 ): ReconcileResult {
+  // Voices are chosen for the language they speak: Hinglish → Hindi voices.
+  language = voiceLanguage(language);
   const notes: string[] = [];
 
   const providerId = requested?.provider ?? DEFAULT_TTS_PROVIDER;

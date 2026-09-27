@@ -79,6 +79,10 @@ export class AgentEntity {
   @Prop({ type: [String] })
   sttKeywords?: string[];
 
+  /** Deepgram model (nova-2 / nova-3); unset = cheapest that speaks the language. */
+  @Prop()
+  sttModel?: string;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

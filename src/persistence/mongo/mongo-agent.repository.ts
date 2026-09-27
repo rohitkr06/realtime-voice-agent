@@ -45,6 +45,7 @@ export class MongoAgentRepository implements AgentRepository {
       matureContent: input.matureContent,
       llmTemperature: input.llmTemperature,
       sttKeywords: input.sttKeywords,
+      sttModel: input.sttModel,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -201,6 +202,7 @@ export class MongoAgentRepository implements AgentRepository {
     matureContent?: boolean;
     llmTemperature?: number | null;
     sttKeywords?: string[];
+    sttModel?: string;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -220,6 +222,7 @@ export class MongoAgentRepository implements AgentRepository {
       matureContent: doc.matureContent,
       llmTemperature: doc.llmTemperature,
       sttKeywords: doc.sttKeywords,
+      sttModel: doc.sttModel,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

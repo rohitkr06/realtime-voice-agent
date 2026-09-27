@@ -30,6 +30,8 @@ export interface AgentRecord {
   llmTemperature?: number | null;
   /** Terms the STT should boost (brand names, product words). */
   sttKeywords?: string[];
+  /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
+  sttModel?: string;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -68,6 +70,8 @@ export interface CreateAgentInput {
   llmTemperature?: number | null;
   /** Terms the STT should boost (brand names, product words). */
   sttKeywords?: string[];
+  /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
+  sttModel?: string;
   phoneNumber?: string;
 }
 
@@ -91,6 +95,8 @@ export interface UpdateAgentInput {
   llmTemperature?: number | null;
   /** Terms the STT should boost (brand names, product words). */
   sttKeywords?: string[];
+  /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
+  sttModel?: string;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -119,6 +125,8 @@ export interface ResolvedAgentSessionConfig {
   llmTemperature?: number;
   /** Terms the STT should boost (brand names, product words). */
   sttKeywords?: string[];
+  /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
+  sttModel?: string;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

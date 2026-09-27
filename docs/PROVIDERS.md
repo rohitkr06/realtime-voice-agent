@@ -18,11 +18,21 @@ events, and signals `onFatalError` when it gives up reconnecting.
 
 | Provider | Name | Transport | Notes |
 |---|---|---|---|
-| Deepgram | `deepgram` | WebSocket `v1/listen`, `nova-2` | `endpointing=200`, `utterance_end_ms=1000`, `vad_events`. KeepAlive every 5 s. Up to 5 reconnects with backoff (1–8 s). Audio sent during a reconnect is **dropped**. `speech_final` maps to `speech_end`. |
+| Deepgram | `deepgram` | WebSocket `v1/listen`, per-agent `nova-2` or `nova-3` | `endpointing=200` (`100` for code-switching), `utterance_end_ms=1000`, `vad_events`. Boosting: `keyterm` on nova-3, `keywords` on nova-2. KeepAlive every 5 s. Up to 5 reconnects with backoff (1–8 s). Audio sent during a reconnect is **dropped**. `speech_final` maps to `speech_end`. |
 | PyAI Hear | `pyai` | WebSocket | Same event contract. |
 
-The model (`nova-2`) is hard-coded. `nova-3` and Deepgram's newer turn-detection models are not
-wired in (see ROADMAP).
+**Deepgram model and languages.** The agent picks the model in Voice → STT (`sttModel`).
+`deepgramModelFor` runs the saved model if it transcribes the agent's language, otherwise the
+first that does. So an agent switched to Tamil runs nova-3 even with nova-2 saved, rather than
+opening a stream Deepgram would reject.
+- **nova-2:** en, es, fr, de, pt, hi, ja, ko, zh.
+- **nova-3 adds:** Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Punjabi, Assamese, Nepali,
+  Urdu, and **Hinglish**. Malayalam and Odia are on neither.
+- **Hinglish** (`hinglish`, not an ISO code) is Deepgram code-switching: `language=multi` on
+  nova-3. TTS speaks it with Hindi voices (`voiceLanguage`), and the LLM is told to mix Hindi (in
+  Devanagari) and English. Providers without code-switching hear it as Hindi.
+- **Cost:** nova-3 is $0.0077/min and code-switching $0.0092/min (regular pay-as-you-go), keyed
+  `deepgram:nova-3[:multi]` in `cost-rates.ts`.
 
 ## LLM
 

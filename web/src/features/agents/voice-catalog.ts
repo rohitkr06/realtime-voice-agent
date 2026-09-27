@@ -69,8 +69,30 @@ export function getTtsProvider(
   return catalog?.tts.find((p) => p.id === providerId);
 }
 
+/** Hinglish (Hindi + English code-switching) is spoken with Hindi voices. Mirrors the server. */
+export const HINGLISH = 'hinglish';
+export function voiceLanguage(language: string | undefined): string | undefined {
+  return language === HINGLISH ? 'hi' : language;
+}
+
+/** Whether TTS `languages` cover the agent's language (Hinglish counts as Hindi). */
 function covers(languages: string[], language: string | undefined): boolean {
-  return !language || languages.includes(ANY_LANGUAGE) || languages.includes(language);
+  const lang = voiceLanguage(language);
+  return !lang || languages.includes(ANY_LANGUAGE) || languages.includes(lang);
+}
+
+/**
+ * STT models of a provider that transcribe `language`, default first. A model
+ * without a list takes any language. Mirrors the server's deepgramModelFor,
+ * which also upgrades a saved model that can't hear the language.
+ */
+export function sttModelsFor(
+  models: { id: string; label: string; languages?: string[] }[],
+  language: string | undefined,
+): { id: string; label: string }[] {
+  return models.filter(
+    (m) => !m.languages || !language || m.languages.includes(ANY_LANGUAGE) || m.languages.includes(language),
+  );
 }
 
 /** Models of `provider` that can speak `language`. */

@@ -375,6 +375,7 @@ export class AgentsService {
       matureContent: agent.matureContent,
       llmTemperature: agent.llmTemperature ?? undefined,
       sttKeywords: agent.sttKeywords,
+      sttModel: agent.sttModel,
       enabledTools,
       toolConfigs,
     };

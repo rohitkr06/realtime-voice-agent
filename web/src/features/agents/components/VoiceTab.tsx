@@ -14,7 +14,15 @@ import {
   type VoiceConfig,
 } from '@/lib/api/agents';
 import { fetchKeys, type KeysResponse } from '@/lib/api/account';
-import { getTtsProvider, languageLabel, modelsFor, voiceLabel, voicesFor } from '../voice-catalog';
+import {
+  HINGLISH,
+  getTtsProvider,
+  languageLabel,
+  modelsFor,
+  sttModelsFor,
+  voiceLabel,
+  voicesFor,
+} from '../voice-catalog';
 
 /**
  * Voice pipeline editor: a strip of the three stages (STT → LLM → TTS), a
@@ -48,17 +56,22 @@ interface ProviderView {
   keyProvider?: string;
   /** null = language-agnostic. */
   languages: string[] | null;
-  models: { id: string; label: string }[];
+  models: { id: string; label: string; languages?: string[] }[];
   capabilities?: { temperature?: boolean; keywords?: boolean };
 }
 
 function stageProviders(catalog: VoiceCatalog, stage: Stage): ProviderView[] {
   if (stage === 'tts') {
-    return catalog.tts.map((p) => ({
-      ...p,
-      languages: [...new Set(p.models.flatMap((m) => m.languages))],
-      models: p.models.map((m) => ({ id: m.id, label: m.label })),
-    }));
+    return catalog.tts.map((p) => {
+      const langs = new Set(p.models.flatMap((m) => m.languages));
+      // Hinglish is spoken with Hindi voices, so a Hindi-capable TTS supports it.
+      if (langs.has('hi')) langs.add(HINGLISH);
+      return {
+        ...p,
+        languages: [...langs],
+        models: p.models.map((m) => ({ id: m.id, label: m.label })),
+      };
+    });
   }
   return (stage === 'stt' ? catalog.stt : catalog.llm).map((p: StageProviderEntry) => ({
     ...p,
@@ -489,22 +502,25 @@ function SettingsPanel({
         <TtsSettings catalog={catalog} draft={draft} setField={setField} live={live} notes={notes} />
       ) : (
         <>
-          <Field
-            label="Model"
-            hint={
-              (provider?.models.length ?? 0) <= 1
-                ? `The model this ${meta.code} integration runs.`
-                : undefined
-            }
-          >
-            <Select value={provider?.models[0]?.id ?? ''} disabled={(provider?.models.length ?? 0) <= 1} onChange={() => undefined}>
-              {(provider?.models ?? []).map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.label}
-                </option>
-              ))}
-            </Select>
-          </Field>
+          {stage === 'stt' && (provider?.models.length ?? 0) > 1 ? (
+            <SttModelField
+              provider={provider!}
+              language={draft.language || catalog.defaults.language}
+              languageName={languageLabel(catalog, draft.language || catalog.defaults.language)}
+              value={draft.sttModel}
+              onChange={(v) => setField('sttModel', v)}
+            />
+          ) : (
+            <Field label="Model" hint={`The model this ${meta.code} integration runs.`}>
+              <Select value={provider?.models[0]?.id ?? ''} disabled onChange={() => undefined}>
+                {(provider?.models ?? []).map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.label}
+                  </option>
+                ))}
+              </Select>
+            </Field>
+          )}
           {stage === 'llm' && provider?.capabilities?.temperature && (
             <TemperatureField value={draft.llmTemperature} onChange={(v) => setField('llmTemperature', v)} />
           )}
@@ -520,6 +536,47 @@ function SettingsPanel({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * STT model picker. Only models that transcribe the agent's language are
+ * offered; a saved model that can't (nova-2 after switching to Tamil) is shown
+ * as the one that will actually run — the server upgrades it the same way.
+ */
+function SttModelField({
+  provider,
+  language,
+  languageName,
+  value,
+  onChange,
+}: {
+  provider: ProviderView;
+  language: string;
+  languageName: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const usable = sttModelsFor(provider.models, language);
+  const effective = usable.find((m) => m.id === value) ?? usable[0];
+  const narrowed = usable.length < provider.models.length;
+  return (
+    <Field
+      label="Model"
+      hint={
+        narrowed
+          ? `Only models that transcribe ${languageName} are listed.`
+          : 'Newer models hear more languages and accents; Nova-3 is needed for most Indian languages and Hinglish.'
+      }
+    >
+      <Select value={effective?.id ?? ''} onChange={(e) => onChange(e.target.value)}>
+        {usable.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
   );
 }
 

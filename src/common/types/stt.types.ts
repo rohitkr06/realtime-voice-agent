@@ -41,6 +41,8 @@ export interface SttStreamOptions {
   roomName: string;
   participantId: string;
   language?: string;
+  /** Provider model id (Deepgram: nova-2 / nova-3). Providers with one model ignore it. */
+  model?: string;
   sampleRate?: number;
   /** Terms to boost (brand names, product words). Providers without support ignore them. */
   keywords?: string[];

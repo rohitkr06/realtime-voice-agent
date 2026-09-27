@@ -205,6 +205,13 @@ function harness(config: Record<string, unknown> = {}) {
       await service.startSession('room-1', 'call-1', 'owner-1', agentConfig);
     },
     listenerReady: () => listenerReady!(),
+    /** The options the STT stream was opened with. */
+    sttOptions: () =>
+      (
+        stt.transcribeStream.mock.calls[0] as unknown as [
+          Record<string, unknown>,
+        ]
+      )[0],
     stt: stt$,
     /** A complete caller utterance as Deepgram reports it. */
     say(text: string) {
@@ -416,6 +423,42 @@ describe('VoiceAgentService call pipeline', () => {
       'minor_safe',
       'minor_safe',
     ]);
+  });
+
+  it('opens a Hinglish call as Deepgram nova-3 code-switching, and a Tamil one on nova-3 despite a saved nova-2', async () => {
+    const hinglish = harness();
+    await hinglish.start({
+      greeting: '',
+      language: 'hinglish',
+      sttProvider: 'deepgram',
+    });
+    expect(hinglish.sttOptions()).toMatchObject({
+      model: 'nova-3',
+      language: 'multi',
+    });
+
+    const tamil = harness();
+    await tamil.start({
+      greeting: '',
+      language: 'ta',
+      sttProvider: 'deepgram',
+      sttModel: 'nova-2',
+    });
+    expect(tamil.sttOptions()).toMatchObject({
+      model: 'nova-3',
+      language: 'ta',
+    });
+
+    const english = harness();
+    await english.start({
+      greeting: '',
+      language: 'en',
+      sttProvider: 'deepgram',
+    });
+    expect(english.sttOptions()).toMatchObject({
+      model: 'nova-2',
+      language: 'en',
+    });
   });
 
   it('never sends an emoji-only sentence to TTS, and strips emoji from the rest', async () => {

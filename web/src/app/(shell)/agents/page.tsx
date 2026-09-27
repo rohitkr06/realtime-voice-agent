@@ -103,6 +103,7 @@ export default function AgentsPage() {
         matureContent: agent.matureContent,
         llmTemperature: agent.llmTemperature,
         sttKeywords: agent.sttKeywords,
+        sttModel: agent.sttModel,
       });
       // Secret headers come back masked and the copy has no stored original
       // to restore them from, so custom tools carrying one are left out.
