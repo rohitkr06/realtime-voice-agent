@@ -1,4 +1,12 @@
-import { IsOptional, IsString } from 'class-validator';
+import { IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+
+/** POST /account/keys/:provider — one key, verified before it's stored. */
+export class SaveKeyDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(500)
+  key!: string;
+}
 
 export class UpdateKeysDto {
   @IsOptional()

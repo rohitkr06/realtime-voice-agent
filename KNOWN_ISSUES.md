@@ -44,7 +44,14 @@ webhook (off the audio path).
 multiple `context_id`s on one socket. A per-call pooled socket would take the handshake out of
 every sentence's time-to-first-byte.
 
-**L3 · Turn detection is purely acoustic** — P1 [OPEN]
+**L3 · Turn detection is purely acoustic** — P1 [PARTLY FIXED 2026-09-27]
+**Fix (first step):** [incomplete-utterance.ts](src/voice-agent/turn-strategies/incomplete-utterance.ts).
+When the transcript ends on a hanging word (English, romanised Hindi or Devanagari: "and",
+"because", "that", "ki", "aur", "कि", "लेकिन"…) or trails off ("…", ","),
+`ProviderEndpointingStrategy` keeps waiting (≥1.5 s) instead of confirming after 250 ms, and does
+not start the LLM early. Finished sentences are unaffected. *Still open:* anything a word list
+can't see. A semantic end-of-turn model (Deepgram Flux end-of-turn events, or a small EOU model) is
+the upgrade. Original issue:
 Deepgram `nova-2` `endpointing=200` plus a fixed 250 ms confirm
 ([provider-endpointing.strategy.ts:12](src/voice-agent/turn-strategies/provider-endpointing.strategy.ts#L12)).
 There's no semantic end-of-turn model, so mid-sentence pauses ("my number is… 555…") trigger early
@@ -105,7 +112,15 @@ Streaming TTS returns once the audio is *queued*. `stopSession` then ran immedia
 (capped at 15 s) before hanging up. *Not covered by an automated test:* `voice-agent.service.ts` has
 no harness yet (D1). Verify by ear.
 
-**T5 · A speculative turn can talk over the caller and swallow the rest of their sentence** — P1 [FIXED 2026-09-23]
+**T5 · A speculative turn can talk over the caller and swallow the rest of their sentence** — P1 [FIXED 2026-09-23, widened 2026-09-26]
+*2026-09-26:* the same happened to *committed* turns after a mid-sentence pause longer than the
+250 ms confirm window: the agent answered the first half ("main soch raha tha ki…") while the
+caller was still finishing. Now a committed turn is also cancelled when the caller says a content
+word before the agent speaks, and its text is carried into the next turn, so the LLM answers the
+whole sentence. Also fixed: `hasContentWord` stripped everything outside a–z, so Devanagari never
+counted as words and Hindi speech couldn't trigger an immediate barge-in. It's now script-aware,
+with Hindi backchannels. The lasting fix for mid-sentence pauses is semantic end-of-turn detection
+(L3).
 **Fix:** an interim transcript with words while a speculative turn is in flight, and before it
 speaks, cancels that turn (generation bump + abort). The partial user message is dropped from
 history, because the next turn carries the full utterance. A speculative turn confirmed by the
@@ -312,7 +327,14 @@ stopped) and ends when audio is handed to LiveKit, not when it's heard. See ARCH
 ## Testing and delivery
 
 **D1 · The call pipeline has no tests**: `voice-agent.service.ts` (≈2.1k lines), `livekit-rtc.service.ts`,
-`agents.service.ts` and auth are at 0% coverage — P1 [OPEN].
+`agents.service.ts` and auth are at 0% coverage — P1 [PARTLY FIXED 2026-09-27].
+**Fix:** [voice-agent.service.spec.ts](src/voice-agent/voice-agent.service.spec.ts) drives the real
+service with faked network edges (STT, TTS, LiveKit, orchestrator, call logs) and real pure
+collaborators, on Jest fake timers. It covers the greeting, single caption line per reply,
+mid-sentence pause (hold and carry-over), speculative cancel, barge-in heard-text, `end_call`
+playback wait, the mature under-18 lock and emoji stripping. It was mutation-checked: reverting the
+caption and committed-cancel fixes fails exactly those tests. **Add a case here with every pipeline
+change.** *Still at 0%:* `livekit-rtc.service.ts`, `agents.service.ts`, auth.
 
 **D2 · Lint backlog**: about 640 ESLint problems. CI runs lint in report-only mode (`|| true`) — P2 [OPEN].
 

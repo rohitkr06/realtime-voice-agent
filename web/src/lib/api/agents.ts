@@ -131,6 +131,19 @@ export const voiceCatalogSchema = z.object({
   ),
   stt: z.array(stageProviderSchema),
   llm: z.array(stageProviderSchema),
+  /** One row per account key (Settings → API keys). Optional so an older backend still parses. */
+  keyProviders: z
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        mono: z.string(),
+        stages: z.array(z.enum(['STT', 'LLM', 'TTS'])),
+        consoleUrl: z.string().nullable(),
+        keyPlaceholder: z.string(),
+      }),
+    )
+    .optional(),
   languages: z.array(z.object({ id: z.string(), label: z.string() })),
   defaults: z.object({
     stt: z.string(),
@@ -144,6 +157,7 @@ export type VoiceCatalog = z.infer<typeof voiceCatalogSchema>;
 export type TtsProviderEntry = VoiceCatalog['tts'][number];
 export type TtsModelEntry = TtsProviderEntry['models'][number];
 export type StageProviderEntry = VoiceCatalog['stt'][number];
+export type KeyProviderEntry = NonNullable<VoiceCatalog['keyProviders']>[number];
 
 export async function fetchVoiceCatalog(): Promise<VoiceCatalog> {
   const res = await fetch('/api/voice-catalog');

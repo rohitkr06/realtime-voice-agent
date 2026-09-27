@@ -478,8 +478,8 @@ function SettingsPanel({
       {needsKey && (
         <div className="vp-banner" role="note">
           <span>Add a {name} API key to use this provider.</span>
-          {/* The existing key flow lives on Settings → API keys. */}
-          <Link href="/settings" className="whitespace-nowrap font-medium" style={{ color: 'var(--acc-tx)' }}>
+          {/* Opens Settings → API keys with this provider's Connect panel expanded. */}
+          <Link href={`/settings?connect=${encodeURIComponent(provider?.keyProvider ?? provider?.id ?? '')}`}className="whitespace-nowrap font-medium" style={{ color: 'var(--acc-tx)' }}>
             Add key
           </Link>
         </div>

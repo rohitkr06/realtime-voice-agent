@@ -105,6 +105,7 @@ export class TurnDetectionService {
     for (const strategy of this.stopStrategies) {
       strategy.onEvent(event, {
         silenceMs,
+        pendingTranscript: () => this.pendingText(callId),
         scheduler,
         triggerInference: () => onInferenceTriggered?.(callId),
       });

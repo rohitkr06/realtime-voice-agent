@@ -126,6 +126,14 @@ interface ActiveSessionContext {
   pendingReconcile: TurnReconciliation | null;
   /** The caller said they are under 18: mature mode is off for the rest of the call. */
   matureLocked: boolean;
+  /** Utterance the in-flight turn is answering. */
+  inFlightUtterance: string | null;
+  /**
+   * A committed turn cancelled because the caller kept talking before the
+   * agent spoke (a mid-sentence pause). Prepended to their next turn so the
+   * LLM answers the whole sentence, not its first half.
+   */
+  carryOverUtterance: string | null;
   /**
    * Debounced "stop being marked as speaking" timer. Handing audio to
    * enqueuePcm/publishPcm finishes far faster than the audio itself takes
@@ -410,6 +418,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       speculativeGenerationId: null,
       pendingReconcile: null,
       matureLocked: false,
+      inFlightUtterance: null,
+      carryOverUtterance: null,
       pendingEndSpeechTimer: null,
       agentSpeechEndsAtMs: 0,
       maxDurationTimer: null,
@@ -593,10 +603,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     text: string,
     ownerId?: string,
   ): Promise<void> {
-    const utterance = text.trim();
-    if (!utterance) return;
+    const typed = text.trim();
+    if (!typed) return;
     const context = this.ownedContext(roomName, ownerId);
     if (!context) throw new NotFoundException(`No active session for room: ${roomName}`);
+    const utterance = this.withCarryOver(context, typed);
+    context.carryOverUtterance = null;
 
     if (context.isAgentSpeaking) {
       this.confirmBargeIn(roomName, 'text_input');
@@ -1577,22 +1589,34 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // Half-duplex: ignore STT while speaking when barge-in is off.
     if (!this.isBargeInEnabled() && context.isAgentSpeaking) return;
 
-    // The caller kept talking after the provider called end-of-speech. A
-    // speculative turn started on the first half of their sentence must not
-    // answer it — and once it starts speaking it would talk over them (and,
-    // half-duplex, swallow the rest). Real words only (an interim), not a
-    // bare speech_start, which background noise trips too. Once the agent
-    // is speaking this is barge-in's job instead.
+    // The caller kept talking after the provider called end-of-speech — a
+    // mid-sentence pause. The turn started on the first half of their
+    // sentence must not answer it: once it speaks it talks over them and
+    // their continuation arrives mid-reply. Real words only (an interim),
+    // not a bare speech_start, which noise trips too; and once the agent is
+    // speaking this is barge-in's job instead.
+    //  - speculative turn: its text is still in turn detection, so the next
+    //    turn already carries the whole sentence;
+    //  - committed turn: its text has left turn detection, so it is carried
+    //    over into the next turn — and it needs a content word, since a
+    //    committed turn is worth more than a stray "hmm".
+    const speculative = context.speculativeTranscript !== null;
     if (
       event.type === 'interim' &&
       event.transcript?.trim() &&
-      context.speculativeTranscript !== null &&
       context.isProcessingTurn &&
-      !context.isAgentSpeaking
+      !context.isAgentSpeaking &&
+      (speculative || hasContentWord(event.transcript))
     ) {
       this.logger.log(
-        `[${context.session.callId}] Caller resumed speaking — cancelling speculative turn`,
+        `[${context.session.callId}] Caller resumed speaking — cancelling ${speculative ? 'speculative' : 'committed'} turn`,
       );
+      if (!speculative && context.inFlightUtterance) {
+        context.carryOverUtterance = context.inFlightUtterance;
+        // Nothing was heard of it: its abort listener drops the turn from
+        // history (the carried-over text comes back in the next turn).
+        context.speculativeGenerationId = context.responseGenerationId;
+      }
       context.speculativeTranscript = null;
       context.responseGenerationId += 1;
       context.currentTurnAbort?.abort();
@@ -1678,8 +1702,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     const context = this.sessions.get(roomName);
     if (!context || context.isAgentSpeaking) return;
 
-    const utterance = decision.transcript?.trim();
-    if (!utterance) return;
+    const heardNow = decision.transcript?.trim();
+    if (!heardNow) return;
+    const utterance = this.withCarryOver(context, heardNow);
+    // Consumed: from here it lives in this turn's utterance (and is carried
+    // again if this turn is cancelled the same way).
+    context.carryOverUtterance = null;
 
     // A speculative turn already started for this exact transcript while
     // the confirm buffer was running (see triggerSpeculativeTurn) — it's
@@ -1722,12 +1750,21 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
    * generation id and aborts this run exactly like any other superseded
    * turn; nothing speculative-specific is needed for that path.
    */
+  /** Prefix the half-sentence of a turn cancelled by a mid-sentence pause. */
+  private withCarryOver(context: ActiveSessionContext, utterance: string): string {
+    return context.carryOverUtterance
+      ? `${context.carryOverUtterance} ${utterance}`
+      : utterance;
+  }
+
   private triggerSpeculativeTurn(roomName: string, callId: string): void {
     const context = this.sessions.get(roomName);
     if (!context || context.isAgentSpeaking || context.isProcessingTurn) return;
 
-    const utterance = this.turnDetectionService.getPendingTranscript(callId).trim();
-    if (!utterance) return;
+    const pending = this.turnDetectionService.getPendingTranscript(callId).trim();
+    if (!pending) return;
+    // Same text the confirmed turn will build, so the two still match.
+    const utterance = this.withCarryOver(context, pending);
 
     context.speculativeTranscript = utterance;
     this.performanceService.recordMilestone(callId, 'turn_inference_triggered');
@@ -1815,6 +1852,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // barge-in). Taken now, before any await, so it can't be overwritten.
     const reconcilePrevious = context.pendingReconcile ?? undefined;
     context.pendingReconcile = null;
+    context.inFlightUtterance = utterance;
     const { session } = context;
     const { agentConfig } = session;
 

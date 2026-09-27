@@ -425,8 +425,9 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
   },
   {
     id: 'claude',
-    label: 'Claude',
-    note: 'Anthropic, strong instruction following',
+    // Same name as its key row on Settings; the key is an Anthropic key.
+    label: 'Anthropic',
+    note: 'Claude models, strong instruction following',
     latencyMs: 450,
     pricePerMin: null,
     streaming: true,
@@ -450,6 +451,49 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     languages: null,
   },
 ];
+
+export type PipelineStage = 'STT' | 'LLM' | 'TTS';
+
+/**
+ * One row per account key (Settings → API keys). A key can serve several
+ * stages (an OpenAI key runs both the LLM and TTS), so this is keyed by
+ * `keyProvider`, not by stage entry. `stages` is derived from the lists above
+ * so a new stage provider shows up on its key's row without touching this.
+ */
+export interface KeyProviderEntry {
+  id: string;
+  label: string;
+  /** Two-letter badge until real logos exist. */
+  mono: string;
+  stages: PipelineStage[];
+  /** Where to create a key; null when the provider has no public console. */
+  consoleUrl: string | null;
+  keyPlaceholder: string;
+}
+
+const KEY_PROVIDER_META: Omit<KeyProviderEntry, 'stages'>[] = [
+  { id: 'openai', label: 'OpenAI', mono: 'OA', consoleUrl: 'https://platform.openai.com/api-keys', keyPlaceholder: 'sk-…' },
+  { id: 'claude', label: 'Anthropic', mono: 'AN', consoleUrl: 'https://console.anthropic.com/settings/keys', keyPlaceholder: 'sk-ant-…' },
+  { id: 'openrouter', label: 'OpenRouter', mono: 'OR', consoleUrl: 'https://openrouter.ai/keys', keyPlaceholder: 'sk-or-…' },
+  { id: 'deepgram', label: 'Deepgram', mono: 'DG', consoleUrl: 'https://console.deepgram.com', keyPlaceholder: 'Deepgram API key' },
+  { id: 'pyai', label: 'PyAI', mono: 'PY', consoleUrl: null, keyPlaceholder: 'PyAI API key' },
+  { id: 'elevenlabs', label: 'ElevenLabs', mono: 'EL', consoleUrl: 'https://elevenlabs.io/app/settings/api-keys', keyPlaceholder: 'ElevenLabs API key' },
+  { id: 'cartesia', label: 'Cartesia', mono: 'CA', consoleUrl: 'https://play.cartesia.ai/keys', keyPlaceholder: 'Cartesia API key' },
+  { id: 'rumik', label: 'Rumik', mono: 'RU', consoleUrl: null, keyPlaceholder: 'Rumik API key' },
+];
+
+export const KEY_PROVIDERS: KeyProviderEntry[] = KEY_PROVIDER_META.map((p) => ({
+  ...p,
+  stages: (
+    [
+      ['STT', STT_PROVIDERS],
+      ['LLM', LLM_PROVIDERS],
+      ['TTS', TTS_CATALOG],
+    ] as const
+  )
+    .filter(([, list]) => list.some((e: ProviderMeta) => e.keyProvider === p.id))
+    .map(([stage]) => stage),
+}));
 
 /** ISO 639-1, the codes Deepgram and PyAI STT already accept. */
 export const LANGUAGES: { id: string; label: string }[] = [
@@ -475,6 +519,7 @@ export interface VoiceCatalogPayload {
   tts: TtsProviderCatalogEntry[];
   stt: StageProviderEntry[];
   llm: StageProviderEntry[];
+  keyProviders: KeyProviderEntry[];
   languages: { id: string; label: string }[];
   defaults: { stt: string; llm: string; tts: string; language: string };
 }

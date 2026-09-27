@@ -17,6 +17,7 @@ import { AgentsService } from './agents.service';
 import {
   DEFAULT_LANGUAGE,
   DEFAULT_TTS_PROVIDER,
+  KEY_PROVIDERS,
   LANGUAGES,
   LLM_PROVIDERS,
   STT_PROVIDERS,
@@ -79,6 +80,7 @@ export class AgentsController {
       tts: TTS_CATALOG,
       stt: STT_PROVIDERS,
       llm: LLM_PROVIDERS,
+      keyProviders: KEY_PROVIDERS,
       languages: LANGUAGES,
       defaults: {
         stt: this.configService.get<string>('providers.stt') ?? 'deepgram',

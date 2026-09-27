@@ -21,7 +21,9 @@ The shell is Windows PowerShell 5.1: no `&&`, use `;` or `if ($?) {}`.
 
 ## Where things are
 
-- Call pipeline: `src/voice-agent/voice-agent.service.ts` (big; no unit tests). Helpers were pulled
+- Call pipeline: `src/voice-agent/voice-agent.service.ts` (big). Its behaviour is pinned by
+  `voice-agent.service.spec.ts`, a harness with faked network edges on Jest fake timers. **Add a
+  scenario there for any pipeline change.** Helpers were pulled
   out into small tested files: `turn-detection.service.ts` + `turn-strategies/`, `barge-in-policy.ts`,
   `caption-scheduler.ts`, `tts-fallback.ts`. Put new testable logic in files like these, not in the
   service.
