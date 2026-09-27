@@ -48,6 +48,8 @@
   --on-acc: #0a0b0d;
   --ok: oklch(0.78 0.15 150);
   --bad: oklch(0.75 0.16 25);
+  /* Destructive-confirmation strip. */
+  --bad-bg: color-mix(in oklch, var(--bad) 10%, transparent);
   --cy: oklch(0.78 0.12 210);
   --pop: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
 
@@ -136,6 +138,7 @@
   --acc-tx: oklch(0.52 0.12 60);
   --ok: oklch(0.6 0.15 150);
   --bad: oklch(0.58 0.2 25);
+  --bad-bg: color-mix(in oklch, var(--bad) 7%, transparent);
   --cy: oklch(0.62 0.11 210);
   --pop: 0 12px 32px -8px rgba(10, 11, 13, 0.18);
 
@@ -2132,6 +2135,214 @@ button {
   .vp-range {
     width: 100%;
     accent-color: var(--acc);
+  }
+
+  /* ── Settings → API keys ──
+     One bordered list; each row is a fixed-height line plus an optional
+     inline panel (connect form / remove confirmation) indented 66px so it
+     lines up with the provider name. */
+  .ak-pill {
+    height: 28px;
+    padding: 0 11px;
+    border: 1px solid var(--line2);
+    border-radius: 14px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: var(--weight-medium);
+    color: var(--tx2);
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  .ak-pill[data-active] {
+    border-color: var(--tx);
+    background: var(--tx);
+    color: var(--bg);
+  }
+
+  .ak-list {
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surf);
+  }
+
+  .ak-row {
+    position: relative;
+  }
+
+  .ak-row + .ak-row {
+    border-top: 1px solid var(--line);
+  }
+
+  .ak-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    min-height: 44px;
+    padding: 14px 16px;
+  }
+
+  .ak-badge {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--chip);
+    font: 500 12px var(--font-mono);
+    color: var(--tx2);
+  }
+
+  /* Right-hand controls wrap below the name as one group on narrow rows. */
+  .ak-actions {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-left: auto;
+  }
+
+  .ak-stages {
+    font: 400 11px var(--font-mono);
+    letter-spacing: 0.04em;
+    color: var(--mut);
+  }
+
+  .ak-outline {
+    flex-shrink: 0;
+    height: 32px;
+    padding: 0 14px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: var(--tx);
+    cursor: pointer;
+  }
+
+  .ak-outline:hover {
+    background: var(--hov);
+  }
+
+  .ak-icon {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--mut);
+    cursor: pointer;
+  }
+
+  .ak-icon:hover,
+  .ak-icon[aria-expanded='true'] {
+    background: var(--sel);
+    color: var(--tx);
+  }
+
+  .ak-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 0 16px 16px 66px;
+  }
+
+  .ak-input {
+    box-sizing: border-box;
+    width: 100%;
+    height: 36px;
+    padding: 0 40px 0 12px;
+    border: 1px solid var(--line2);
+    border-radius: 8px;
+    background: var(--bg);
+    font: 400 13px var(--font-mono);
+    color: var(--tx);
+    outline: none;
+  }
+
+  .ak-input:focus-visible {
+    border-color: var(--tx);
+  }
+
+  .ak-input[aria-invalid='true'] {
+    border-color: var(--bad);
+  }
+
+  .ak-save {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border: 1px solid var(--tx);
+    border-radius: 8px;
+    background: var(--tx);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: var(--bg);
+    cursor: pointer;
+  }
+
+  .ak-save:disabled {
+    border-color: var(--line2);
+    background: var(--chip);
+    color: var(--faint);
+    cursor: default;
+  }
+
+  .ak-save[data-busy] {
+    border-color: var(--tx);
+    background: var(--tx);
+    color: var(--bg);
+  }
+
+  .ak-confirm {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin: 0 16px 16px 66px;
+    padding: 12px 14px;
+    border-radius: 8px;
+    background: var(--bad-bg);
+    font-size: 13px;
+    color: var(--tx2);
+  }
+
+  .ak-danger {
+    height: 32px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: 8px;
+    background: var(--bad);
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: #fff;
+    cursor: pointer;
+  }
+
+  /* Narrow screens: panels stop indenting so the input keeps its width. */
+  @media (max-width: 560px) {
+    .ak-panel {
+      padding-left: 16px;
+    }
+
+    .ak-confirm {
+      margin-left: 16px;
+    }
   }
 
   /* Analytics / Dashboard card grid. */

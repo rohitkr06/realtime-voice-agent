@@ -23,7 +23,8 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 | 14 | Backend Dockerfile, built in CI | D3 | S | ✅ 2026-09-23 (web image open) |
 | 15 | Boot-time sweep of stale `in_progress` call records | R4 | S | open |
 | 16 | Voice console: error if the agent hasn't joined within N seconds | R3 | S | open |
-| 17 | Characterization tests for the turn loop (fake STT/LLM/TTS) | D1 | M | open |
+| 17 | Characterization tests for the turn loop (fake STT/LLM/TTS) | D1 | M | ✅ 2026-09-27 (`voice-agent.service.spec.ts`) |
+| 18 | Hold the turn open on an unfinished sentence (hanging-word check) | L3 | S | ✅ 2026-09-27, semantic model still open |
 
 ## Phase 2: production operations
 

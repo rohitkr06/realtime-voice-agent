@@ -19,16 +19,34 @@ const BACKCHANNEL_WORDS = new Set([
   'uh-huh',
   'ah',
   'oh',
+  // Hindi / Hinglish, romanised and Devanagari
+  'haan',
+  'han',
+  'ha',
+  'haa',
+  'ji',
+  'achha',
+  'accha',
+  'acha',
+  'theek',
+  'हाँ',
+  'हां',
+  'हा',
+  'जी',
+  'हम्म',
+  'अच्छा',
+  'ओके',
 ]);
 
 /**
  * Returns true if transcript has at least one content word
- * (not only backchannel / filler words).
+ * (not only backchannel / filler words). Any script: stripping to a–z used
+ * to erase Devanagari entirely, so Hindi speech never counted as words.
  */
 export function hasContentWord(transcript: string): boolean {
   const words = transcript
     .toLowerCase()
-    .replace(/[^a-z0-9'\s-]/g, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}'\s-]/gu, ' ')
     .split(/\s+/)
     .filter(Boolean);
 

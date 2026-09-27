@@ -15,6 +15,7 @@ import {
   Phone,
   PanelLeft,
   MoreHorizontal,
+  Settings,
 } from 'lucide-react';
 import { useTheme } from '@/components/ThemeProvider';
 import { useVoiceStore } from '@/features/voice/state/voice.store';
@@ -357,7 +358,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ))}
         </nav>
 
-        <div className="mt-auto">
+        <div className="mt-auto flex flex-col gap-1.5">
+          <NavItem href="/settings" icon={Settings} label="Settings" rail={rail} />
           <ProfileMenu rail={rail} />
         </div>
       </motion.aside>

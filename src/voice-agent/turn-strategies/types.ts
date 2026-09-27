@@ -16,6 +16,8 @@ export interface TurnStopScheduler {
 export interface TurnStopContext {
   /** The configured fallback silence window for this call. */
   silenceMs: number;
+  /** What the caller has said in this turn so far (committed + in-flight). */
+  pendingTranscript(): string;
   scheduler: TurnStopScheduler;
   /**
    * Called by a strategy the moment it has high enough confidence the turn

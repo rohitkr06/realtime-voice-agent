@@ -1,0 +1,431 @@
+/**
+ * Characterization tests for the call pipeline.
+ *
+ * VoiceAgentService is ~2k lines of timing-sensitive orchestration; before
+ * this suite every behaviour below was verified only on live calls. Network
+ * edges are faked (STT, TTS, LiveKit, the LLM orchestrator, call logs); the
+ * pure collaborators are real (turn detection, barge-in policy, performance,
+ * cost, guardrails). Jest's modern fake timers drive the clock, so "the audio
+ * finished playing" and "250 ms confirm window" are exact and instant.
+ *
+ * Fake TTS: every sentence is exactly 1 s of 24 kHz PCM, delivered in one
+ * chunk, with no word timestamps (captions reveal a sentence at a time).
+ */
+import { ConfigService } from '@nestjs/config';
+import { VoiceAgentService } from './voice-agent.service';
+import { TurnDetectionService } from './turn-detection.service';
+import { SessionConcurrencyService } from './session-concurrency.service';
+import { AudioGateService } from './audio-gate.service';
+import { PerformanceService } from '../performance/performance.service';
+import { CostService } from '../cost/cost.service';
+import { GuardrailService } from '../orchestration/guardrail.service';
+import type { SttEvent } from '../common/types/stt.types';
+import type { AgentConfig } from '../common/types/voice-agent.types';
+import type { OrchestrationTurnInput } from '../orchestration/interfaces/orchestration.types';
+
+const ONE_SECOND_OF_AUDIO = 24000 * 2;
+
+const abortError = () => new DOMException('Aborted', 'AbortError');
+
+interface Caption {
+  role: 'user' | 'assistant';
+  text: string;
+  isFinal: boolean;
+  at: number;
+}
+
+interface Reply {
+  text: string;
+  endCall?: boolean;
+}
+
+function harness(config: Record<string, unknown> = {}) {
+  const settings: Record<string, unknown> = {
+    'providers.stt': 'deepgram',
+    'providers.llm': 'openai',
+    'providers.tts': 'openai',
+    'deepgram.apiKey': 'dg',
+    'openai.apiKey': 'oa',
+    'bargeIn.enabled': true,
+    'bargeIn.minVoiceMs': 300,
+    'bargeIn.startHoldoffMs': 400,
+    'bargeIn.backoffMs': 700,
+    'noiseGate.enabled': false,
+    'call.maxDurationMs': 0,
+    'providers.llmFallback': '',
+    ...config,
+  };
+  const configService = {
+    get: (key: string) => settings[key],
+  } as unknown as ConfigService;
+
+  // ── STT ──
+  let emitStt: ((e: SttEvent) => void) | undefined;
+  const stt = {
+    transcribeStream: jest.fn(() => ({
+      onEvent: (cb: (e: SttEvent) => void) => {
+        emitStt = cb;
+      },
+      onFatalError: () => undefined,
+      writeAudio: () => undefined,
+      end: async () => undefined,
+    })),
+  };
+
+  // ── TTS: 1 s per sentence ──
+  const spoken: string[] = [];
+  const tts = {
+    getAvailableProviders: () => ['openai'],
+    synthesizeSpeech: jest.fn(
+      async (
+        req: { text: string },
+        _provider: string,
+        _key: string,
+        signal: AbortSignal | undefined,
+        onChunk?: (b: Buffer) => void,
+      ) => {
+        if (signal?.aborted) throw abortError();
+        spoken.push(req.text);
+        const audio = Buffer.alloc(ONE_SECOND_OF_AUDIO);
+        await Promise.resolve();
+        onChunk?.(audio);
+        return { audio, format: 'pcm', sampleRate: 24000, durationMs: 1000 };
+      },
+    ),
+  };
+
+  // ── LiveKit ──
+  const captions: Caption[] = [];
+  let listenerReady: (() => void) | undefined;
+  const rtc = {
+    connectAgent: jest.fn(
+      async (
+        _room: string,
+        _id: string,
+        _onAudio: unknown,
+        onReady: () => void,
+      ) => {
+        listenerReady = onReady;
+      },
+    ),
+    publishLiveTranscript: jest.fn(
+      async (_room: string, p: Omit<Caption, 'at'>) => {
+        captions.push({ ...p, at: Date.now() });
+      },
+    ),
+    publishLiveEvent: jest.fn(async () => undefined),
+    setAgentState: jest.fn(async () => undefined),
+    enqueuePcm: jest.fn(async () => undefined),
+    publishPcm: jest.fn(async () => 'completed'),
+    stopPlayback: jest.fn(),
+    cancelAssistantCaption: jest.fn(),
+    streamAssistantCaption: jest.fn(async () => undefined),
+    disconnect: jest.fn(async () => undefined),
+  };
+
+  // ── LLM orchestration: scripted replies, streamed sentence by sentence ──
+  const turns: OrchestrationTurnInput[] = [];
+  let respond: (
+    input: OrchestrationTurnInput,
+    signal?: AbortSignal,
+  ) => Promise<Reply> = async () => ({ text: 'Sure.' });
+  const orchestrator = {
+    handleUserTurn: jest.fn(
+      async (
+        input: OrchestrationTurnInput,
+        hooks: { onAssistantTextChunk?: (d: string) => void } | undefined,
+        signal?: AbortSignal,
+      ) => {
+        turns.push(input);
+        const reply = await respond(input, signal);
+        if (signal?.aborted) throw abortError();
+        for (const piece of reply.text.split(/(?<=[.!?])\s+/)) {
+          hooks?.onAssistantTextChunk?.(`${piece} `);
+        }
+        return {
+          speakableText: reply.text,
+          toolCallsExecuted: reply.endCall ? ['end_call'] : [],
+          finishReason: 'stop',
+          shouldEndCall: reply.endCall,
+        };
+      },
+    ),
+    recordAgentUtterance: jest.fn(async () => undefined),
+    releaseCall: jest.fn(),
+  };
+
+  const callLogs = {
+    initCall: jest.fn(async () => undefined),
+    appendLog: jest.fn(async () => undefined),
+    finalizeCall: jest.fn(async () => undefined),
+    setParticipantId: jest.fn(async () => undefined),
+    updateLatencyMetrics: jest.fn(async () => undefined),
+  };
+
+  const service = new VoiceAgentService(
+    configService,
+    stt as any,
+    tts as any,
+    callLogs as any,
+    { analyze: async () => undefined } as any,
+    new PerformanceService(),
+    new CostService(),
+    new TurnDetectionService(),
+    new SessionConcurrencyService(configService),
+    new AudioGateService(),
+    rtc as any,
+    orchestrator as any,
+    { release: async () => undefined } as any,
+    { resolve: async (partial: AgentConfig) => ({ ...partial }) } as any,
+    { startRecording: () => undefined, stopRecording: async () => null } as any,
+    new GuardrailService({} as any),
+  );
+
+  const stt$ = (event: Partial<SttEvent> & { type: SttEvent['type'] }) =>
+    emitStt!({
+      timestamp: Date.now(),
+      isFinal: event.type === 'final',
+      ...event,
+    });
+
+  return {
+    service,
+    tts,
+    rtc,
+    orchestrator,
+    spoken,
+    captions,
+    turns,
+    reply: (fn: typeof respond) => {
+      respond = fn;
+    },
+    /** Let every due timer and pending promise run for `ms` of fake time. */
+    advance: (ms: number) => jest.advanceTimersByTimeAsync(ms),
+    async start(agentConfig: AgentConfig = { greeting: '' }) {
+      await service.startSession('room-1', 'call-1', 'owner-1', agentConfig);
+    },
+    listenerReady: () => listenerReady!(),
+    stt: stt$,
+    /** A complete caller utterance as Deepgram reports it. */
+    say(text: string) {
+      stt$({ type: 'speech_start' });
+      stt$({ type: 'interim', transcript: text });
+      stt$({ type: 'final', transcript: text });
+      stt$({ type: 'speech_end' });
+    },
+  };
+}
+
+/** A reply the test resolves by hand; rejects like a real fetch when aborted. */
+function heldReply() {
+  let resolve!: (r: Reply) => void;
+  const make = (signal?: AbortSignal) =>
+    new Promise<Reply>((res, rej) => {
+      resolve = res;
+      signal?.addEventListener('abort', () => rej(abortError()), {
+        once: true,
+      });
+    });
+  return { make, resolve: (r: Reply) => resolve(r) };
+}
+
+describe('VoiceAgentService call pipeline', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: 1_000_000 });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('speaks the greeting once the caller can hear it, and records it in history', async () => {
+    const h = harness();
+    await h.start({ greeting: 'Namaste! How can I help?' });
+    expect(h.spoken).toEqual([]); // nothing until the caller is subscribed
+
+    h.listenerReady();
+    await h.advance(10);
+
+    expect(h.spoken).toEqual(['Namaste! How can I help?']);
+    expect(h.orchestrator.recordAgentUtterance).toHaveBeenCalledWith(
+      expect.objectContaining({ callId: 'call-1' }),
+      'Namaste! How can I help?',
+      expect.any(Number),
+    );
+  });
+
+  it('closes a multi-sentence reply as ONE caption line, after it finishes playing', async () => {
+    const h = harness();
+    await h.start();
+    h.reply(async () => ({ text: 'Hello there. How are you today?' }));
+
+    h.say('hi');
+    await h.advance(5000);
+
+    const agent = h.captions.filter((c) => c.role === 'assistant');
+    const finals = agent.filter((c) => c.isFinal);
+    expect(finals).toHaveLength(1);
+    expect(finals[0].text).toBe('Hello there. How are you today?');
+    // Nothing after the final — an interim there opens a duplicate line.
+    expect(agent[agent.length - 1].isFinal).toBe(true);
+    // Two 1 s sentences: the line closes once they have played, not when queued.
+    expect(finals[0].at - agent[0].at).toBeGreaterThanOrEqual(2000);
+  });
+
+  it('answers the whole sentence when the caller resumes after a mid-sentence pause', async () => {
+    const h = harness();
+    await h.start();
+    const first = heldReply();
+    let call = 0;
+    h.reply((_input, signal) =>
+      ++call === 1
+        ? first.make(signal)
+        : Promise.resolve({ text: 'Achha, bilkul!' }),
+    );
+
+    // Looks finished (no hanging word), so it is committed after 250 ms —
+    // the case the cancel-and-carry-over path exists for.
+    h.say('main soch raha tha');
+    await h.advance(300); // past the 250 ms confirm: the fragment is a committed turn
+    expect(h.turns[0].userUtterance).toBe('main soch raha tha');
+
+    // The LLM is still thinking; the caller carries on before anything is said.
+    h.stt({ type: 'speech_start' });
+    h.stt({ type: 'interim', transcript: 'saath mein' });
+    await h.advance(10);
+    h.stt({ type: 'final', transcript: 'saath mein soenge' });
+    h.stt({ type: 'speech_end' });
+    await h.advance(3000);
+
+    expect(h.turns).toHaveLength(2);
+    expect(h.turns[1].userUtterance).toBe(
+      'main soch raha tha saath mein soenge',
+    );
+    // The half-sentence turn heard no reply, so it is dropped from history.
+    expect(h.turns[1].reconcilePrevious).toMatchObject({
+      dropTurn: true,
+      heard: '',
+    });
+    expect(h.spoken).toEqual(['Achha, bilkul!']);
+  });
+
+  it('cancels a speculative turn when the caller keeps talking inside the confirm window', async () => {
+    const h = harness();
+    await h.start();
+    const first = heldReply();
+    let call = 0;
+    h.reply((_input, signal) =>
+      ++call === 1 ? first.make(signal) : Promise.resolve({ text: 'Got it.' }),
+    );
+
+    h.say('my phone number');
+    await h.advance(100); // speculative run started, not yet confirmed
+    h.stt({ type: 'speech_start' });
+    h.stt({ type: 'interim', transcript: 'five five five' });
+    await h.advance(10);
+    h.stt({ type: 'final', transcript: 'five five five one two' });
+    h.stt({ type: 'speech_end' });
+    await h.advance(3000);
+
+    expect(h.turns[h.turns.length - 1].userUtterance).toBe(
+      'my phone number five five five one two',
+    );
+    expect(h.spoken).toEqual(['Got it.']);
+  });
+
+  it('keeps listening through a pause after an unfinished sentence instead of answering half of it', async () => {
+    const h = harness();
+    await h.start();
+    h.reply(async () => ({ text: 'Haan, bilkul.' }));
+
+    h.say('मैं तो सोच रहा था कि');
+    await h.advance(1000); // well past the 250 ms confirm
+    expect(h.turns).toHaveLength(0); // no reply, not even a speculative one
+
+    h.say('साथ में सोएंगे');
+    await h.advance(3000);
+
+    expect(h.turns.map((t) => t.userUtterance)).toEqual([
+      'मैं तो सोच रहा था कि साथ में सोएंगे',
+    ]);
+  });
+
+  it('still answers a finished sentence at the fast confirm', async () => {
+    const h = harness();
+    await h.start();
+
+    h.say('What time do you open?');
+    await h.advance(300);
+
+    expect(h.turns).toHaveLength(1);
+  });
+
+  it('on barge-in, tells the next turn exactly what the caller heard', async () => {
+    const h = harness();
+    await h.start();
+    h.reply(async () => ({ text: 'We open at nine. We close at five.' }));
+
+    h.say('what are your hours');
+    await h.advance(500); // first sentence playing, past the 400 ms start holdoff
+    h.stt({ type: 'speech_start' });
+    h.stt({ type: 'interim', transcript: 'wait what about sunday' });
+    await h.advance(10);
+
+    expect(h.rtc.stopPlayback).toHaveBeenCalled();
+
+    h.reply(async () => ({ text: 'Closed on Sundays.' }));
+    h.stt({ type: 'final', transcript: 'wait what about sunday' });
+    h.stt({ type: 'speech_end' });
+    await h.advance(3000);
+
+    const next = h.turns[h.turns.length - 1];
+    expect(next.userUtterance).toBe('wait what about sunday');
+    expect(next.reconcilePrevious).toMatchObject({
+      heard: 'We open at nine.',
+      dropTurn: false,
+    });
+  });
+
+  it('lets the goodbye finish playing before end_call hangs up', async () => {
+    const h = harness();
+    await h.start();
+    h.reply(async () => ({
+      text: 'Thanks for calling. Goodbye!',
+      endCall: true,
+    }));
+
+    h.say('that is all');
+    await h.advance(500);
+    expect(h.rtc.disconnect).not.toHaveBeenCalled(); // 2 s of goodbye still playing
+
+    await h.advance(3000);
+    expect(h.rtc.disconnect).toHaveBeenCalled();
+  });
+
+  it('locks mature mode to minor-safe for the rest of the call once the caller says they are under 18', async () => {
+    const h = harness();
+    await h.start({ greeting: '', matureContent: true });
+
+    for (const line of ['hello there', "I'm 16", 'so what now']) {
+      h.say(line);
+      await h.advance(3000);
+    }
+
+    expect(h.turns.map((t) => t.contentMode)).toEqual([
+      'mature',
+      'minor_safe',
+      'minor_safe',
+    ]);
+  });
+
+  it('never sends an emoji-only sentence to TTS, and strips emoji from the rest', async () => {
+    const h = harness();
+    await h.start();
+    h.reply(async () => ({ text: 'Sure thing 😊! 💋' }));
+
+    h.say('can you help');
+    await h.advance(3000);
+
+    expect(h.spoken).toEqual(['Sure thing!']);
+  });
+});
