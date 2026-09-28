@@ -1904,6 +1904,17 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     let firstContentSeen = false;
     let ttsChain: Promise<'completed' | 'interrupted' | 'skipped'> =
       Promise.resolve('skipped');
+    // The chain is only awaited if the turn reaches the final-TTS step. A turn
+    // that ends early (barge-in aborts the LLM mid-stream) leaves it
+    // unawaited, and a sentence rejecting with AbortError then becomes an
+    // unhandled rejection, which kills the process and every live call.
+    // Marking each link handled keeps the error for `await ttsChain`.
+    const queueSpeech = (
+      step: () => Promise<'completed' | 'interrupted' | 'skipped'>,
+    ) => {
+      ttsChain = ttsChain.then(step);
+      ttsChain.catch(() => undefined);
+    };
 
     // Caption reveal is per-WORD, scheduled to fire at the exact moment
     // that word's audio is actually due to play — not per-sentence, and
@@ -2009,7 +2020,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         // time-to-first-audio is preserved, exactly as before. Its anchor
         // is the real moment its first audio byte reaches the room — this
         // also seeds the virtual clock every later sentence anchors off of.
-        ttsChain = ttsChain.then(async () => {
+        queueSpeech(async () => {
           if (generationId !== context.responseGenerationId) {
             return 'interrupted' as const;
           }
@@ -2044,7 +2055,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       // the time a sentence's turn to play arrives, it's usually already
       // downloaded and plays with near-zero added latency.
       const prefetch = this.prefetchSpeech(text, agentConfig.voice?.provider, generationId, context);
-      ttsChain = ttsChain.then(async () => {
+      queueSpeech(async () => {
         if (generationId !== context.responseGenerationId) {
           return 'interrupted' as const;
         }
@@ -2135,6 +2146,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
             toolNames,
             generationId,
           );
+          // Unawaited if the turn aborts first; see queueSpeech.
+          fillerPlayback.catch(() => undefined);
         },
         onToolEvent: (event) => {
           void this.livekitRtcService.publishLiveEvent(roomName, {
