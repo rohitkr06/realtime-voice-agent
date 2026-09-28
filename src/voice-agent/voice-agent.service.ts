@@ -27,8 +27,11 @@ import { TtsRequest, TtsResult, TtsWordTimestamp } from '../common/types/tts.typ
 import {
   DEFAULT_LANGUAGE,
   DEFAULT_TTS_PROVIDER,
-  languageName,
+  deepgramModelFor,
   reconcileVoiceConfig,
+  replyLanguageInstruction,
+  sttLanguageFor,
+  voiceLanguage,
 } from '../tts/voice-catalog';
 import { SentenceCaptionScheduler } from './caption-scheduler';
 import { toSpeakableText } from '../tts/speakable-text';
@@ -193,7 +196,7 @@ function ttsVoiceParams(config: AgentConfig): Partial<TtsRequest> {
     model: config.voice?.model,
     speed: config.voice?.speed,
     options: config.voice?.options,
-    language: config.language,
+    language: voiceLanguage(config.language),
   };
 }
 
@@ -309,8 +312,14 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     if (config.language && config.language !== DEFAULT_LANGUAGE) {
       config.systemPrompt = [
         config.systemPrompt ?? DEFAULT_AGENT_CONFIG.systemPrompt,
-        `\nAlways reply in ${languageName(config.language)}, whatever language the caller uses.`,
+        `\n${replyLanguageInstruction(config.language)}`,
       ].join('\n');
+    }
+    // Resolved once so the stream, cost and call record agree on the model:
+    // the agent's choice if it transcribes the language, else nova-3 for the
+    // languages only it has.
+    if (config.sttProvider === 'deepgram') {
+      config.sttModel = deepgramModelFor(config.sttModel, config.language);
     }
 
     const providerKeys = this.accountService
@@ -343,7 +352,14 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
 
     // Register the STT provider so streaming audio can be priced at finalize
     // (Deepgram reports no per-request usage — we bill the call duration).
-    this.costService.setSttProvider(callId, config.sttProvider);
+    // provider:model[:multi], so nova-3 and code-switching are costed as such.
+    const multilingual = sttLanguageFor(config.sttProvider, config.language) === 'multi';
+    this.costService.setSttProvider(
+      callId,
+      config.sttModel
+        ? `${config.sttProvider}:${config.sttModel}${multilingual ? ':multi' : ''}`
+        : config.sttProvider,
+    );
 
     const now = Date.now();
     const session: VoiceAgentSession = {
@@ -809,7 +825,9 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         callId,
         roomName,
         participantId: context.session.participantId ?? 'pending-participant',
-        language: config.language,
+        // Hinglish is Deepgram's code-switching mode ('multi').
+        language: sttLanguageFor(config.sttProvider, config.language),
+        model: config.sttModel,
         sampleRate: 16000,
         keywords: config.sttKeywords,
       },

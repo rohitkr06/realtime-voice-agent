@@ -49,6 +49,7 @@ export const agentSchema = z.object({
   matureContent: z.boolean().optional(),
   llmTemperature: z.number().nullish(),
   sttKeywords: z.array(z.string()).optional(),
+  sttModel: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -88,7 +89,9 @@ const stageProviderSchema = z.object({
   pricePerMin: z.number().nullable().optional(),
   streaming: z.boolean().optional(),
   keyProvider: z.string().optional(),
-  models: z.array(z.object({ id: z.string(), label: z.string() })).optional(),
+  models: z
+    .array(z.object({ id: z.string(), label: z.string(), languages: z.array(z.string()).optional() }))
+    .optional(),
   /** null = language-agnostic (LLM); ['*'] = any language. */
   languages: z.array(z.string()).nullable().optional(),
   /** Which per-agent knobs this provider honours; the Voice tab only shows those. */
@@ -255,6 +258,7 @@ export async function updateAgent(
     /** null clears back to the provider default. */
     llmTemperature?: number | null;
     sttKeywords?: string[];
+    sttModel?: string;
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

@@ -148,6 +148,12 @@ export class CreateAgentDto {
   @MaxLength(60, { each: true })
   sttKeywords?: string[];
 
+  /** Deepgram model id (nova-2 / nova-3). Unknown ids fall back per language at call time. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  sttModel?: string;
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -241,6 +247,12 @@ export class UpdateAgentDto {
   @IsString({ each: true })
   @MaxLength(60, { each: true })
   sttKeywords?: string[];
+
+  /** Deepgram model id (nova-2 / nova-3). Unknown ids fall back per language at call time. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  sttModel?: string;
 
   /**
    * E.164 phone number to assign to this agent.

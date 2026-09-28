@@ -63,6 +63,8 @@ export interface AgentConfig {
   llmTemperature?: number;
   /** Terms the STT should boost, from the stored agent. */
   sttKeywords?: string[];
+  /** STT model from the stored agent; resolved per language at session start. */
+  sttModel?: string;
 }
 
 export interface VoiceAgentSession {

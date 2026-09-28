@@ -70,10 +70,11 @@ In rough order of customer demand:
 5. **Knowledge base / RAG:** document upload, chunk + embed, retrieval as a tool with a latency budget.
 6. **Structured post-call extraction** + success criteria. **Eval / simulation harness** (scripted caller → scored transcript).
 7. **Agent versioning** (draft / publish / rollback).
-8. **Indian-language STT:** Rumik Mulberry 1.6 can *speak* 22 Indian languages, but the agent
-   language list (which also drives STT) only offers English and Hindi among them, because Deepgram
-   `nova-2` doesn't transcribe the rest. Add an Indic-capable STT (e.g. Deepgram `nova-3`/`multi` for
-   Hinglish, Sarvam, or AI4Bharat) and widen `LANGUAGES`. The catalog already declares the codes.
+8. **Indian-language STT:** ✅ 2026-09-27. Deepgram `nova-3` is selectable per agent, and
+   `LANGUAGES` now includes Bengali, Tamil, Telugu, Marathi, Gujarati, Kannada, Punjabi, Urdu,
+   Assamese, Nepali and Hinglish (code-switching). *Still open:* Malayalam and Odia (no Deepgram
+   model; needs e.g. Sarvam or AI4Bharat STT). PyAI Hear's real language coverage isn't verified.
+   Hindi-only words in the "unfinished sentence" check don't cover the other Indian languages yet.
    Also: switch Rumik to its websocket session (`/v1/tts/ws-connect`) for token-level streaming,
    read `X-Usage-Cost-Nanos` for exact cost, and let the LLM emit Muga `[tone]`/`<laugh>` tags
    (stripped from captions and from other providers).

@@ -62,6 +62,7 @@ export class AgentToolResolverService {
       // Server-side only, like matureContent: never taken from the request.
       llmTemperature: resolved.llmTemperature,
       sttKeywords: resolved.sttKeywords,
+      sttModel: resolved.sttModel,
       enabledTools,
       toolConfigs,
     };

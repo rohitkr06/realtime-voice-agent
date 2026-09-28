@@ -60,6 +60,8 @@ export interface AgentDraft {
   llmTemperature: string;
   /** Comma-separated STT boost terms. */
   sttKeywords: string;
+  /** STT model id; '' = the cheapest model that transcribes the language. */
+  sttModel: string;
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -78,6 +80,7 @@ const EMPTY_DRAFT: AgentDraft = {
   matureContent: false,
   llmTemperature: '',
   sttKeywords: '',
+  sttModel: '',
 };
 
 function draftFromAgent(agent: Agent): AgentDraft {
@@ -98,6 +101,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
     matureContent: agent.matureContent === true,
     llmTemperature: agent.llmTemperature != null ? String(agent.llmTemperature) : '',
     sttKeywords: (agent.sttKeywords ?? []).join(', '),
+    sttModel: agent.sttModel ?? '',
   };
 }
 
@@ -285,6 +289,7 @@ export function useAgentConfig(agentId: string) {
           .split(',')
           .map((t) => t.trim())
           .filter(Boolean),
+        sttModel: draft.sttModel || undefined,
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({
