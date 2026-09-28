@@ -15,7 +15,11 @@ import {
 } from '@/lib/api/agents';
 import { fetchKeys, type KeysResponse } from '@/lib/api/account';
 import {
+  COST_ESTIMATE_BASIS,
   HINGLISH,
+  estimateCostPerMin,
+  formatEstimateTotal,
+  formatUsdPerMin,
   getTtsProvider,
   languageLabel,
   modelsFor,
@@ -148,9 +152,10 @@ export function VoiceTab({
   const strip = STAGES.map((s) => ({ ...s, provider: effective(s.id) }));
   const known = strip.filter((s) => s.provider?.latencyMs !== undefined);
   const totalMs = known.reduce((sum, s) => sum + (s.provider?.latencyMs ?? 0), 0);
-  const priced = strip.filter((s) => typeof s.provider?.pricePerMin === 'number');
-  const totalPrice = priced.reduce((sum, s) => sum + (s.provider?.pricePerMin ?? 0), 0);
-  const unpriced = strip.filter((s) => s.provider && s.provider.pricePerMin === null).map((s) => s.code);
+  const cost = estimateCostPerMin(catalog, {
+    ...draft,
+    ttsProvider: draft.voice.provider,
+  });
 
   return (
     <div className="flex flex-col gap-5">
@@ -237,9 +242,16 @@ export function VoiceTab({
             );
           })}
         </div>
-        <p className="vp-mono-faint mt-2 text-[12px]">
-          Est. first response ~{totalMs} ms · ${Math.round(totalPrice * 10_000) / 10_000}/min
-          {unpriced.length > 0 && ` + ${unpriced.join(', ')} usage`}
+        <p className="vp-mono-faint mt-2 flex flex-wrap items-center gap-x-1.5 text-[12px]">
+          <span>Est. first response ~{totalMs} ms</span>
+          <span aria-hidden="true">·</span>
+          <span title={COST_ESTIMATE_BASIS}>
+            {formatEstimateTotal(cost)} (STT {formatUsdPerMin(cost.stt)} · LLM{' '}
+            {formatUsdPerMin(cost.llm)} · TTS {formatUsdPerMin(cost.tts)})
+          </span>
+          <Info size={12} strokeWidth={2} aria-label={COST_ESTIMATE_BASIS} role="img">
+            <title>{COST_ESTIMATE_BASIS}</title>
+          </Info>
         </p>
       </div>
 

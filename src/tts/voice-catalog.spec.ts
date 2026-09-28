@@ -155,9 +155,18 @@ describe('provider registry metadata', () => {
   });
 
   it('derives prices from the cost table, null where no rate is published', () => {
-    expect(getProviderEntry('openai')?.pricePerMin).toBe(0.0135); // $15 / 1M chars × 900 chars/min
+    // $15 / 1M chars × 450 agent chars/min
+    expect(getProviderEntry('openai')?.pricePerMin).toBeCloseTo(0.0068, 4);
     expect(getProviderEntry('rumik')?.pricePerMin).toBeNull();
-    expect(STT_PROVIDERS.find((p) => p.id === 'deepgram')?.pricePerMin).toBe(0.0043);
-    expect(LLM_PROVIDERS.every((p) => p.pricePerMin === null)).toBe(true);
+    const deepgram = STT_PROVIDERS.find((p) => p.id === 'deepgram')!;
+    expect(deepgram.pricePerMin).toBe(0.0043);
+    expect(deepgram.models.find((m) => m.id === 'nova-3')).toMatchObject({
+      pricePerMin: 0.0077,
+      pricePerMinByLanguage: { hinglish: 0.0092 },
+    });
+    for (const p of LLM_PROVIDERS) {
+      expect(p.pricePerMin).not.toBeNull();
+      expect(p.promptPricePerMinPer1kTokens).not.toBeNull();
+    }
   });
 });
