@@ -8,6 +8,7 @@
 // reads an empty process.env everywhere except the one array
 // (AppModule's own) that happens to list ConfigModule.forRoot() before it.
 import 'dotenv/config';
+import { Agent, setGlobalDispatcher } from 'undici';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
@@ -38,6 +39,15 @@ function assertSafePersistenceMode(logger: Logger): void {
       'API route is public. Local development only.',
   );
 }
+
+/**
+ * fetch() (every LLM and HTTP TTS request) drops an idle connection after
+ * 4 s by default. A caller's turn is usually longer than that, so each turn
+ * paid a fresh TCP + TLS handshake to the LLM (measured ~30–120 ms).
+ * 30 s spans a turn; a server closing the socket first is covered by
+ * fetchWithRetry's one retry on a network error.
+ */
+setGlobalDispatcher(new Agent({ keepAliveTimeout: 30_000 }));
 
 async function bootstrap() {
   const logger = new Logger('Bootstrap');

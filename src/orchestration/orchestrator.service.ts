@@ -165,6 +165,11 @@ export class OrchestratorService {
       llmProvider: input.llmProvider,
       disallowedTopics: input.disallowedTopics,
     });
+    // In front of the LLM request: a database read on the call's first turn,
+    // memory after that (see ConversationStateService).
+    this.logger.log(
+      `[${input.callId}] Conversation state ready in ${Date.now() - startedAt}ms`,
+    );
 
     // Only if that turn actually committed: one superseded while it was still
     // queued behind the lock never wrote anything, and "fixing" the turn

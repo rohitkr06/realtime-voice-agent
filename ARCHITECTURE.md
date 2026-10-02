@@ -108,7 +108,7 @@ mic PCM (16 kHz) ─► AudioGate (RMS noise gate) ─► STT WebSocket
                               runUserTurn → processUserUtterance (generationId++)
                                                      ▼
           OrchestratorService.handleUserTurn
-            conversation state (Mongo) → PromptBuilder → LLM (streaming)
+            conversation state (memory) → PromptBuilder → LLM (streaming)
               ├─ text deltas ─► SentenceChunker ─► speakChunk()   (sentence 1 streams live,
               │                                                    sentences 2+ prefetched)
               └─ tool calls ─► filler speech + ToolExecution (parallel) → loop (≤3 rounds)
@@ -139,7 +139,8 @@ Key mechanisms, all in [src/voice-agent/voice-agent.service.ts](src/voice-agent/
   it's cancelled and dropped from history.
 - **One turn at a time, per call, in the orchestrator.** `handleUserTurn` chains turns per `callId`.
   Each turn loads and saves the whole conversation state, so without this an aborted turn's late
-  save could overwrite its successor.
+  save could overwrite its successor. That same guarantee lets `ConversationStateService` serve a
+  live call's state from memory: Mongo is read on the first turn and written behind, in order.
 - **History matches what was heard.** When a turn is aborted (barge-in, supersede), its abort
   listener records the revealed caption words as `pendingReconcile`. The next turn rewrites the
   committed reply to those words plus `[interrupted by caller]`
@@ -188,8 +189,10 @@ Key mechanisms, all in [src/voice-agent/voice-agent.service.ts](src/voice-agent/
 - `agent_playback_start` is when the first TTS chunk is **handed to** LiveKit, not when it is heard.
   Add WebRTC jitter buffer and network time on top.
 
-Typical per-turn cost: LLM TTFT + TTS TTFB + the confirm window (250 ms), plus one
-`conversations` read and write (`getOrCreate`) before the LLM request. Call-event logging is
+Typical per-turn cost: LLM TTFT + TTS TTFB + the confirm window (250 ms). The database is not on
+the path after the first turn (conversation state is in memory, saved behind), and HTTP
+connections to providers stay open for 30 s between turns (`setGlobalDispatcher` in `main.ts`), so
+a turn doesn't pay a new TLS handshake. Call-event logging is
 fire-and-forget and never blocks a turn: `appendLog` never rejects, and it's timestamped
 synchronously so event order survives.
 
