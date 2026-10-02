@@ -1,0 +1,51 @@
+# Single-host deployment: API (voice agent) + web dashboard behind Caddy,
+# which gets and renews the HTTPS certificate for $DOMAIN. MongoDB (Atlas) and
+# LiveKit (Cloud) are external. See docs/DEPLOY.md.
+#
+# Exactly one `api` replica: live calls, concurrency counters and free-call
+# slots live in that process's memory (KNOWN_ISSUES S1).
+
+services:
+  api:
+    build: .
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: '3000'
+    volumes:
+      - recordings:/app/recordings
+    restart: unless-stopped
+    # SIGTERM ends live calls and finalizes their records before exit.
+    stop_grace_period: 30s
+
+  web:
+    build:
+      context: ./web
+      args:
+        NEXT_PUBLIC_APP_NAME: ${APP_NAME:-Yumi}
+    environment:
+      BACKEND_URL: http://api:3000
+    depends_on:
+      - api
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2
+    ports:
+      - '80:80'
+      - '443:443'
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - api
+    restart: unless-stopped
+
+volumes:
+  recordings:
+  caddy_data:
+  caddy_config:
