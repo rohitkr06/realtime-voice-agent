@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { APP_NAME } from '@/lib/env';
 import './aria-home.css';
 
 /* Copy and data are verbatim from the design handoff
@@ -102,7 +103,7 @@ function Header() {
             <span style={{ height: 20 }} />
             <span style={{ height: 14 }} />
           </span>
-          Aria
+          {APP_NAME}
         </a>
         <nav className="nav" aria-label="Primary">
           {NAV.map((n) => (
@@ -388,7 +389,7 @@ export function AriaHome({
               </p>
               <pre className="code">
                 <span className="c-faint">const</span>
-                {' agent = aria.agents.'}
+                {` agent = ${APP_NAME.toLowerCase()}.agents.`}
                 <span className="c-amber">create</span>
                 {'({\n  voice: '}
                 <span className="c-cyan">{'"ada"'}</span>
@@ -536,7 +537,7 @@ export function AriaHome({
 
       <footer className="foot">
         <div className="foot-in">
-          <b>Aria</b>
+          <b>{APP_NAME}</b>
           <span>© 2026</span>
           <div className="foot-links">
             <a href="#">Docs</a>

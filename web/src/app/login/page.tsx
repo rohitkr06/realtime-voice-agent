@@ -4,6 +4,7 @@ import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { login } from '@/lib/api/auth';
+import { APP_NAME } from '@/lib/env';
 import '@/features/marketing/aria-home.css';
 import '@/features/marketing/aria-login.css';
 
@@ -54,7 +55,7 @@ function LoginForm() {
     <form className="lg-form" onSubmit={submit} noValidate>
       <div className="lg-head">
         <span className="eyebrow">WELCOME BACK</span>
-        <h1>Log in to Aria</h1>
+        <h1>Log in to {APP_NAME}</h1>
         <p className="lg-sub">Bring your own OpenAI, Anthropic, ElevenLabs, Cartesia, Rumik, or Deepgram key.</p>
       </div>
 
@@ -140,7 +141,7 @@ export default function LoginPage() {
               <span style={{ height: 20 }} />
               <span style={{ height: 14 }} />
             </span>
-            Aria
+            {APP_NAME}
           </Link>
 
           <main className="lg-center">
@@ -150,7 +151,7 @@ export default function LoginPage() {
           </main>
 
           <footer className="lg-foot">
-            <span>© 2026 Aria</span>
+            <span>© 2026 {APP_NAME}</span>
             <a href="#">Privacy</a>
             <a href="#">Terms</a>
             <a href="#">Status</a>

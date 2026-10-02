@@ -83,7 +83,7 @@ while `@Module` decorators are being defined.
 | Variable | Notes |
 |---|---|
 | `BACKEND_URL` | Server-side only. Base URL of the NestJS API. |
-| `NEXT_PUBLIC_APP_NAME` | Display name (default `Aria`). |
+| `NEXT_PUBLIC_APP_NAME` | Display name (default `Yumi`). |
 
 ## Hard-coded values worth knowing
 
