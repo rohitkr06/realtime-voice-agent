@@ -86,13 +86,92 @@ function covers(languages: string[], language: string | undefined): boolean {
  * without a list takes any language. Mirrors the server's deepgramModelFor,
  * which also upgrades a saved model that can't hear the language.
  */
-export function sttModelsFor(
-  models: { id: string; label: string; languages?: string[] }[],
+export function sttModelsFor<M extends { languages?: string[] }>(
+  models: M[],
   language: string | undefined,
-): { id: string; label: string }[] {
+): M[] {
   return models.filter(
     (m) => !m.languages || !language || m.languages.includes(ANY_LANGUAGE) || m.languages.includes(language),
   );
+}
+
+/** USD per call minute per stage; null = no published rate. */
+export interface CostEstimate {
+  stt: number | null;
+  llm: number | null;
+  tts: number | null;
+  /** Sum of the priced stages. */
+  total: number;
+  /** Stages left out of `total` for lack of a rate, e.g. ['TTS']. */
+  unpriced: string[];
+}
+
+/** What an estimate is based on, for the tooltip beside it. */
+export const COST_ESTIMATE_BASIS =
+  'Estimate from list prices: the agent speaks half the call, replies every ~15 s, ' +
+  'averaged over a 3-minute call. The LLM part grows with the system prompt. ' +
+  'Excludes telephony and LiveKit minutes. Actual cost is measured per call in Call logs.';
+
+/**
+ * Per-minute cost of the draft's pipeline. The server prices each option
+ * (src/cost/cost-estimate.ts holds the assumptions); this only picks the
+ * options the draft will actually run and adds the system prompt's share.
+ */
+export function estimateCostPerMin(
+  catalog: VoiceCatalog,
+  sel: {
+    sttProvider: string;
+    sttModel: string;
+    llmProvider: string;
+    ttsProvider: string;
+    language: string;
+    systemPrompt: string;
+  },
+): CostEstimate {
+  const language = sel.language || catalog.defaults.language;
+
+  const stt = catalog.stt.find((p) => p.id === (sel.sttProvider || catalog.defaults.stt)) ?? catalog.stt[0];
+  // The model the server will run: the saved one if it hears the language, else the first that does.
+  const usable = sttModelsFor(stt?.models ?? [], language);
+  const model = usable.find((m) => m.id === sel.sttModel) ?? usable[0];
+  const byLanguage = model?.pricePerMinByLanguage?.[language];
+  const sttPrice =
+    byLanguage !== undefined ? byLanguage : model?.pricePerMin !== undefined ? model.pricePerMin : stt?.pricePerMin ?? null;
+
+  const llm = catalog.llm.find((p) => p.id === (sel.llmProvider || catalog.defaults.llm)) ?? catalog.llm[0];
+  const promptTokens = sel.systemPrompt.length / 4;
+  const llmPrice =
+    llm?.pricePerMin == null
+      ? null
+      : llm.pricePerMin + (llm.promptPricePerMinPer1kTokens ?? 0) * (promptTokens / 1000);
+
+  const tts = catalog.tts.find((p) => p.id === (sel.ttsProvider || catalog.defaults.tts));
+  const ttsPrice = tts?.pricePerMin ?? null;
+
+  return {
+    stt: sttPrice,
+    llm: llmPrice,
+    tts: ttsPrice,
+    total: (sttPrice ?? 0) + (llmPrice ?? 0) + (ttsPrice ?? 0),
+    unpriced: [
+      ...(sttPrice === null ? ['STT'] : []),
+      ...(llmPrice === null ? ['LLM'] : []),
+      ...(ttsPrice === null ? ['TTS'] : []),
+    ],
+  };
+}
+
+/** `~$0.0113/min`, or `~$0.0045/min + TTS` when a stage has no rate. */
+export function formatEstimateTotal(e: CostEstimate): string {
+  const plus = e.unpriced.length ? ` + ${e.unpriced.join(', ')}` : '';
+  return `~${formatUsdPerMin(e.total)}/min${plus}`;
+}
+
+/** `$0.0123`; small but non-zero prices keep a significant digit. */
+export function formatUsdPerMin(usd: number | null): string {
+  if (usd === null) return 'not published';
+  if (usd === 0) return 'free';
+  return usd < 0.0001 ? '<$0.0001' : `$${usd.toFixed(4)}`;
 }
 
 /** Models of `provider` that can speak `language`. */

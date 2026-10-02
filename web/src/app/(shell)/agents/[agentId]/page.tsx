@@ -21,6 +21,13 @@ import {
 import { Button } from '@/components/ui/Button';
 import { Tabs, type TabDef } from '@/components/ui/Tabs';
 import { useAgentConfig } from '@/features/agents/useAgentConfig';
+import {
+  COST_ESTIMATE_BASIS,
+  estimateCostPerMin,
+  formatEstimateTotal,
+  formatUsdPerMin,
+  type CostEstimate,
+} from '@/features/agents/voice-catalog';
 import { deleteAgent } from '@/lib/api/agents';
 import { OverviewTab } from '@/features/agents/components/OverviewTab';
 import { PromptTab } from '@/features/agents/components/PromptTab';
@@ -208,6 +215,14 @@ export default function AgentDetailPage() {
             </div>
           </div>
           <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
+            {voiceCatalog && (
+              <CostPerMinute
+                estimate={estimateCostPerMin(voiceCatalog, {
+                  ...draft,
+                  ttsProvider: draft.voice.provider,
+                })}
+              />
+            )}
             <SaveState dirty={isDirty} saving={saving} savedAt={savedAt} error={error} />
             {isDirty && (
               <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
@@ -385,6 +400,25 @@ function Crumbs({ current }: { current: string }) {
         </li>
       </ol>
     </nav>
+  );
+}
+
+/**
+ * The draft's estimated cost per call minute, beside Save so the price of a
+ * change is visible before it is saved. The Voice tab shows the breakdown.
+ */
+function CostPerMinute({ estimate }: { estimate: CostEstimate }) {
+  const breakdown = `STT ${formatUsdPerMin(estimate.stt)} · LLM ${formatUsdPerMin(
+    estimate.llm,
+  )} · TTS ${formatUsdPerMin(estimate.tts)}`;
+  return (
+    <span className="chip font-mono" title={`${breakdown}\n\n${COST_ESTIMATE_BASIS}`}>
+      {formatEstimateTotal(estimate)}
+      <span className="sr-only">
+        {' '}
+        estimated. {breakdown}
+      </span>
+    </span>
   );
 }
 
