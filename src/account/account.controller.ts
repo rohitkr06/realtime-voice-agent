@@ -13,6 +13,7 @@ import { AccountService, PROVIDER_NAMES } from './account.service';
 import { SaveKeyDto, UpdateKeysDto } from './dto/account.dto';
 import { verifyProviderKey } from './key-verifier';
 import { KEY_PROVIDERS } from '../tts/voice-catalog';
+import { FreeTierService } from '../call-logs/free-tier.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import type { RequestUser } from '../auth/decorators/current-user.decorator';
 
@@ -25,7 +26,19 @@ function assertProvider(provider: string): string {
 
 @Controller('account')
 export class AccountController {
-  constructor(private readonly accountService: AccountService) {}
+  constructor(
+    private readonly accountService: AccountService,
+    private readonly freeTier: FreeTierService,
+  ) {}
+
+  /**
+   * GET /account/usage — the caller's free minutes on the platform's keys
+   * this month (see src/call-logs/free-tier.ts).
+   */
+  @Get('usage')
+  async getUsage(@CurrentUser() user: RequestUser) {
+    return { freeMinutes: await this.freeTier.usage(user.userId) };
+  }
 
   /** GET /account/keys — masked view of the caller's configured provider keys. */
   @Get('keys')

@@ -19,6 +19,7 @@ import { AudioGateService } from './audio-gate.service';
 import { PerformanceService } from '../performance/performance.service';
 import { CostService } from '../cost/cost.service';
 import { GuardrailService } from '../orchestration/guardrail.service';
+import { FreeTierService } from '../call-logs/free-tier.service';
 import type { SttEvent } from '../common/types/stt.types';
 import type { AgentConfig } from '../common/types/voice-agent.types';
 import type { OrchestrationTurnInput } from '../orchestration/interfaces/orchestration.types';
@@ -39,8 +40,19 @@ interface Reply {
   endCall?: boolean;
 }
 
-function harness(config: Record<string, unknown> = {}) {
+/**
+ * `accounts` switches on accounts mode (as with Mongo): the caller's saved
+ * keys, and free-call minutes already used this month.
+ */
+function harness(
+  config: Record<string, unknown> = {},
+  accounts?: { keys?: Record<string, string>; usedMs?: number },
+) {
   const settings: Record<string, unknown> = {
+    'freeTier.minutesPerMonth': 30,
+    'freeTier.maxCallMinutes': 5,
+    'freeTier.maxConcurrentCalls': 1,
+    'freeTier.byokOnlyProviders': ['elevenlabs', 'claude'],
     'providers.stt': 'deepgram',
     'providers.llm': 'openai',
     'providers.tts': 'openai',
@@ -179,6 +191,14 @@ function harness(config: Record<string, unknown> = {}) {
     { resolve: async (partial: AgentConfig) => ({ ...partial }) } as any,
     { startRecording: () => undefined, stopRecording: async () => null } as any,
     new GuardrailService({} as any),
+    accounts
+      ? ({ getDecryptedKeys: async () => accounts.keys ?? {} } as any)
+      : undefined,
+    accounts
+      ? new FreeTierService(configService, {
+          sumPlatformKeyDurationMs: async () => accounts.usedMs ?? 0,
+        } as any)
+      : undefined,
   );
 
   const stt$ = (event: Partial<SttEvent> & { type: SttEvent['type'] }) =>
@@ -192,6 +212,7 @@ function harness(config: Record<string, unknown> = {}) {
     service,
     tts,
     rtc,
+    callLogs,
     orchestrator,
     spoken,
     captions,
@@ -543,5 +564,60 @@ describe('VoiceAgentService call pipeline', () => {
     await h.advance(3000);
 
     expect(h.spoken).toEqual(['Sure thing!']);
+  });
+});
+
+describe('VoiceAgentService free minutes on platform keys', () => {
+  const MIN = 60_000;
+  const snapshotOf = (h: ReturnType<typeof harness>) =>
+    (h.callLogs.initCall.mock.calls[0] as unknown[])[5] as { usesPlatformKeys?: boolean };
+  const endedByTimeout = (h: ReturnType<typeof harness>) =>
+    h.callLogs.finalizeCall.mock.calls.some((c: unknown[]) => c[1] === 'timeout');
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: Date.UTC(2026, 9, 3) });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('marks a call on platform keys as free and ends it at the 5-minute cap', async () => {
+    const h = harness({}, {});
+    await h.start();
+    expect(snapshotOf(h).usesPlatformKeys).toBe(true);
+
+    await h.advance(4 * MIN);
+    expect(endedByTimeout(h)).toBe(false);
+    await h.advance(1 * MIN);
+    expect(endedByTimeout(h)).toBe(true);
+  });
+
+  it('ends a free call when the minutes left this month run out, before the per-call cap', async () => {
+    const h = harness({}, { usedMs: 28 * MIN });
+    await h.start();
+    await h.advance(2 * MIN);
+    expect(endedByTimeout(h)).toBe(true);
+  });
+
+  it('refuses a free call once the month is used up, naming the way out', async () => {
+    const h = harness({}, { usedMs: 29.6 * MIN }); // < 30 s left
+    await expect(h.start()).rejects.toThrow(/30 free minutes .*Add your own API keys/);
+    expect(h.callLogs.initCall).not.toHaveBeenCalled();
+  });
+
+  it('never funds a provider marked own-key-only', async () => {
+    const h = harness({ 'elevenlabs.apiKey': 'el' }, {});
+    await expect(
+      h.start({ greeting: '', voice: { provider: 'elevenlabs', voiceId: '' } }),
+    ).rejects.toThrow(/ElevenLabs needs your own API key/);
+  });
+
+  it('does not meter or cap a call on the account’s own keys', async () => {
+    const h = harness({}, { keys: { deepgram: 'k', openai: 'k' }, usedMs: 30 * MIN });
+    await h.start();
+    expect(snapshotOf(h).usesPlatformKeys).toBeUndefined();
+    await h.advance(10 * MIN);
+    expect(endedByTimeout(h)).toBe(false);
   });
 });

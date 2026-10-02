@@ -2,6 +2,8 @@ import {
   BadRequestException,
   BeforeApplicationShutdown,
   ConflictException,
+  HttpException,
+  HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
@@ -18,6 +20,8 @@ import {
 import { AgentSnapshot } from '../common/types/call-log.types';
 import { CallLogsService } from '../call-logs/call-logs.service';
 import { PostCallAnalysisService } from '../call-logs/post-call-analysis.service';
+import { FreeTierService } from '../call-logs/free-tier.service';
+import { freeCallMaxMs, MIN_FREE_CALL_MS } from '../call-logs/free-tier';
 import { LivekitRtcService } from '../livekit/livekit-rtc.service';
 import { PerformanceService } from '../performance/performance.service';
 import { CostService } from '../cost/cost.service';
@@ -27,6 +31,7 @@ import { TtsRequest, TtsResult, TtsWordTimestamp } from '../common/types/tts.typ
 import {
   DEFAULT_LANGUAGE,
   DEFAULT_TTS_PROVIDER,
+  KEY_PROVIDERS,
   deepgramModelFor,
   reconcileVoiceConfig,
   replyLanguageInstruction,
@@ -152,6 +157,13 @@ interface ActiveSessionContext {
   agentSpeechEndsAtMs: number;
   /** Fires the hard call-duration cap. Cleared on teardown. */
   maxDurationTimer: ReturnType<typeof setTimeout> | null;
+  /** Set when a stage runs on the operator's keys — see checkFreeAllowance. */
+  freeCall: FreeCall | null;
+}
+
+/** A call funded (in part) by the operator's keys, and how long it may run. */
+interface FreeCall {
+  maxCallMs: number;
 }
 
 /** A validated, fully-resolved session config — see prepareSession. */
@@ -159,6 +171,8 @@ export interface PreparedSession {
   config: AgentConfig;
   /** Decrypted BYOK keys. Never logged or persisted. */
   providerKeys: Record<string, string>;
+  /** Null when the account's own keys cover every stage, or in memory mode. */
+  freeCall?: FreeCall | null;
 }
 
 /** Spoken when a session carries no authored greeting. */
@@ -262,6 +276,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // Only wired when PERSISTENCE_PROVIDER=mongodb (see VoiceAgentModule) —
     // memory-mode has no accounts, so BYOK keys are simply unavailable there.
     @Optional() private readonly accountService?: AccountService,
+    @Optional() private readonly freeTier?: FreeTierService,
   ) {}
 
   /**
@@ -326,8 +341,66 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       ? await this.accountService.getDecryptedKeys(ownerId)
       : {};
     this.assertProvidersConfigured(providerKeys, config);
-    this.sessionConcurrencyService.assertAvailable(ownerId);
-    return { config, providerKeys };
+    const freeCall = await this.checkFreeAllowance(ownerId, providerKeys, config);
+    this.sessionConcurrencyService.assertAvailable(ownerId, Boolean(freeCall));
+    return { config, providerKeys, freeCall };
+  }
+
+  /**
+   * A call that runs any stage on the operator's keys is a free call: the
+   * account must have free minutes left this month, may not use a provider
+   * too expensive to fund, and the call is capped (see free-tier.ts). A call
+   * on the account's own keys for every stage returns null and is not limited.
+   * Memory mode has no accounts to meter.
+   */
+  private async checkFreeAllowance(
+    ownerId: string,
+    providerKeys: Record<string, string>,
+    config: AgentConfig,
+  ): Promise<FreeCall | null> {
+    if (!this.accountService || !this.freeTier) return null;
+    const funded = [config.sttProvider, config.llmProvider, config.voice?.provider].filter(
+      (p): p is string => Boolean(p && PROVIDER_CONFIG_PATH[p] && !providerKeys[p]),
+    );
+    if (funded.length === 0) return null;
+
+    const usage = await this.freeTier.usage(ownerId);
+    const byokOnly = funded.find((p) => usage.byokOnlyProviders.includes(p));
+    if (byokOnly) {
+      const label = KEY_PROVIDERS.find((k) => k.id === byokOnly)?.label ?? byokOnly;
+      throw new HttpException(
+        `${label} needs your own API key. Add it in Settings → API keys, or choose another provider for this agent.`,
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+    const maxCallMs = freeCallMaxMs(usage);
+    if (maxCallMs < MIN_FREE_CALL_MS) {
+      const resets = new Date(usage.resetsAt).toLocaleDateString('en-US', {
+        month: 'short',
+        day: 'numeric',
+        timeZone: 'UTC',
+      });
+      throw new HttpException(
+        `You've used your ${usage.limitMinutes} free minutes this month (they reset ${resets}). ` +
+          'Add your own API keys in Settings to keep calling.',
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+    return { maxCallMs };
+  }
+
+  /**
+   * Whether a fallback may switch this call to `provider`. Its own key: yes.
+   * Otherwise only a free call may move to another operator-funded provider —
+   * a call on the account's own keys never silently starts spending the
+   * operator's — and never to one that needs the account's own key.
+   * Memory mode (no accounts) runs everything on operator keys, as before.
+   */
+  private canFallBackTo(context: ActiveSessionContext, provider: string): boolean {
+    if (context.providerKeys[provider]) return true;
+    if (!this.accountService || !this.freeTier) return true;
+    if (!context.freeCall) return false;
+    return !this.freeTier.limits().byokOnlyProviders.includes(provider);
   }
 
   async startSession(
@@ -340,7 +413,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     prepared?: PreparedSession,
   ): Promise<VoiceAgentSession> {
     this.logger.log(`Starting voice agent session: room=${roomName} call=${callId}`);
-    const { config, providerKeys } =
+    const { config, providerKeys, freeCall = null } =
       prepared ?? (await this.prepareSession(roomName, ownerId, agentConfig));
     // Resolved once, here, because call_id only exists from this point. Every
     // consumer (prompt builder, greeting, custom HTTP tools) reads this map.
@@ -387,6 +460,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       language: config.language,
       enabledTools: config.enabledTools ?? [],
       greeting: config.greeting,
+      // What the free-minutes meter sums (FreeTierService).
+      ...(freeCall ? { usesPlatformKeys: true } : {}),
     };
 
     this.logger.log(
@@ -396,7 +471,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     await this.callLogsService.initCall(callId, roomName, ownerId, undefined, config.agentId, agentSnapshot, metadata);
     // Nothing before this point needs undoing if it throws. From here on,
     // any failure goes through stopSession, which releases all of it.
-    this.sessionConcurrencyService.acquire(ownerId);
+    this.sessionConcurrencyService.acquire(ownerId, Boolean(freeCall));
     this.recordingService.startRecording(roomName, callId);
     await this.callLogsService.appendLog(callId, 'session_start', {
       roomName: roomName,
@@ -440,6 +515,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       agentSpeechEndsAtMs: 0,
       maxDurationTimer: null,
       bargeInSawInterimSinceSpeechStart: false,
+      freeCall,
     };
     this.sessions.set(roomName, context);
     this.armMaxDurationTimer(context);
@@ -544,18 +620,25 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
    * key. This is the backstop, not a conversation feature.
    */
   private armMaxDurationTimer(context: ActiveSessionContext): void {
-    const maxMs = this.configService.get<number>('call.maxDurationMs');
-    if (!maxMs || maxMs <= 0) return; // 0 disables the cap.
+    const globalMs = this.configService.get<number>('call.maxDurationMs') ?? 0;
+    const capMs = globalMs > 0 ? globalMs : Infinity; // 0 disables the global cap.
+    // A free call also stops at its own cap or the minutes left this month.
+    const freeMs = context.freeCall?.maxCallMs ?? Infinity;
+    const maxMs = Math.min(capMs, freeMs);
+    if (!Number.isFinite(maxMs)) return;
+    const freeLimit = freeMs < capMs;
 
     const { roomName, callId } = context.session;
     context.maxDurationTimer = setTimeout(() => {
       this.logger.warn(
-        `[${callId}] Call hit the ${Math.round(maxMs / 1000)}s duration cap — ending it`,
+        `[${callId}] Call hit the ${Math.round(maxMs / 1000)}s ${freeLimit ? 'free-call' : 'duration'} cap — ending it`,
       );
       this.publishNotice(roomName, {
         severity: 'fatal',
         source: 'pipeline',
-        message: `Call ended: reached the ${Math.round(maxMs / 60000)}-minute limit.`,
+        message: freeLimit
+          ? 'Call ended: free-call limit reached. Add your own API keys in Settings for unlimited calls.'
+          : `Call ended: reached the ${Math.round(maxMs / 60000)}-minute limit.`,
       });
       void this.stopSession(roomName, 'timeout');
     }, maxMs);
@@ -719,7 +802,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     this.costService.clearRecord(session.callId);
 
     this.sessions.delete(roomName);
-    this.sessionConcurrencyService.release(context.ownerId);
+    this.sessionConcurrencyService.release(context.ownerId, Boolean(context.freeCall));
 
     session.status = 'stopped';
     session.updatedAt = Date.now();
@@ -1109,11 +1192,13 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     request = { ...request, text: toSpeakableText(request.text) };
     const platformDefault =
       this.configService.get<string>('providers.tts') ?? DEFAULT_TTS_PROVIDER;
+    // The agent's own provider was validated at call start; backups must be
+    // ones this call may spend on (canFallBackTo).
     const chain = buildFallbackChain(
       primaryProvider,
       platformDefault,
       this.ttsService.getAvailableProviders(),
-    );
+    ).filter((p, i) => i === 0 || this.canFallBackTo(context, p));
 
     return runWithFallback<TtsResult>(chain, {
       isAborted: () => Boolean(signal?.aborted),
@@ -1160,6 +1245,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
   ): { provider: string; apiKey?: string }[] {
     const fallback = this.configService.get<string>('providers.llmFallback');
     if (!fallback || fallback === context.session.agentConfig.llmProvider) return [];
+    if (!this.canFallBackTo(context, fallback)) return [];
     const userKey = context.providerKeys[fallback];
     const configPath = PROVIDER_CONFIG_PATH[fallback];
     const hasOperatorKey = Boolean(configPath && this.configService.get<string>(configPath));

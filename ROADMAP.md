@@ -50,12 +50,19 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 - **Move the agent runtime out of the API process** (S1): either LiveKit Agents workers (the dispatch API assigns rooms to workers, and deploys drain gracefully) or a custom worker pool reading a Redis job queue. The API keeps CRUD, auth and webhooks.
 - Shared state in Redis: concurrency counters, throttler storage, live-session registry.
 - `call_events` → one TTL'd collection, or batch-insert per turn instead of per event.
-- Per-owner spend caps and usage metering (the operator key is the billing exposure).
-- **Free tier.** Plans on users (free / BYOK / paid); minutes metered per owner per month and
-  enforced in `VoiceAgentService.prepareSession`. Free: web-only, capped minutes and call length,
-  OpenRouter free model with a paid fallback. Note OpenRouter's free limit (50 or 1,000 requests/day
-  per *account*) is shared by every free user on the operator key. Needs signup abuse controls
-  (email verification) first.
+- **Free tier.** ✅ 2026-10-03 (first step): calls on the operator's keys are free calls, metered
+  per account per UTC month from the call records and enforced in `prepareSession` (30 min/month,
+  5 min per call, 1 at a time; ElevenLabs and Claude need the account's own key). Own-key calls are
+  unlimited and never fall back onto operator keys. Settings shows the balance. *Still open:*
+  - **Paid plans + billing page:** a `plan` on users that supplies the limits now read from
+    config, plus Stripe.
+  - **Email verification at signup:** without it, a new account is a new 30 minutes.
+  - **Admin limit on phone-number purchases:** Twilio's trial account enforces one for now.
+  - **Operator-funded per-call costs** that remain for own-key calls: post-call analysis,
+    suggestions, the guardrail classifier, web search, LiveKit and Twilio.
+
+  OpenRouter's free limit (50 or 1,000 requests/day per *account*) is shared by every free user
+  on the operator key.
 - **Provider/model dropdowns.** Replace the STT/LLM/TTS card pickers with searchable selects grouped
   by provider, driven by server catalogs (an LLM and STT catalog like the TTS voice catalog, with
   per-agent model choice, L4). Badge options as free / needs key / paid.

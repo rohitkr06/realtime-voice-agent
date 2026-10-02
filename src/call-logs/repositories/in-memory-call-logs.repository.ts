@@ -199,6 +199,16 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     return all.length;
   }
 
+  async sumPlatformKeyDurationMs(ownerId: string, since: number): Promise<number> {
+    let total = 0;
+    for (const r of this.byCallId.values()) {
+      if (r.ownerId === ownerId && r.createdAt >= since && r.agentSnapshot?.usesPlatformKeys) {
+        total += r.durationMs ?? 0;
+      }
+    }
+    return total;
+  }
+
   async writeAnalysis(callId: string, analysis: CallAnalysis): Promise<void> {
     const record = this.byCallId.get(callId);
     if (!record) return;
