@@ -155,4 +155,20 @@ export default () => ({
       10,
     ),
   },
+  /**
+   * Calls that run any stage on the operator's keys (the account hasn't
+   * connected its own) are free calls, metered per calendar month (UTC). An
+   * account whose own keys cover every stage is not limited. Accounts mode
+   * only — memory mode has no accounts. See src/call-logs/free-tier.ts.
+   */
+  freeTier: {
+    minutesPerMonth: Number.parseInt(process.env.FREE_MINUTES_PER_MONTH ?? '30', 10),
+    maxCallMinutes: Number.parseInt(process.env.FREE_MAX_CALL_MINUTES ?? '5', 10),
+    maxConcurrentCalls: Number.parseInt(process.env.FREE_MAX_CONCURRENT_CALLS ?? '1', 10),
+    /** Too expensive to fund: these always need the account's own key. */
+    byokOnlyProviders: (process.env.BYOK_ONLY_PROVIDERS ?? 'elevenlabs,claude')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean),
+  },
 });

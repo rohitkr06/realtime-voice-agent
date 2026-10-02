@@ -53,6 +53,25 @@ export async function saveKey(
   return data;
 }
 
+const freeMinutesSchema = z.object({
+  limitMinutes: z.number(),
+  usedMs: z.number(),
+  remainingMs: z.number(),
+  resetsAt: z.number(),
+  maxCallMinutes: z.number(),
+  maxConcurrentCalls: z.number(),
+  byokOnlyProviders: z.array(z.string()),
+});
+
+export type FreeMinutes = z.infer<typeof freeMinutesSchema>;
+
+/** This month's free minutes on the platform's keys (calls without your own keys). */
+export async function fetchFreeMinutes(): Promise<FreeMinutes> {
+  const res = await fetch('/api/account/usage');
+  if (!res.ok) throw new Error('Failed to load usage');
+  return z.object({ freeMinutes: freeMinutesSchema }).parse(await res.json()).freeMinutes;
+}
+
 export type KeyCheck = 'valid' | 'invalid' | 'unverified';
 
 export async function testKey(provider: string): Promise<KeyCheck> {

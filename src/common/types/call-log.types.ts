@@ -118,6 +118,8 @@ export interface AgentSnapshot {
   language?: string;
   greeting?: string;
   enabledTools: string[];
+  /** A stage ran on the operator's keys: a free call, metered (see free-tier.ts). */
+  usesPlatformKeys?: boolean;
 }
 
 export interface CallRecord {

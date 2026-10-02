@@ -60,6 +60,25 @@ while `@Module` decorators are being defined.
 | `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. |
 | `MAX_HISTORY_MESSAGES` | `40` | Sliding window on the LLM context, not counting the system prompt. Applied in `PromptBuilderService`, and always starts on a user message. `0` disables it. |
 | `MAX_SESSIONS_PER_OWNER` | `10` | Concurrent calls per account (in-process counter). |
+
+### Free minutes (accounts mode)
+
+A call that runs any stage (STT, LLM or TTS) on the operator's keys, because the account hasn't
+connected its own for that provider, is a **free call**. Calls on the account's own keys for every
+stage are not limited. Usage is the sum of free calls' durations this UTC calendar month, read from
+`calls` (`agentSnapshot.usesPlatformKeys`). Not enforced in memory mode (no accounts). See
+[src/call-logs/free-tier.ts](../src/call-logs/free-tier.ts).
+
+| Variable | Default | Notes |
+|---|---|---|
+| `FREE_MINUTES_PER_MONTH` | `30` | Per account. With under 30 s left, a free call is refused with "add your own API keys". |
+| `FREE_MAX_CALL_MINUTES` | `5` | A free call ends at this cap, or at the minutes left, whichever comes first. |
+| `FREE_MAX_CONCURRENT_CALLS` | `1` | Free calls running at once per account. Also what stops two calls spending one balance. |
+| `BYOK_ONLY_PROVIDERS` | `elevenlabs,claude` | Never funded: an agent using one needs the account's own key. Also excluded as fallbacks. |
+
+A call on the account's own keys never falls back to an operator-funded provider (LLM or TTS
+fallback). Post-call analysis, suggestions, the guardrail classifier, web search, LiveKit and
+Twilio still run on operator accounts for every call.
 | `ORCHESTRATION_MAX_TOOL_LOOPS` | `3` | LLM↔tool rounds per turn. |
 | `ORCHESTRATION_TOOL_TIMEOUT_MS` | `12000` | Per built-in tool call. |
 | `ORCHESTRATION_FALLBACK_RESPONSE` | "I'm sorry, I had trouble…" | Spoken when orchestration throws. |

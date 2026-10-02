@@ -107,6 +107,8 @@ export interface CallLogsRepository {
     startAfter?: number;
     startBefore?: number;
   }): Promise<number>;
+  /** Total duration of the owner's free calls (usesPlatformKeys) created at or after `since`. */
+  sumPlatformKeyDurationMs(ownerId: string, since: number): Promise<number>;
   /** Write AI-generated analysis back to the call record. */
   writeAnalysis(callId: string, analysis: CallAnalysis): Promise<void>;
   /** @deprecated Use listSummaries. Kept for internal tooling only. */

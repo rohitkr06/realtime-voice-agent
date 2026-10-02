@@ -5,11 +5,12 @@ import { CallLogsController } from './call-logs.controller';
 import { CallLogsService } from './call-logs.service';
 import { PostCallAnalysisService } from './post-call-analysis.service';
 import { AnalyticsService } from './analytics.service';
+import { FreeTierService } from './free-tier.service';
 
 @Module({
   imports: [LlmModule, RecordingModule],
   controllers: [CallLogsController],
-  providers: [CallLogsService, PostCallAnalysisService, AnalyticsService],
-  exports: [CallLogsService, PostCallAnalysisService, AnalyticsService],
+  providers: [CallLogsService, PostCallAnalysisService, AnalyticsService, FreeTierService],
+  exports: [CallLogsService, PostCallAnalysisService, AnalyticsService, FreeTierService],
 })
 export class CallLogsModule {}

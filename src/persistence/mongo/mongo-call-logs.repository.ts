@@ -284,6 +284,24 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     return this.callModel.countDocuments(filter).exec();
   }
 
+  async sumPlatformKeyDurationMs(ownerId: string, since: number): Promise<number> {
+    // Served by the { ownerId, createdAt } index; $sum skips calls still in
+    // progress (no durationMs yet).
+    const [row] = await this.callModel
+      .aggregate<{ total: number }>([
+        {
+          $match: {
+            ownerId,
+            createdAt: { $gte: since },
+            'agentSnapshot.usesPlatformKeys': true,
+          },
+        },
+        { $group: { _id: null, total: { $sum: '$durationMs' } } },
+      ])
+      .exec();
+    return row?.total ?? 0;
+  }
+
   async writeAnalysis(callId: string, analysis: CallAnalysis): Promise<void> {
     await this.callModel
       .updateOne({ callId }, { $set: { analysis, updatedAt: Date.now() } })

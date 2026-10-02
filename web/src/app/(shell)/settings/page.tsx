@@ -2,7 +2,15 @@
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 import { Eye, EyeOff, Loader2, MoreHorizontal, Search, ShieldCheck } from 'lucide-react';
-import { fetchKeys, saveKey, testKey, updateKeys, type KeysResponse } from '@/lib/api/account';
+import {
+  fetchFreeMinutes,
+  fetchKeys,
+  saveKey,
+  testKey,
+  updateKeys,
+  type FreeMinutes,
+  type KeysResponse,
+} from '@/lib/api/account';
 import { fetchAgents, type Agent, type KeyProviderEntry, type VoiceCatalog } from '@/lib/api/agents';
 import { useVoiceCatalog } from '@/features/agents/voice-catalog';
 
@@ -40,6 +48,8 @@ export default function SettingsPage() {
   const [loadError, setLoadError] = useState(false);
   const [usage, setUsage] = useState<Record<string, number>>({});
   const [agents, setAgents] = useState<Agent[] | null>(null);
+  // Null until loaded, or when the server has no accounts (memory mode).
+  const [freeMinutes, setFreeMinutes] = useState<FreeMinutes | null>(null);
 
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('All');
@@ -53,6 +63,7 @@ export default function SettingsPage() {
   useEffect(() => {
     fetchKeys().then(setKeys, () => setLoadError(true));
     fetchAgents().then(setAgents, () => setAgents([]));
+    fetchFreeMinutes().then(setFreeMinutes, () => setFreeMinutes(null));
   }, []);
 
   useEffect(() => {
@@ -140,6 +151,8 @@ export default function SettingsPage() {
 
       <div className="page__body">
         <div className="flex flex-col gap-14 pt-3">
+          {freeMinutes && <FreeMinutesCard usage={freeMinutes} providers={providers} />}
+
           <section id="keys" className="flex flex-col gap-4" aria-labelledby="ak-title">
             <div className="flex flex-wrap items-end justify-between gap-4">
               <div>
@@ -147,7 +160,7 @@ export default function SettingsPage() {
                   API keys
                 </h2>
                 <p className="m-0 mt-1 text-[13px]" style={{ color: 'var(--mut)' }}>
-                  Connect your own provider keys. Calls are billed to your provider accounts.
+                  Calls on your own keys are billed to your provider accounts and have no minute limit.
                 </p>
               </div>
               {!loading && !loadError && (
@@ -248,9 +261,8 @@ export default function SettingsPage() {
             <p className="m-0 flex items-start gap-2.5 text-[12.5px] leading-[1.5]" style={{ color: 'var(--mut)' }}>
               <ShieldCheck size={14} strokeWidth={1.8} className="mt-[2px] flex-shrink-0" aria-hidden="true" />
               <span>
-                Keys are encrypted at rest and used only for your calls. If a call needs a provider you
-                haven&apos;t connected, it fails and tells you which key to add. We never bill calls to our own
-                account.
+                Keys are encrypted at rest and used only for your calls. A provider you haven&apos;t connected
+                runs on the platform&apos;s key and counts toward your free minutes.
               </span>
             </p>
           </section>
@@ -266,6 +278,60 @@ export default function SettingsPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * This month's free minutes on the platform's keys. A call is free when any
+ * stage runs on a provider the account hasn't connected; calls on its own
+ * keys aren't counted. The bar is ink, not an accent: it is a quantity, and
+ * only an exhausted allowance earns a status colour.
+ */
+function FreeMinutesCard({ usage, providers }: { usage: FreeMinutes; providers: KeyProviderEntry[] }) {
+  const leftMin = Math.floor(usage.remainingMs / 60_000);
+  const usedPct = usage.limitMinutes > 0 ? Math.min(100, (usage.usedMs / (usage.limitMinutes * 60_000)) * 100) : 100;
+  const spent = usage.remainingMs < 30_000;
+  const resets = new Date(usage.resetsAt).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  });
+  const ownKeyOnly = usage.byokOnlyProviders
+    .map((id) => providers.find((p) => p.id === id)?.label ?? id)
+    .join(' and ');
+
+  return (
+    <section id="free-minutes" className="card flex flex-col gap-3" aria-labelledby="fm-title">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <h2 id="fm-title" className="m-0 text-[16px] font-semibold" style={{ color: 'var(--tx)' }}>
+          Free minutes
+        </h2>
+        <span className="font-mono text-[12.5px]" style={{ color: spent ? 'var(--bad)' : 'var(--tx2)' }}>
+          {leftMin} of {usage.limitMinutes} min left · resets {resets}
+        </span>
+      </div>
+      <div
+        role="progressbar"
+        aria-label="Free minutes used this month"
+        aria-valuemin={0}
+        aria-valuemax={usage.limitMinutes}
+        aria-valuenow={Math.round((usage.limitMinutes * usedPct) / 100)}
+        className="h-1.5 w-full overflow-hidden rounded-full"
+        style={{ background: 'var(--line)' }}
+      >
+        <div
+          className="h-full rounded-full"
+          style={{ width: `${usedPct}%`, background: spent ? 'var(--bad)' : 'var(--tx)' }}
+        />
+      </div>
+      <p className="m-0 text-[13px] leading-[1.55]" style={{ color: 'var(--mut)' }}>
+        {spent
+          ? "You've used this month's free minutes. Connect your own keys below to keep calling."
+          : `Calls that use the platform's keys — any provider you haven't connected below — are free for ${usage.limitMinutes} minutes a month, up to ${usage.maxCallMinutes} minutes per call, ${usage.maxConcurrentCalls === 1 ? 'one call at a time' : `${usage.maxConcurrentCalls} calls at a time`}.`}{' '}
+        Connect your own keys for unlimited calls. Paid plans are coming soon.
+        {ownKeyOnly && ` ${ownKeyOnly} always need your own key.`}
+      </p>
+    </section>
   );
 }
 
@@ -480,7 +546,7 @@ function KeyRow({
         <div className="ak-confirm" role="alertdialog" aria-label={`Remove the ${p.label} key`}>
           <span>
             {usedBy
-              ? `${agentsText(usedBy)} ${usedBy === 1 ? 'uses' : 'use'} this key. Their calls will fail until you add a new one.`
+              ? `${agentsText(usedBy)} ${usedBy === 1 ? 'uses' : 'use'} this key. Their calls will use your free minutes, or fail if this provider needs your own key.`
               : `Remove the ${p.label} key?`}
           </span>
           <span className="flex gap-2">
