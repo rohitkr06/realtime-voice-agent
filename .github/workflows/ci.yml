@@ -1,11 +1,11 @@
-name: CI
+﻿name: CI
 
 on:
   push:
     branches: [master]
   pull_request:
 
-# A second push to the same PR cancels the first — no point paying for a run
+# A second push to the same PR cancels the first â€” no point paying for a run
 # whose result is already stale.
 concurrency:
   group: ci-${{ github.ref }}
@@ -20,12 +20,12 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
 
       - run: npm ci
 
-      # Type errors are always a hard failure — the codebase is clean today
+      # Type errors are always a hard failure â€” the codebase is clean today
       # and must stay that way.
       - name: Type-check
         run: npx tsc --noEmit -p tsconfig.json
@@ -47,7 +47,7 @@ jobs:
         run: npm run test:e2e
 
       # Proves the production image still builds (native rtc-node deps,
-      # nest build, prod prune) — nothing else exercises the Dockerfile.
+      # nest build, prod prune) â€” nothing else exercises the Dockerfile.
       - name: Docker image builds
         run: docker build -t voice-agent-api .
 
@@ -62,7 +62,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
           cache-dependency-path: web/package-lock.json
 
