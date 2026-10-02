@@ -529,7 +529,7 @@ function SettingsPanel({
               <Input
                 value={draft.sttKeywords}
                 onChange={(e) => setField('sttKeywords', e.target.value)}
-                placeholder="e.g. Aria, Kotak, EMI"
+                placeholder="e.g. Yumi, Kotak, EMI"
               />
             </Field>
           )}

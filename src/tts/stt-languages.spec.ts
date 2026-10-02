@@ -77,14 +77,14 @@ describe('deepgramListenParams', () => {
     const nova3 = deepgramListenParams({
       ...base,
       model: 'nova-3',
-      keywords: ['Aria', 'Kotak'],
+      keywords: ['Yumi', 'Kotak'],
     });
-    expect(nova3.getAll('keyterm')).toEqual(['Aria', 'Kotak']);
+    expect(nova3.getAll('keyterm')).toEqual(['Yumi', 'Kotak']);
     expect(nova3.has('keywords')).toBe(false);
 
-    const nova2 = deepgramListenParams({ ...base, keywords: ['Aria'] });
+    const nova2 = deepgramListenParams({ ...base, keywords: ['Yumi'] });
     expect(nova2.get('model')).toBe('nova-2');
-    expect(nova2.getAll('keywords')).toEqual(['Aria']);
+    expect(nova2.getAll('keywords')).toEqual(['Yumi']);
   });
 
   it('uses the 100 ms endpointing Deepgram recommends for code-switching', () => {
