@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { ChevronDown, Info, Play, Search, Square } from 'lucide-react';
+import { Info, Play, Search, Square } from 'lucide-react';
 import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import type { AgentDraft } from '../useAgentConfig';
 import {
@@ -165,23 +165,20 @@ export function VoiceTab({
         </div>
         <label className="flex items-center gap-2.5 text-[13px]" style={{ color: 'var(--mut)' }}>
           Language
-          <span className="select-wrap">
-            <select
-              className="select"
-              style={{ height: 34, width: 'auto', minWidth: 150, fontSize: 13, fontWeight: 500 }}
-              value={draft.language}
-              onChange={(e) => setField('language', e.target.value)}
-              aria-describedby="vp-lang-hint"
-            >
-              <option value="">Default ({languageLabel(catalog, catalog.defaults.language)})</option>
-              {catalog.languages.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.label}
-                </option>
-              ))}
-            </select>
-            <ChevronDown size={13} strokeWidth={2} aria-hidden="true" />
-          </span>
+          <Select
+            style={{ height: 34, width: 'auto', minWidth: 180, fontSize: 13, fontWeight: 500 }}
+            value={draft.language}
+            onChange={(e) => setField('language', e.target.value)}
+            aria-label="Language"
+            aria-describedby="vp-lang-hint"
+          >
+            <option value="">Default ({languageLabel(catalog, catalog.defaults.language)})</option>
+            {catalog.languages.map((l) => (
+              <option key={l.id} value={l.id}>
+                {l.label}
+              </option>
+            ))}
+          </Select>
         </label>
       </div>
       <p id="vp-lang-hint" className="sr-only">

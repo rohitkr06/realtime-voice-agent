@@ -792,7 +792,8 @@ button {
     transition: background var(--duration-hover) ease;
   }
 
-  .select-option:hover {
+  .select-option:hover,
+  .select-option[data-active] {
     background: var(--surface-hover);
   }
 
