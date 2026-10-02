@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState, type CSSProperties } from 'react';
 import { motion } from 'motion/react';
-import { AlertCircle, ChevronDown, RefreshCw } from 'lucide-react';
+import { AlertCircle, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
 import { EmptyState } from '@/components/ui/Section';
 import { AreaChart } from '@/components/charts/AreaChart';
 import { ChartCard, EmptyChart, SampleBadge } from '@/components/charts/ChartCard';
@@ -100,23 +101,19 @@ export default function AnalyticsPage() {
         </div>
         <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
           {agents.length > 0 && (
-            <span className="select-wrap">
-              <select
-                className="select"
-                value={agentId}
-                onChange={(e) => setAgentId(e.target.value)}
-                aria-label="Filter analytics by agent"
-                style={{ width: 'auto', minWidth: 140 }}
-              >
-                <option value="">All agents</option>
-                {agents.map((agent) => (
-                  <option key={agent.agentId} value={agent.agentId}>
-                    {agent.name}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-            </span>
+            <Select
+              value={agentId}
+              onChange={(e) => setAgentId(e.target.value)}
+              aria-label="Filter analytics by agent"
+              style={{ width: 'auto', minWidth: 160 }}
+            >
+              <option value="">All agents</option>
+              {agents.map((agent) => (
+                <option key={agent.agentId} value={agent.agentId}>
+                  {agent.name}
+                </option>
+              ))}
+            </Select>
           )}
           <div className="segmented" role="group" aria-label="Time period">
             {PERIODS.map((p) => (

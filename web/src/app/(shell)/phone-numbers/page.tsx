@@ -1,8 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { AlertCircle, ChevronDown, Phone, Plus, RefreshCw, X } from 'lucide-react';
+import { AlertCircle, Phone, Plus, RefreshCw, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
 import { EmptyState } from '@/components/ui/Section';
 import { RowMenu } from '@/components/ui/RowMenu';
 import { useToast } from '@/components/ui/Toast';
@@ -269,9 +270,8 @@ function NumberRowView({
       </span>
 
       <span role="cell" className="min-w-0">
-        <span className="select-wrap w-full max-w-[220px]">
-          <select
-            className="select"
+        <span className="block w-full max-w-[220px]">
+          <Select
             style={{ height: 34, fontSize: 13 }}
             value={attachedAgent?.agentId ?? ''}
             disabled={busy}
@@ -284,8 +284,7 @@ function NumberRowView({
                 {a.name}
               </option>
             ))}
-          </select>
-          <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
+          </Select>
         </span>
       </span>
 

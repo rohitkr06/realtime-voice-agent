@@ -1,18 +1,9 @@
 'use client';
 
 import type { SelectHTMLAttributes } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { Select } from '@/components/ui/Field';
 
-/** Filter-bar select: 38px, --line2 border, radius 9, with a trailing chevron. */
-export function FilterSelect({ className = '', style, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
-  return (
-    <span className="select-wrap">
-      <select
-        className={`select ${className}`}
-        style={{ width: 'auto', minWidth: 120, ...style }}
-        {...props}
-      />
-      <ChevronDown size={14} strokeWidth={2} aria-hidden="true" />
-    </span>
-  );
+/** Filter-bar select: the app's styled Select, sized to its content. */
+export function FilterSelect({ style, ...props }: SelectHTMLAttributes<HTMLSelectElement>) {
+  return <Select style={{ width: 'auto', minWidth: 140, ...style }} {...props} />;
 }

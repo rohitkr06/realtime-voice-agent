@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { Clock, AlertCircle } from 'lucide-react';
 import type { CallSummary } from '@/lib/api/calls';
 import { Button } from '@/components/ui/Button';
+import { Select } from '@/components/ui/Field';
 import { CallRow, CallTableHeader } from './CallRow';
 import type { PageSizeOption } from '../useCallHistory';
 
@@ -135,10 +136,11 @@ export function CallPagination({
         {totalPages > 1 ? ` · Page ${page} of ${totalPages}` : null}
       </span>
 
-      <label className="flex items-center gap-2">
-        <span className="whitespace-nowrap">Rows per page</span>
-        <select
-          className="select"
+      <span className="flex items-center gap-2">
+        <span className="whitespace-nowrap" aria-hidden="true">
+          Rows per page
+        </span>
+        <Select
           aria-label="Rows per page"
           value={String(pageSize)}
           onChange={(e) => onPageSizeChange(Number(e.target.value) as PageSizeOption)}
@@ -149,8 +151,8 @@ export function CallPagination({
               {size}
             </option>
           ))}
-        </select>
-      </label>
+        </Select>
+      </span>
 
       <div className="ml-auto flex gap-1.5">
         <button type="button" className="page-btn" disabled={atStart} onClick={onPrev}>

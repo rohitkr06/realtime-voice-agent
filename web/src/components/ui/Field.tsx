@@ -115,6 +115,7 @@ export function Select({
   onChange,
   disabled,
   'aria-label': ariaLabel,
+  'aria-describedby': ariaDescribedBy,
 }: SelectHTMLAttributes<HTMLSelectElement>) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
@@ -138,7 +139,8 @@ export function Select({
       const p = child.props as React.OptionHTMLAttributes<HTMLOptionElement>;
       result.push({
         value: String(p.value ?? ''),
-        label: String(p.children ?? ''),
+        // `Default ({name})` is several children; String() would join them with commas.
+        label: Children.toArray(p.children).join(''),
         disabled: p.disabled,
       });
     });
@@ -147,8 +149,30 @@ export function Select({
 
   const selectedLabel = options.find((o) => o.value === String(value ?? ''))?.label ?? '';
 
+  // The keyboard-highlighted row while open. Arrows move it; only Enter,
+  // Space or a click commits — committing on every arrow press fired
+  // onChange per key (a data reload per key on filter bars).
+  const [active, setActive] = useState(-1);
+  const listId = useId();
+  const optionId = (i: number) => `${listId}-opt-${i}`;
+  const step = (from: number, dir: 1 | -1) => {
+    for (let i = from + dir; i >= 0 && i < options.length; i += dir) {
+      if (!options[i].disabled) return i;
+    }
+    return from;
+  };
+
+  useEffect(() => {
+    if (!open || active < 0) return;
+    document.getElementById(optionId(active))?.scrollIntoView({ block: 'nearest' });
+    // optionId is derived from a stable useId.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, active]);
+
   const openList = () => {
     if (disabled) return;
+    const selected = options.findIndex((o) => o.value === String(value ?? ''));
+    setActive(selected >= 0 ? selected : step(-1, 1));
     const rect = triggerRef.current?.getBoundingClientRect();
     if (!rect) return;
     const spaceBelow = window.innerHeight - rect.bottom - 8;
@@ -197,7 +221,6 @@ export function Select({
 
   // Keyboard navigation.
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    const idx = options.findIndex((o) => o.value === String(value ?? ''));
     if (!open) {
       if (['Enter', ' ', 'ArrowDown', 'ArrowUp'].includes(e.key)) {
         e.preventDefault();
@@ -211,22 +234,22 @@ export function Select({
       triggerRef.current?.focus();
     } else if (e.key === 'ArrowDown') {
       e.preventDefault();
-      for (let i = idx + 1; i < options.length; i++) {
-        if (!options[i].disabled) {
-          pick(options[i].value);
-          break;
-        }
-      }
+      setActive((a) => step(a, 1));
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
-      for (let i = idx - 1; i >= 0; i--) {
-        if (!options[i].disabled) {
-          pick(options[i].value);
-          break;
-        }
-      }
-    } else if (e.key === 'Enter') {
+      setActive((a) => step(a, -1));
+    } else if (e.key === 'Home') {
       e.preventDefault();
+      setActive(step(-1, 1));
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setActive(step(options.length, -1));
+    } else if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      const opt = options[active];
+      if (opt && !opt.disabled) pick(opt.value);
+      else setOpen(false);
+    } else if (e.key === 'Tab') {
       setOpen(false);
     }
   };
@@ -242,6 +265,9 @@ export function Select({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+        aria-controls={open ? listId : undefined}
+        aria-activedescendant={open && active >= 0 ? optionId(active) : undefined}
         onKeyDown={handleKeyDown}
         onClick={() => (open ? setOpen(false) : openList())}
         className={`select relative pr-8 text-left ${className}`}
@@ -282,6 +308,7 @@ export function Select({
             {open && dropPos && (
               <motion.div
                 ref={listRef}
+                id={listId}
                 role="listbox"
                 aria-label={ariaLabel}
                 initial={{ opacity: 0, y: -4 }}
@@ -303,15 +330,18 @@ export function Select({
                   boxShadow: 'var(--shadow-modal)',
                 }}
               >
-                {options.map((opt) => {
-                  const active = opt.value === currentValue;
+                {options.map((opt, i) => {
+                  const selected = opt.value === currentValue;
                   return (
                     <div
                       key={opt.value}
+                      id={optionId(i)}
                       role="option"
-                      aria-selected={active}
+                      aria-selected={selected}
                       aria-disabled={opt.disabled}
+                      data-active={i === active || undefined}
                       className="select-option"
+                      onMouseEnter={() => !opt.disabled && setActive(i)}
                       onMouseDown={(e) => {
                         e.preventDefault();
                         if (!opt.disabled) pick(opt.value);
@@ -320,7 +350,7 @@ export function Select({
                       {/* The slot is reserved whether or not the row is
                           selected, so the labels stay on one left edge. */}
                       <span className="flex h-4 w-4 flex-shrink-0 items-center justify-center">
-                        {active && (
+                        {selected && (
                           <svg viewBox="0 0 12 12" width={12} height={12} aria-hidden>
                             <path
                               d="M2.5 6.5 5 9l4.5-5.5"
