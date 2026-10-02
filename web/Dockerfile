@@ -1,0 +1,23 @@
+# Web dashboard (Next.js). Reaches the API over the internal network via
+# BACKEND_URL (runtime). NEXT_PUBLIC_* values are inlined at build time.
+
+FROM node:24-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+ARG NEXT_PUBLIC_APP_NAME=Yumi
+ENV NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME
+# public/ isn't tracked; the runtime stage copies it either way.
+RUN mkdir -p public && npm run build && npm prune --omit=dev
+
+FROM node:24-slim
+ENV NODE_ENV=production
+WORKDIR /app
+COPY --from=build /app/package.json /app/next.config.ts ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/.next ./.next
+COPY --from=build /app/public ./public
+USER node
+EXPOSE 3001
+CMD ["node_modules/.bin/next", "start", "-p", "3001"]

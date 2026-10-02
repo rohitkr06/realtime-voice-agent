@@ -1,0 +1,15 @@
+# HTTPS for the whole app (automatic Let's Encrypt certificate for $DOMAIN).
+# The browser only ever talks to the web app; it reaches the API internally.
+# The one public API route is LiveKit's webhook, which the API authenticates
+# by LiveKit's signature.
+{$DOMAIN} {
+	encode zstd gzip
+
+	handle /livekit/webhook {
+		reverse_proxy api:3000
+	}
+
+	handle {
+		reverse_proxy web:3001
+	}
+}
