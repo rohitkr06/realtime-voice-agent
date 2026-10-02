@@ -2,7 +2,9 @@
 # glibc base, not alpine: @livekit/rtc-node ships prebuilt native binaries
 # for linux-gnu only.
 
-FROM node:22-slim AS build
+# Node 24: the undici keep-alive dispatcher (main.ts) must match the undici
+# that Node's built-in fetch bundles (7.x from Node 24).
+FROM node:24-slim AS build
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -10,7 +12,7 @@ COPY tsconfig.json tsconfig.build.json nest-cli.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
-FROM node:22-slim
+FROM node:24-slim
 ENV NODE_ENV=production
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
