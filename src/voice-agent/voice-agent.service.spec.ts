@@ -367,6 +367,53 @@ describe('VoiceAgentService call pipeline', () => {
     expect(h.turns).toHaveLength(1);
   });
 
+  it('survives a turn aborted while its first sentence is still being synthesized', async () => {
+    const unhandled: unknown[] = [];
+    const record = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', record);
+    try {
+      const h = harness();
+      await h.start();
+      // The LLM streams one sentence, then keeps thinking until aborted.
+      h.orchestrator.handleUserTurn.mockImplementationOnce(
+        async (_input, hooks, signal) => {
+          hooks?.onAssistantTextChunk?.('Let me check that. ');
+          await heldReply().make(signal);
+          throw abortError();
+        },
+      );
+      // That sentence's TTS is in flight when the abort lands.
+      h.tts.synthesizeSpeech.mockImplementationOnce(
+        (_req, _p, _k, signal) =>
+          new Promise((_res, rej) =>
+            signal?.addEventListener('abort', () => rej(abortError()), {
+              once: true,
+            }),
+          ),
+      );
+
+      h.say('what is my balance');
+      await h.advance(500); // committed, sentence 1 synthesizing, past the holdoff
+      // The caller barges in: the turn is aborted with the chain unawaited.
+      h.stt({ type: 'speech_start' });
+      h.stt({ type: 'interim', transcript: 'and on savings' });
+      await h.advance(10);
+      expect(h.rtc.stopPlayback).toHaveBeenCalled();
+      h.stt({ type: 'final', transcript: 'and on savings' });
+      h.stt({ type: 'speech_end' });
+      await h.advance(3000);
+      // Unhandled rejections are reported on a later macrotask.
+      jest.useRealTimers();
+      await new Promise((r) => setImmediate(r));
+
+      expect(unhandled).toEqual([]);
+      // The call carries on with the next turn.
+      expect(h.turns.map((t) => t.userUtterance)).toEqual(['and on savings']);
+    } finally {
+      process.off('unhandledRejection', record);
+    }
+  });
+
   it('on barge-in, tells the next turn exactly what the caller heard', async () => {
     const h = harness();
     await h.start();

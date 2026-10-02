@@ -1,6 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
 import { VoiceConfig } from '../common/types/voice-config.types';
-import { resolveSttRate, resolveTtsRate } from '../cost/cost-rates';
+import { llmPricing, sttPricePerMin, ttsPricePerMin } from '../cost/cost-estimate';
 import { OPENAI_LLM_MODEL } from '../llm/providers/openai-llm.provider';
 import { DEFAULT_MODEL as CLAUDE_LLM_MODEL } from '../llm/providers/claude-llm.provider';
 import { OPENROUTER_DEFAULT_MODEL } from '../llm/providers/openrouter-llm.provider';
@@ -88,23 +88,6 @@ export interface TtsProviderCatalogEntry extends ProviderMeta {
   options: TtsOptionSpec[];
   /** True when a voice id outside the catalog (a cloned/custom voice) is usable. */
   allowCustomVoiceId: boolean;
-}
-
-/**
- * Spoken English runs ~150 words (~900 characters) a minute, which turns a
- * per-character TTS list price into the per-minute figure the Voice tab shows.
- */
-const TTS_CHARS_PER_MINUTE = 900;
-
-/** Per-minute TTS price from the cost table; null when the provider has no published rate. */
-function ttsPricePerMin(provider: string): number | null {
-  const { rate, matched } = resolveTtsRate(provider);
-  return matched ? Math.round(((rate * TTS_CHARS_PER_MINUTE) / 1_000_000) * 10_000) / 10_000 : null;
-}
-
-function sttPricePerMin(provider: string): number | null {
-  const { rate, matched } = resolveSttRate(provider);
-  return matched ? rate : null;
 }
 
 /** OpenAI's voices are model-independent, so the same list serves every model. */
@@ -375,7 +358,17 @@ export interface StageProviderEntry extends ProviderMeta {
    * the provider's languages (Deepgram nova-2 vs nova-3); the Voice tab only
    * offers models that transcribe the agent's language.
    */
-  models: { id: string; label: string; languages?: string[] }[];
+  models: {
+    id: string;
+    label: string;
+    languages?: string[];
+    /** STT: this model's price, when it differs from the provider's. */
+    pricePerMin?: number | null;
+    /** STT: a language billed at another rate (Hinglish = code-switching). */
+    pricePerMinByLanguage?: Record<string, number | null>;
+  }[];
+  /** LLM: added to `pricePerMin` per 1,000 system-prompt tokens (see llmPricing). */
+  promptPricePerMinPer1kTokens?: number | null;
   /** ISO 639-1 codes it transcribes; [ANY_LANGUAGE] for any; null = language-agnostic (LLM). */
   languages: string[] | null;
   /** Per-agent settings this integration honours; the Voice tab shows only these. */
@@ -409,11 +402,18 @@ export const STT_PROVIDERS: StageProviderEntry[] = [
     streaming: true,
     keyProvider: 'deepgram',
     models: [
-      { id: 'nova-2', label: 'Nova-2', languages: DEEPGRAM_NOVA_2_LANGUAGES },
+      {
+        id: 'nova-2',
+        label: 'Nova-2',
+        languages: DEEPGRAM_NOVA_2_LANGUAGES,
+        pricePerMin: sttPricePerMin('deepgram:nova-2'),
+      },
       {
         id: 'nova-3',
         label: 'Nova-3 — Indian languages, Hinglish',
         languages: DEEPGRAM_NOVA_3_LANGUAGES,
+        pricePerMin: sttPricePerMin('deepgram:nova-3'),
+        pricePerMinByLanguage: { [HINGLISH]: sttPricePerMin('deepgram:nova-3:multi') },
       },
     ],
     capabilities: { keywords: true },
@@ -433,14 +433,24 @@ export const STT_PROVIDERS: StageProviderEntry[] = [
   },
 ];
 
+/** An LLM entry's price fields for `model`; nulls when its rate is unknown. */
+export function llmPriceFields(
+  model: string,
+): Pick<StageProviderEntry, 'pricePerMin' | 'promptPricePerMinPer1kTokens'> {
+  const pricing = llmPricing(model);
+  return {
+    pricePerMin: pricing?.pricePerMin ?? null,
+    promptPricePerMinPer1kTokens: pricing?.promptPricePerMinPer1kTokens ?? null,
+  };
+}
+
 export const LLM_PROVIDERS: StageProviderEntry[] = [
   {
     id: 'openai',
     label: 'OpenAI',
     note: 'GPT models, tool calling',
     latencyMs: 350,
-    // Priced per token (see cost-rates.ts); no fair per-minute figure.
-    pricePerMin: null,
+    ...llmPriceFields(OPENAI_LLM_MODEL),
     streaming: true,
     keyProvider: 'openai',
     models: [{ id: OPENAI_LLM_MODEL, label: OPENAI_LLM_MODEL }],
@@ -453,7 +463,7 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     label: 'Anthropic',
     note: 'Claude models, strong instruction following',
     latencyMs: 450,
-    pricePerMin: null,
+    ...llmPriceFields(CLAUDE_LLM_MODEL),
     streaming: true,
     keyProvider: 'claude',
     models: [{ id: CLAUDE_LLM_MODEL, label: CLAUDE_LLM_MODEL }],
@@ -467,7 +477,8 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     requiresKey: true,
     // Reasoning model: it thinks before the first token.
     latencyMs: 900,
-    pricePerMin: null,
+    // The controller swaps in OPENROUTER_MODEL (and its price) when set.
+    ...llmPriceFields(OPENROUTER_DEFAULT_MODEL),
     streaming: true,
     keyProvider: 'openrouter',
     models: [{ id: OPENROUTER_DEFAULT_MODEL, label: OPENROUTER_DEFAULT_MODEL }],

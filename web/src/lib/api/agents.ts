@@ -90,8 +90,20 @@ const stageProviderSchema = z.object({
   streaming: z.boolean().optional(),
   keyProvider: z.string().optional(),
   models: z
-    .array(z.object({ id: z.string(), label: z.string(), languages: z.array(z.string()).optional() }))
+    .array(
+      z.object({
+        id: z.string(),
+        label: z.string(),
+        languages: z.array(z.string()).optional(),
+        /** STT: this model's price when it differs from the provider's. */
+        pricePerMin: z.number().nullable().optional(),
+        /** STT: languages billed at another rate (Hinglish). */
+        pricePerMinByLanguage: z.record(z.string(), z.number().nullable()).optional(),
+      }),
+    )
     .optional(),
+  /** LLM: added to pricePerMin per 1,000 system-prompt tokens. */
+  promptPricePerMinPer1kTokens: z.number().nullable().optional(),
   /** null = language-agnostic (LLM); ['*'] = any language. */
   languages: z.array(z.string()).nullable().optional(),
   /** Which per-agent knobs this provider honours; the Voice tab only shows those. */

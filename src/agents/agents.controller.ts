@@ -23,6 +23,7 @@ import {
   STT_PROVIDERS,
   TTS_CATALOG,
   getProviderEntry,
+  llmPriceFields,
   reconcileVoiceConfig,
   type VoiceCatalogEntry,
   type VoiceCatalogPayload,
@@ -79,7 +80,7 @@ export class AgentsController {
     return {
       tts: TTS_CATALOG,
       stt: STT_PROVIDERS,
-      llm: LLM_PROVIDERS,
+      llm: this.llmProviders(),
       keyProviders: KEY_PROVIDERS,
       languages: LANGUAGES,
       defaults: {
@@ -89,6 +90,17 @@ export class AgentsController {
         language: DEFAULT_LANGUAGE,
       },
     };
+  }
+
+  /** OpenRouter runs OPENROUTER_MODEL when set, so list (and price) that model. */
+  private llmProviders() {
+    const model = this.configService.get<string>('openrouter.model');
+    if (!model) return LLM_PROVIDERS;
+    return LLM_PROVIDERS.map((p) =>
+      p.id === 'openrouter'
+        ? { ...p, models: [{ id: model, label: model }], ...llmPriceFields(model) }
+        : p,
+    );
   }
 
   /**

@@ -83,6 +83,26 @@ then any other registered provider (at most 3), re-resolving a valid voice for e
 retries after an abort or after audio has already started. When it does fall back, it publishes a
 `notice` to the UI.
 
+## Cost estimate in the agent editor
+
+The agent header and the Voice tab show an estimated cost per call minute (STT + LLM + TTS), which
+updates as the draft changes. The server prices every option from `cost-rates.ts`, and all the
+assumptions live in [src/cost/cost-estimate.ts](../src/cost/cost-estimate.ts):
+- **TTS:** the agent speaks half the call, about 450 characters a minute.
+- **LLM:** a reply every ~15 s, each resending the system prompt and history, averaged over a
+  3-minute call. The catalog sends a base price plus a price per 1,000 prompt tokens, and the
+  editor adds the prompt's share (length / 4 characters per token).
+- **STT:** priced per model, with Hinglish at the code-switching rate.
+
+Not included:
+- Telephony and LiveKit minutes.
+- Tool schemas and the injected rules in the prompt.
+- The guardrail classifier and post-call analysis.
+
+A stage without a published rate (Rumik, PyAI Speak, an unknown OpenRouter model) shows as "not
+published" and is named after the total (`~$0.0045/min + TTS`). Measured per-call cost is still
+`CostService`.
+
 ## Telephony
 
 - **Inbound only.** Twilio DID → Twilio Elastic SIP trunk (origination URI
