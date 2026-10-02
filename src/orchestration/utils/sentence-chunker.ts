@@ -52,7 +52,11 @@ export class SentenceChunker {
         // next char is a digit or lowercase letter with no following space —
         // a cheap heuristic, not a full sentence tokenizer.
         const next = this.buffer[i + 1];
-        if (next === undefined || next === ' ' || next === '\n') return i;
+        if (next === ' ' || next === '\n') return i;
+        // A '.' ending the text so far may be "3." of "3.50" whose next token
+        // hasn't streamed yet: wait for it (or for flush() at stream end).
+        // '?' and '!' never sit inside a number.
+        if (next === undefined && ch !== '.') return i;
       }
     }
     return -1;

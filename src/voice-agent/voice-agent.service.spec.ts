@@ -461,6 +461,32 @@ describe('VoiceAgentService call pipeline', () => {
     });
   });
 
+  it('speaks a price as one sentence when its decimal point streams in as its own token', async () => {
+    const h = harness();
+    await h.start();
+    h.orchestrator.handleUserTurn.mockImplementationOnce(
+      async (_input, hooks) => {
+        await Promise.resolve();
+        for (const delta of ['That is 3', '.', '50 dollars', '.']) {
+          hooks?.onAssistantTextChunk?.(delta);
+        }
+        return {
+          speakableText: 'That is 3.50 dollars.',
+          toolCallsExecuted: [],
+          finishReason: 'stop',
+          shouldEndCall: false,
+        };
+      },
+    );
+
+    h.say('how much is it');
+    await h.advance(3000);
+
+    // Not "That is 3." then "50 dollars." — and the final sentence, which
+    // ends the stream with no trailing space, is still spoken.
+    expect(h.spoken).toEqual(['That is 3.50 dollars.']);
+  });
+
   it('never sends an emoji-only sentence to TTS, and strips emoji from the rest', async () => {
     const h = harness();
     await h.start();

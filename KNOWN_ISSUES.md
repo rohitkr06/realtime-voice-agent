@@ -35,7 +35,10 @@ these awaits.
 **Fix:** `CallLogsService` caches `roomName`/`participantId` for live calls, so appends are one
 insert plus one update, with no reads. Log writes in the turn loop and orchestrator are
 fire-and-forget, timestamped synchronously so order is kept. The pre-LLM conversation-state save is
-gone. What's left on the path: `conversationState.getOrCreate` (findOne + updateOne).
+gone. 2026-10-02: `conversationState.getOrCreate` (findOne + updateOne) is off the path too.
+`ConversationStateService` keeps live calls in memory, reads Mongo once per call, and saves
+behind in order per call. `release` flushes the queue. The orchestrator logs "Conversation state
+ready in N ms" per turn.
 *Residual:* `LivekitService.routeWebhookEvent` still does `getByRoomName` → full event load on every
 webhook (off the audio path).
 
