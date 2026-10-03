@@ -79,6 +79,8 @@ export interface AgentDraft {
   analysisFields: AnalysisFieldDraft[];
   /** How quickly the agent replies after the caller stops. */
   responsiveness: 'patient' | 'normal' | 'snappy';
+  /** Record calls (on unless the owner turned it off). */
+  recordingEnabled: boolean;
 }
 
 export interface AnalysisFieldDraft {
@@ -134,6 +136,7 @@ const EMPTY_DRAFT: AgentDraft = {
   idleHangupText: '',
   analysisFields: [],
   responsiveness: 'normal',
+  recordingEnabled: true,
 };
 
 /** Silence timer: whole seconds 0..max (0 = off), else null = the default. */
@@ -182,6 +185,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
       options: (f.options ?? []).join(', '),
     })),
     responsiveness: agent.responsiveness ?? 'normal',
+    recordingEnabled: agent.recordingEnabled !== false,
   };
 }
 
@@ -381,6 +385,7 @@ export function useAgentConfig(agentId: string) {
         idleHangupText: draft.idleHangupText.trim(),
         analysisFields: toAnalysisFields(draft.analysisFields),
         responsiveness: draft.responsiveness,
+        recordingEnabled: draft.recordingEnabled,
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

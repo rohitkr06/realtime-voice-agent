@@ -175,6 +175,10 @@ function harness(
   };
 
   const postCall = { analyze: jest.fn(async () => undefined) };
+  const recording = {
+    startRecording: jest.fn(),
+    stopRecording: jest.fn(async () => null),
+  };
 
   const service = new VoiceAgentService(
     configService,
@@ -191,7 +195,7 @@ function harness(
     orchestrator as any,
     { release: async () => undefined } as any,
     { resolve: async (partial: AgentConfig) => ({ ...partial }) } as any,
-    { startRecording: () => undefined, stopRecording: async () => null } as any,
+    recording as any,
     new GuardrailService({} as any),
     accounts
       ? ({ getDecryptedKeys: async () => accounts.keys ?? {} } as any)
@@ -216,6 +220,7 @@ function harness(
     rtc,
     callLogs,
     postCall,
+    recording,
     orchestrator,
     spoken,
     captions,
@@ -693,6 +698,16 @@ describe('VoiceAgentService per-agent behaviour settings', () => {
     unknown.say('hello');
     await unknown.advance(1000);
     expect(unknown.turns[0].llmModel).toBe('gpt-4.1-nano');
+  });
+
+  it('records calls by default, and not at all for an agent that opts out', async () => {
+    const recorded = harness();
+    await recorded.start({ greeting: '' });
+    expect(recorded.recording.startRecording).toHaveBeenCalledWith('room-1', 'call-1');
+
+    const private_ = harness();
+    await private_.start({ greeting: '', recordingEnabled: false });
+    expect(private_.recording.startRecording).not.toHaveBeenCalled();
   });
 
   it('hands the agent’s custom analysis fields to post-call analysis when the call ends', async () => {

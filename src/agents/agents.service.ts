@@ -394,6 +394,7 @@ export class AgentsService {
       idleHangupText: agent.idleHangupText || undefined,
       analysisFields: agent.analysisFields,
       responsiveness: agent.responsiveness,
+      recordingEnabled: agent.recordingEnabled,
       enabledTools,
       toolConfigs,
     };

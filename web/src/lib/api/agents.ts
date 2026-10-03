@@ -68,6 +68,7 @@ export const agentSchema = z.object({
   idleHangupText: z.string().optional(),
   analysisFields: z.array(analysisFieldSchema).optional(),
   responsiveness: z.enum(['patient', 'normal', 'snappy']).optional(),
+  recordingEnabled: z.boolean().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -307,6 +308,7 @@ export async function updateAgent(
     /** Replaces the whole list; [] clears it. */
     analysisFields?: AnalysisField[];
     responsiveness?: 'patient' | 'normal' | 'snappy';
+    recordingEnabled?: boolean;
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

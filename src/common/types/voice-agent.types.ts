@@ -82,6 +82,8 @@ export interface AgentConfig {
   analysisFields?: AnalysisField[];
   /** How quickly the agent replies after the caller stops (responsiveness.ts). Unset = normal. */
   responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
 }
 
 export const REPLY_LENGTHS = ['short', 'medium', 'long'] as const;

@@ -113,6 +113,7 @@ export default function AgentsPage() {
         idleHangupText: agent.idleHangupText,
         analysisFields: agent.analysisFields,
         responsiveness: agent.responsiveness,
+        recordingEnabled: agent.recordingEnabled,
       });
       // Secret headers come back masked and the copy has no stored original
       // to restore them from, so custom tools carrying one are left out.

@@ -117,6 +117,10 @@ export class AgentEntity {
   @Prop()
   responsiveness?: string;
 
+  /** false = calls aren't recorded; unset = recorded. */
+  @Prop()
+  recordingEnabled?: boolean;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

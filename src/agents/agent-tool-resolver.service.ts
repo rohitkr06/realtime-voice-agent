@@ -75,6 +75,8 @@ export class AgentToolResolverService {
       idleHangupText: resolved.idleHangupText,
       analysisFields: resolved.analysisFields,
       responsiveness: resolved.responsiveness,
+      // Owner's privacy setting: a per-call request can't turn recording back on.
+      recordingEnabled: resolved.recordingEnabled,
       enabledTools,
       toolConfigs,
     };

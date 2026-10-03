@@ -52,6 +52,8 @@ export interface AgentRecord {
   analysisFields?: AnalysisField[];
   /** How quickly the agent replies after the caller stops. Unset = normal. */
   responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -110,6 +112,8 @@ export interface CreateAgentInput {
   analysisFields?: AnalysisField[];
   /** How quickly the agent replies after the caller stops. Unset = normal. */
   responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
   phoneNumber?: string;
 }
 
@@ -153,6 +157,8 @@ export interface UpdateAgentInput {
   analysisFields?: AnalysisField[];
   /** How quickly the agent replies after the caller stops. Unset = normal. */
   responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -201,6 +207,8 @@ export interface ResolvedAgentSessionConfig {
   analysisFields?: AnalysisField[];
   /** How quickly the agent replies after the caller stops. Unset = normal. */
   responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;
