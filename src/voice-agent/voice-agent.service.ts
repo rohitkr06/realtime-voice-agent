@@ -21,6 +21,7 @@ import { AgentSnapshot } from '../common/types/call-log.types';
 import { CallLogsService } from '../call-logs/call-logs.service';
 import { PostCallAnalysisService } from '../call-logs/post-call-analysis.service';
 import { FreeTierService } from '../call-logs/free-tier.service';
+import { WebhookService, type WebhookEventType } from '../webhooks/webhook.service';
 import { freeCallMaxMs, MIN_FREE_CALL_MS } from '../call-logs/free-tier';
 import {
   DEFAULT_IDLE_HANGUP_SECONDS,
@@ -210,9 +211,11 @@ const DEFAULT_GREETING =
  * `agent_config_loaded` already records `enabledTools` anyway.
  */
 function redactAgentConfig(config: AgentConfig): Record<string, unknown> {
-  const { toolConfigs, ...safe } = config;
+  // The webhook secret signs requests to the owner's endpoint: never logged.
+  const { toolConfigs, webhookSecret, ...safe } = config;
   return {
     ...safe,
+    ...(webhookSecret ? { webhookSecret: '[redacted]' } : {}),
     ...(toolConfigs
       ? { toolConfigs: `[redacted: ${Object.keys(toolConfigs).length} tool config(s)]` }
       : {}),
@@ -297,6 +300,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // memory-mode has no accounts, so BYOK keys are simply unavailable there.
     @Optional() private readonly accountService?: AccountService,
     @Optional() private readonly freeTier?: FreeTierService,
+    @Optional() private readonly webhooks?: WebhookService,
   ) {}
 
   /**
@@ -501,6 +505,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         `stt=${config.sttProvider} llm=${config.llmProvider} tts=${config.voice?.provider}`,
     );
     await this.callLogsService.initCall(callId, roomName, ownerId, undefined, config.agentId, agentSnapshot, metadata);
+    this.emitWebhook(config, 'call.started', {
+      callId,
+      agentId: config.agentId,
+      startedAt: now,
+      metadata: metadata ?? {},
+    });
     // Nothing before this point needs undoing if it throws. From here on,
     // any failure goes through stopSession, which releases all of it.
     this.sessionConcurrencyService.acquire(ownerId, Boolean(freeCall));
@@ -881,12 +891,46 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       recordingUrl: recordingUrl ?? undefined,
     });
 
-    // Fire-and-forget post-call analysis (summary, sentiment, the agent's fields).
+    const endedAt = Date.now();
+    this.emitWebhook(session.agentConfig, 'call.ended', {
+      callId: session.callId,
+      agentId: session.agentConfig.agentId,
+      status: hasErrors ? 'error' : 'completed',
+      endedBy,
+      startedAt: session.startedAt,
+      endedAt,
+      durationMs: session.startedAt ? endedAt - session.startedAt : undefined,
+      turnCount,
+      costUsd: finalCost?.totalUsd,
+      recorded: Boolean(recordingUrl),
+    });
+
+    // Fire-and-forget post-call analysis (summary, sentiment, the agent's
+    // fields), then call.analyzed with it and the transcript.
     void this.postCallAnalysis
       .analyze(session.callId, session.agentConfig.analysisFields)
+      .then((result) => {
+        if (!result) return;
+        this.emitWebhook(session.agentConfig, 'call.analyzed', {
+          callId: session.callId,
+          agentId: session.agentConfig.agentId,
+          ...result.analysis,
+          transcript: result.transcript,
+        });
+      })
       .catch(() => {});
 
     this.logger.log(`Voice agent session stopped: room=${roomName} endedBy=${endedBy}`);
+  }
+
+  /** Post a call event to the agent's webhook, if it has one. Never throws. */
+  private emitWebhook(
+    config: AgentConfig,
+    type: WebhookEventType,
+    data: Record<string, unknown>,
+  ): void {
+    if (!this.webhooks || !config.webhookUrl || !config.webhookSecret) return;
+    this.webhooks.send({ url: config.webhookUrl, secret: config.webhookSecret }, type, data);
   }
 
   async onParticipantJoined(

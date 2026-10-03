@@ -174,7 +174,10 @@ function harness(
     updateLatencyMetrics: jest.fn(async () => undefined),
   };
 
-  const postCall = { analyze: jest.fn(async () => undefined) };
+  const postCall = {
+    analyze: jest.fn(async (): Promise<unknown> => null),
+  };
+  const webhooks = { send: jest.fn() };
   const recording = {
     startRecording: jest.fn(),
     stopRecording: jest.fn(async () => null),
@@ -205,6 +208,7 @@ function harness(
           sumPlatformKeyDurationMs: async () => accounts.usedMs ?? 0,
         } as any)
       : undefined,
+    webhooks as any,
   );
 
   const stt$ = (event: Partial<SttEvent> & { type: SttEvent['type'] }) =>
@@ -221,6 +225,7 @@ function harness(
     callLogs,
     postCall,
     recording,
+    webhooks,
     orchestrator,
     spoken,
     captions,
@@ -698,6 +703,35 @@ describe('VoiceAgentService per-agent behaviour settings', () => {
     unknown.say('hello');
     await unknown.advance(1000);
     expect(unknown.turns[0].llmModel).toBe('gpt-4.1-nano');
+  });
+
+  it('posts call.started, call.ended and call.analyzed to the agent’s webhook, and never logs its secret', async () => {
+    const hook = { url: 'https://hooks.example.com/yumi', secret: 'whsec_test' };
+    const h = harness();
+    h.postCall.analyze.mockResolvedValueOnce({
+      analysis: { summary: 'Asked about hours.', sentiment: 'neutral' },
+      transcript: [{ role: 'user', text: 'hours?', timestamp: 1 }],
+    });
+    await h.start({ greeting: '', webhookUrl: hook.url, webhookSecret: hook.secret });
+    await h.service.stopSession('room-1', 'participant');
+    await h.advance(0);
+
+    const sent = h.webhooks.send.mock.calls as [typeof hook, string, Record<string, unknown>][];
+    expect(sent.map(([target, type]) => [target, type])).toEqual([
+      [hook, 'call.started'],
+      [hook, 'call.ended'],
+      [hook, 'call.analyzed'],
+    ]);
+    expect(sent[1][2]).toMatchObject({ callId: 'call-1', endedBy: 'participant', status: 'completed' });
+    expect(sent[2][2]).toMatchObject({ summary: 'Asked about hours.', transcript: [{ text: 'hours?' }] });
+
+    const logged = JSON.stringify(h.callLogs.appendLog.mock.calls);
+    expect(logged).not.toContain('whsec_test');
+
+    const none = harness();
+    await none.start({ greeting: '' });
+    await none.service.stopSession('room-1', 'participant');
+    expect(none.webhooks.send).not.toHaveBeenCalled();
   });
 
   it('records calls by default, and not at all for an agent that opts out', async () => {

@@ -81,6 +81,10 @@ export interface AgentDraft {
   responsiveness: 'patient' | 'normal' | 'snappy';
   /** Record calls (on unless the owner turned it off). */
   recordingEnabled: boolean;
+  /** '' = no webhook. */
+  webhookUrl: string;
+  /** Transient: ask the server for a new signing secret on the next save. */
+  rotateWebhookSecret: boolean;
 }
 
 export interface AnalysisFieldDraft {
@@ -137,6 +141,8 @@ const EMPTY_DRAFT: AgentDraft = {
   analysisFields: [],
   responsiveness: 'normal',
   recordingEnabled: true,
+  webhookUrl: '',
+  rotateWebhookSecret: false,
 };
 
 /** Silence timer: whole seconds 0..max (0 = off), else null = the default. */
@@ -186,6 +192,8 @@ function draftFromAgent(agent: Agent): AgentDraft {
     })),
     responsiveness: agent.responsiveness ?? 'normal',
     recordingEnabled: agent.recordingEnabled !== false,
+    webhookUrl: agent.webhookUrl ?? '',
+    rotateWebhookSecret: false,
   };
 }
 
@@ -386,6 +394,8 @@ export function useAgentConfig(agentId: string) {
         analysisFields: toAnalysisFields(draft.analysisFields),
         responsiveness: draft.responsiveness,
         recordingEnabled: draft.recordingEnabled,
+        webhookUrl: draft.webhookUrl.trim(),
+        ...(draft.rotateWebhookSecret ? { rotateWebhookSecret: true } : {}),
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

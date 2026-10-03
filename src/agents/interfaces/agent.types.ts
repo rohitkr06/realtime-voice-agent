@@ -54,6 +54,10 @@ export interface AgentRecord {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  /** Signs webhook bodies (webhook-signing.ts). Server-generated, shown to the owner only. */
+  webhookSecret?: string;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -114,6 +118,10 @@ export interface CreateAgentInput {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  /** Server-set by AgentsService; not part of any client DTO. */
+  webhookSecret?: string;
   phoneNumber?: string;
 }
 
@@ -159,6 +167,12 @@ export interface UpdateAgentInput {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  /** Issue a new webhookSecret (the old one stops verifying). Not stored. */
+  rotateWebhookSecret?: boolean;
+  /** Server-set by AgentsService; not part of any client DTO. */
+  webhookSecret?: string;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -209,6 +223,9 @@ export interface ResolvedAgentSessionConfig {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  webhookSecret?: string;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

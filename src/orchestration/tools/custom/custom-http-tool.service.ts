@@ -12,6 +12,7 @@ import {
   dotGet,
   interpolate,
   interpolateDeep,
+  parseAllowedHosts,
   validateArgs,
 } from './custom-tool.util';
 
@@ -283,11 +284,7 @@ export class CustomHttpToolService {
   }
 
   private allowedHosts(): string[] {
-    const raw = this.configService.get<string>('customTools.allowedHosts') ?? '';
-    return raw
-      .split(',')
-      .map((h) => h.trim().toLowerCase())
-      .filter(Boolean);
+    return parseAllowedHosts(this.configService.get<string>('customTools.allowedHosts'));
   }
 }
 

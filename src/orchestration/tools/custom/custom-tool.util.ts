@@ -102,6 +102,14 @@ function matchesType(value: unknown, type: string): boolean {
  * re-check every redirect hop and the resolved address — see
  * `assertAddressAllowed` and the redirect loop in CustomHttpToolService.
  */
+/** CUSTOM_TOOL_ALLOWED_HOSTS (comma-separated) → normalized host list. Also used by webhooks. */
+export function parseAllowedHosts(raw: string | undefined): string[] {
+  return (raw ?? '')
+    .split(',')
+    .map((h) => h.trim().toLowerCase())
+    .filter(Boolean);
+}
+
 export function assertUrlAllowed(rawUrl: string, allowedHosts: string[]): void {
   let url: URL;
   try {

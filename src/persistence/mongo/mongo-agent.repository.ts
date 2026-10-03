@@ -77,6 +77,8 @@ export class MongoAgentRepository implements AgentRepository {
       analysisFields: input.analysisFields,
       responsiveness: input.responsiveness,
       recordingEnabled: input.recordingEnabled,
+      webhookUrl: input.webhookUrl,
+      webhookSecret: input.webhookSecret,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -244,6 +246,8 @@ export class MongoAgentRepository implements AgentRepository {
     analysisFields?: AnalysisField[];
     responsiveness?: string;
     recordingEnabled?: boolean;
+    webhookUrl?: string;
+    webhookSecret?: string;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -274,6 +278,8 @@ export class MongoAgentRepository implements AgentRepository {
       analysisFields: doc.analysisFields,
       responsiveness: asResponsiveness(doc.responsiveness),
       recordingEnabled: doc.recordingEnabled,
+      webhookUrl: doc.webhookUrl,
+      webhookSecret: doc.webhookSecret,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
