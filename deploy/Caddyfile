@@ -5,6 +5,22 @@
 {$DOMAIN} {
 	encode zstd gzip
 
+	# Security headers for every response, API and web alike, set once at the
+	# edge. No full Content-Security-Policy yet: Next's inline scripts and
+	# LiveKit's wss endpoints need a nonce setup; frame-ancestors alone stops
+	# clickjacking. The API needs no CORS policy: Nest sends no CORS headers
+	# unless enableCors() is called, so browsers already refuse cross-origin reads.
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "microphone=(self), camera=(), geolocation=(), payment=()"
+		-X-Powered-By
+		-Server
+	}
+
 	handle /livekit/webhook {
 		reverse_proxy api:3000
 	}

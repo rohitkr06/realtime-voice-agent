@@ -3,7 +3,8 @@ import { cookies } from 'next/headers';
 import { getBackendUrl } from '@/lib/env';
 import { SESSION_COOKIE } from '@/lib/api/backend';
 
-const THIRTY_DAYS_SECONDS = 60 * 60 * 24 * 30;
+// Matches the API's JWT lifetime (auth.module.ts).
+const SEVEN_DAYS_SECONDS = 60 * 60 * 24 * 7;
 
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     httpOnly: true,
     secure: process.env.NODE_ENV === 'production',
     sameSite: 'lax',
-    maxAge: THIRTY_DAYS_SECONDS,
+    maxAge: SEVEN_DAYS_SECONDS,
     path: '/',
   });
   return NextResponse.json({ user: data.user });

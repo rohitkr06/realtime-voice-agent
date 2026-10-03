@@ -56,11 +56,25 @@ export class MongoUserRepository implements UserRepository {
     return doc ? this.toUser(doc) : null;
   }
 
+  async bumpTokenVersion(userId: string): Promise<number | null> {
+    if (!Types.ObjectId.isValid(userId)) return null;
+    const doc = await this.userModel
+      .findByIdAndUpdate(
+        userId,
+        { $inc: { tokenVersion: 1 }, $set: { updatedAt: Date.now() } },
+        { new: true },
+      )
+      .lean()
+      .exec();
+    return doc ? (doc.tokenVersion ?? 0) : null;
+  }
+
   private toUser(doc: {
     _id: Types.ObjectId;
     email: string;
     passwordHash: string;
     providerKeys: Record<string, EncryptedKey>;
+    tokenVersion?: number;
     createdAt: number;
     updatedAt: number;
   }): UserRecord {
@@ -69,6 +83,7 @@ export class MongoUserRepository implements UserRepository {
       email: doc.email,
       passwordHash: doc.passwordHash,
       providerKeys: doc.providerKeys ?? {},
+      tokenVersion: doc.tokenVersion ?? 0,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,
     };

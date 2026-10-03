@@ -18,7 +18,7 @@ while `@Module` decorators are being defined.
 | `ALLOW_UNAUTHENTICATED_MEMORY_MODE` | — | `true` skips the production refusal. Only for throwaway environments. |
 | `MONGODB_URI` | — | Required when `PERSISTENCE_PROVIDER=mongodb`. |
 | `MONGODB_DB_NAME` | `livekit_voice_agent` | |
-| `JWT_SECRET` | — | Required in Mongo mode. Signs 30-day tokens. **Not checked for strength.** |
+| `JWT_SECRET` | — | Required in Mongo mode. Signs 7-day tokens. At least 32 characters with `NODE_ENV=production` (`openssl rand -hex 32`), or the API refuses to start. |
 | `ENCRYPTION_KEY` | — | Required in Mongo mode. 32 bytes (64 hex chars or base64). Encrypts BYOK keys. |
 
 ### LiveKit and telephony

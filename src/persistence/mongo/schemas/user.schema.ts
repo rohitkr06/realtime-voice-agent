@@ -24,6 +24,10 @@ export class UserEntity {
   @Prop({ type: Object, default: {} })
   providerKeys!: Record<string, EncryptedKey>;
 
+  /** Missing on users created before revocation existed; read as 0. */
+  @Prop({ default: 0 })
+  tokenVersion!: number;
+
   @Prop({ required: true })
   createdAt!: number;
 

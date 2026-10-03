@@ -1,4 +1,6 @@
-import { isIP } from 'node:net';
+import { lookup as dnsLookup } from 'node:dns';
+import { isIP, type LookupFunction } from 'node:net';
+import { Agent } from 'undici';
 import {
   CustomHttpToolDefinition,
   DEFAULT_TOOL_TIMEOUT_MS,
@@ -224,6 +226,46 @@ export function assertAddressAllowed(address: string, host: string): void {
       `Host "${host}" resolves to a private or reserved address (${address})`,
     );
   }
+}
+
+/**
+ * DNS lookup for outbound customer-URL sockets that refuses private and
+ * reserved addresses. This is where DNS rebinding is closed: checking the
+ * hostname's addresses in a separate lookup before fetch() let an attacker's
+ * DNS answer public for the check and 169.254.169.254 for the connect. Here
+ * the address checked is the address the socket connects to.
+ *
+ * Every returned address must pass, not just the first: with
+ * autoSelectFamily the socket may race any of them.
+ */
+export const ssrfSafeLookup: LookupFunction = (hostname, options, callback) => {
+  dnsLookup(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return callback(err, '');
+    try {
+      for (const { address } of addresses) assertAddressAllowed(address, hostname);
+    } catch (blocked) {
+      return callback(blocked as Error, '');
+    }
+    if (options.all) return callback(null, addresses);
+    const [first] = addresses;
+    if (!first) return callback(new Error(`No address for "${hostname}"`), '');
+    callback(null, first.address, first.family);
+  });
+};
+
+/**
+ * Dispatcher for fetch() to a customer-supplied URL: the private-range check
+ * at connect time. With CUSTOM_TOOL_ALLOWED_HOSTS set the operator has said
+ * which hosts are trusted (possibly internal ones), so the default dispatcher
+ * is used and the allowlist alone decides.
+ */
+const ssrfGuardedAgent = new Agent({
+  connect: { lookup: ssrfSafeLookup },
+  keepAliveTimeout: 30_000,
+});
+
+export function ssrfDispatcher(allowedHosts: string[]): Agent | undefined {
+  return allowedHosts.length > 0 ? undefined : ssrfGuardedAgent;
 }
 
 // ─── Secrets ────────────────────────────────────────────────────────────────────

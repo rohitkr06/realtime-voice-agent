@@ -21,7 +21,16 @@ import { KeyEncryptionService } from './crypto/key-encryption.service';
         if (!secret) {
           throw new Error('JWT_SECRET must be set when PERSISTENCE_PROVIDER=mongodb');
         }
-        return { secret, signOptions: { expiresIn: '30d' } };
+        // HS256 with a short secret is brute-forceable offline from any one
+        // token, and a forged token is any account.
+        if (secret.length < 32 && process.env.NODE_ENV === 'production') {
+          throw new Error(
+            'JWT_SECRET is shorter than 32 characters. Generate one with: openssl rand -hex 32',
+          );
+        }
+        // Revocable via tokenVersion (AuthService.logout); short enough that a
+        // token copied out of a browser doesn't stay useful for a month.
+        return { secret, signOptions: { expiresIn: '7d' } };
       },
       inject: [ConfigService],
     }),

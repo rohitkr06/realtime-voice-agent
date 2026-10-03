@@ -7,6 +7,8 @@ export interface UserRecord {
   email: string;
   passwordHash: string;
   providerKeys: Record<string, EncryptedKey>;
+  /** Stamped into every JWT as `tv`; bumping it revokes all issued tokens. */
+  tokenVersion: number;
   createdAt: number;
   updatedAt: number;
 }
@@ -19,4 +21,6 @@ export interface UserRepository {
     userId: string,
     providerKeys: Record<string, EncryptedKey>,
   ): Promise<UserRecord | null>;
+  /** Increments tokenVersion; returns the new value, or null for no such user. */
+  bumpTokenVersion(userId: string): Promise<number | null>;
 }

@@ -31,6 +31,9 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 - **Container + deploy:** Dockerfile for api and web, compose file with Mongo, documented single-replica deploy (D3).
 - **Recordings off-box:** LiveKit Egress (room composite, audio-only) to S3/GCS, with signed URLs and retention. This removes the in-RAM buffering too (S2, S3).
 - **Structured logs + metrics:** JSON logs with `callId`, Prometheus histograms for STT/LLM-TTFT/TTS-TTFB/voice-to-voice, OTel spans per turn, Sentry. Redact utterances at `info` (O2, X5).
+- **Security hardening:** ✅ 2026-10-04: SSRF check at connect time (X1), revocable 7-day JWTs
+  and a `JWT_SECRET` length check (X2, partial), security headers at Caddy (X6). *Still open:* a
+  full CSP, refresh tokens, BYOK AAD, age gate for mature mode (X7).
 - **Error taxonomy:** extend `classify-provider-error.ts` into source × type × owner (see AUDIT P2-10).
 - **Characterization tests for the turn loop** with fake STT/LLM/TTS: barge-in, supersede, end_call, fallback (D1). Then make lint blocking in CI (D2).
 - **Outbound webhooks** (`call.started`, `call.ended`, `call.analyzed`): ✅ 2026-10-03, per agent,
