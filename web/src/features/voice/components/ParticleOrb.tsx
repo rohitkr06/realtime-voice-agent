@@ -14,7 +14,7 @@ import {
 } from '../orb-states';
 
 // ─── Constants ──────────────────────────────────────────────────────────────
-const POINT_SIZE    = 13;
+const POINT_SIZE    = 15; // slightly larger sprites keep the shell dense at the lower count
 const LOOP_DURATION = 14;
 const SPHERE_RADIUS = 2;
 
@@ -110,7 +110,9 @@ const VERT = /* glsl */ `
     vec3 aud=vec3(0.0);
     // Fine curl detail: mid formants + treble sibilance rippling the shell.
     float surf=uMid*0.6+uTreble*0.4;
-    aud+=curlNoise(noiseIn*1.8+uTime*0.55)*surf*0.42;
+    // A second curl field is ~36 noise samples per particle. surf is a uniform,
+    // so the branch is coherent: idle/connecting/thinking (no audio) skip it.
+    if(surf>0.001) aud+=curlNoise(noiseIn*1.8+uTime*0.55)*surf*0.42;
     // Travelling latitude wave along the normal, from level + mids.
     float wave=sin(nrm.y*7.0-uTime*4.2)*0.5+sin(nrm.y*11.0-uTime*2.7)*0.5;
     aud+=nrm*wave*(uAudio*0.40+uMid*0.45);
@@ -331,15 +333,20 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, audioData, cl
     }
 
     const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const PARTICLE_COUNT = window.matchMedia('(min-width:768px)').matches ? 90_000 : 35_000;
-    const pr = Math.min(window.devicePixelRatio || 1, 2);
+    // Every particle runs curl noise in the vertex shader each frame. At 90k
+    // (and 2x DPR with MSAA) that saturated laptop GPUs, and a saturated GPU
+    // stalls the whole page: CSS/motion fade-ins froze mid-way, so the
+    // console looked stuck on load and on "Start talking".
+    const PARTICLE_COUNT = window.matchMedia('(min-width:768px)').matches ? 24_000 : 12_000;
+    const pr = Math.min(window.devicePixelRatio || 1, 1.5);
     const theme = htmlTheme();
     const lightTheme = theme === 'light';
 
     // ── Renderer ──────────────────────────────────────────────────────────
     let renderer: THREE.WebGLRenderer;
     try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+      // No MSAA: the sprites are soft-edged already, so it bought nothing visible.
+      renderer = new THREE.WebGLRenderer({ antialias: false, alpha: true, powerPreference: 'high-performance' });
     } catch {
       // A browser can report WebGL support and still fail to create a
       // context (driver blocklist, exhausted contexts) — fall back the same
