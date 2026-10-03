@@ -67,7 +67,7 @@ export class OpenAiLlmProvider implements LlmProvider {
   }
 
   /** The model id to report for usage/cost — the server's echo by default. */
-  protected reportedModel(serverModel: string | undefined): string {
+  protected reportedModel(serverModel: string | undefined, _requested: string): string {
     return serverModel ?? this.model();
   }
 
@@ -90,10 +90,11 @@ export class OpenAiLlmProvider implements LlmProvider {
     }
 
     const messages = this.buildOpenAiMessages(request);
+    const requestedModel = request.model ?? this.model();
 
     const body: Record<string, unknown> = {
       // The agent's catalog model when it picked one (see llmModelFor).
-      model: request.model ?? this.model(),
+      model: requestedModel,
       messages,
       max_tokens: 400,
       temperature: request.temperature ?? 0.7,
@@ -136,7 +137,7 @@ export class OpenAiLlmProvider implements LlmProvider {
     }
 
     if (onToken && response.body) {
-      return this.consumeStream(response.body, onToken);
+      return this.consumeStream(response.body, onToken, requestedModel);
     }
 
     const data = (await response.json()) as {
@@ -171,7 +172,7 @@ export class OpenAiLlmProvider implements LlmProvider {
       text,
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason,
-      model: this.reportedModel(data.model),
+      model: this.reportedModel(data.model, requestedModel),
       usage: data.usage
         ? {
             promptTokens: data.usage.prompt_tokens,
@@ -192,6 +193,7 @@ export class OpenAiLlmProvider implements LlmProvider {
   private async consumeStream(
     body: ReadableStream<Uint8Array>,
     onToken: (delta: string) => void,
+    requestedModel: string,
   ): Promise<LlmResponse> {
     let text = '';
     let model: string | undefined;
@@ -262,7 +264,7 @@ export class OpenAiLlmProvider implements LlmProvider {
       text: text.trim(),
       toolCalls: toolCalls.length > 0 ? toolCalls : undefined,
       finishReason,
-      model: this.reportedModel(model),
+      model: this.reportedModel(model, requestedModel),
       usage,
     };
   }

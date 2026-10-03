@@ -50,9 +50,10 @@ export class OpenRouterLlmProvider extends OpenAiLlmProvider {
   /**
    * The requested id, not the server's echo: cost tracking keys on it, and a
    * `:free` call must never be priced as the paid variant if the response
-   * names the base model or a provider-specific id instead.
+   * names the base model or a provider-specific id instead. The agent's
+   * chosen model when it has one, not the env default.
    */
-  protected override reportedModel(): string {
-    return this.model();
+  protected override reportedModel(_serverModel: string | undefined, requested: string): string {
+    return requested;
   }
 }

@@ -7,13 +7,16 @@ import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import type { AgentDraft } from '../useAgentConfig';
 import {
   fetchCartesiaVoices,
+  fetchOpenRouterFreeModels,
   previewVoice,
+  type OpenRouterFreeModel,
   type StageProviderEntry,
   type TtsProviderEntry,
   type VoiceCatalog,
   type VoiceConfig,
 } from '@/lib/api/agents';
 import { fetchKeys, type KeysResponse } from '@/lib/api/account';
+import { APP_NAME } from '@/lib/env';
 import {
   COST_ESTIMATE_BASIS,
   HINGLISH,
@@ -524,6 +527,13 @@ function SettingsPanel({
               value={draft.sttModel}
               onChange={(v) => setField('sttModel', v)}
             />
+          ) : stage === 'llm' && provider?.id === 'openrouter' ? (
+            <OpenRouterModelField
+              defaultModel={provider.models[0]?.id ?? ''}
+              hasOwnKey={Boolean(keys?.[provider.keyProvider ?? provider.id]?.configured)}
+              value={draft.llmModel}
+              onChange={(v) => setField('llmModel', v)}
+            />
           ) : stage === 'llm' && (provider?.models.length ?? 0) > 1 ? (
             <LlmModelField
               provider={provider!}
@@ -634,6 +644,73 @@ function LlmModelField({
             {m.ownKeyOnly && !hasOwnKey ? `${m.label} · needs your key` : m.label}
           </option>
         ))}
+      </Select>
+    </Field>
+  );
+}
+
+/**
+ * OpenRouter model picker: its free models, listed live (most used first)
+ * because the free set changes weekly. '' runs the server default. A saved
+ * model that has since left the free list stays selectable so the draft isn't
+ * silently changed; without an own key the server refuses it if it's paid now.
+ */
+function OpenRouterModelField({
+  defaultModel,
+  hasOwnKey,
+  value,
+  onChange,
+}: {
+  defaultModel: string;
+  hasOwnKey: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [models, setModels] = useState<OpenRouterFreeModel[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchOpenRouterFreeModels()
+      .then((res) => {
+        if (cancelled) return;
+        setModels(res.models);
+        setError(res.error ?? null);
+      })
+      .catch((err: Error) => {
+        if (!cancelled) setError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const free = (models ?? []).filter((m) => m.id !== defaultModel);
+  const unlisted = value && value !== defaultModel && !free.some((m) => m.id === value);
+
+  return (
+    <Field
+      label="Model"
+      hint={
+        error
+          ? `${error} The default model still works.`
+          : hasOwnKey
+            ? 'Free models on your OpenRouter key: 20 requests/min and 50/day (1,000/day once you have bought $10 of credits). Each reply is at least one request.'
+            : `Free models only on ${APP_NAME}'s OpenRouter key, with a shared daily limit. Add your own free OpenRouter key for your own limit.`
+      }
+    >
+      <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={models === null && !error}>
+        <option value="">Default · {defaultModel}</option>
+        {unlisted && <option value={value}>{value} · no longer free</option>}
+        {free.length > 0 && (
+          <optgroup label="Free models · most used first">
+            {free.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
       </Select>
     </Field>
   );

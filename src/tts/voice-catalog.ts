@@ -4,6 +4,7 @@ import { llmPricing, sttPricePerMin, ttsPricePerMin } from '../cost/cost-estimat
 import { OPENAI_LLM_MODEL } from '../llm/providers/openai-llm.provider';
 import { DEFAULT_MODEL as CLAUDE_LLM_MODEL } from '../llm/providers/claude-llm.provider';
 import { OPENROUTER_DEFAULT_MODEL } from '../llm/providers/openrouter-llm.provider';
+import { isOpenRouterModelId } from '../llm/openrouter-models';
 
 /**
  * The single source of truth for which TTS providers, models, voices and
@@ -456,10 +457,17 @@ function llmModelEntry(id: string, label: string, ownKeyOnly = false) {
 /**
  * The model an agent's LLM requests run: its saved choice when the provider
  * lists it, else the provider's default (first). Undefined for a provider with
- * nothing to choose (OpenRouter runs OPENROUTER_MODEL), so the integration's
- * own default applies.
+ * nothing to choose, so the integration's own default applies.
+ *
+ * OpenRouter's list is live (free models change weekly; see
+ * openrouter-models.ts), so any well-formed id is kept and OpenRouter itself
+ * rejects one that doesn't exist. Undefined runs OPENROUTER_MODEL / the
+ * default. Whether the operator's key may run it is checked at call start.
  */
 export function llmModelFor(provider: string | undefined, requested: string | undefined) {
+  if (provider === 'openrouter') {
+    return isOpenRouterModelId(requested) ? requested : undefined;
+  }
   const models = LLM_PROVIDERS.find((p) => p.id === provider)?.models ?? [];
   if (models.length < 2) return undefined;
   return (models.find((m) => m.id === requested) ?? models[0]).id;
@@ -503,11 +511,12 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
   {
     id: 'openrouter',
     label: 'OpenRouter',
-    note: 'Free Nemotron 3 Ultra by default (50 requests/day on a free account)',
+    note: 'Free models (listed live), 50 requests/day on a free account',
     requiresKey: true,
     // Reasoning model: it thinks before the first token.
     latencyMs: 900,
-    // The controller swaps in OPENROUTER_MODEL (and its price) when set.
+    // The controller swaps in OPENROUTER_MODEL (and its price) when set. The
+    // web app adds the live free list (GET voice-catalog/openrouter/free-models).
     ...llmPriceFields(OPENROUTER_DEFAULT_MODEL),
     streaming: true,
     keyProvider: 'openrouter',
