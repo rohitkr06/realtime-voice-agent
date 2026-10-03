@@ -1,4 +1,20 @@
-import { assertUrlAllowed, isBlockedHost } from './custom-tool.util';
+import { assertUrlAllowed, isBlockedHost, ssrfSafeLookup } from './custom-tool.util';
+
+/**
+ * The connect-time check (DNS rebinding). `localhost` resolves to loopback
+ * without the network, which stands in for a rebinding answer.
+ */
+describe('ssrfSafeLookup', () => {
+  const lookup = (host: string, all: boolean) =>
+    new Promise<unknown>((resolve, reject) =>
+      ssrfSafeLookup(host, { all }, (err, address) => (err ? reject(err) : resolve(address))),
+    );
+
+  it('refuses a hostname that resolves to a private address', async () => {
+    await expect(lookup('localhost', false)).rejects.toThrow(/private or reserved/);
+    await expect(lookup('localhost', true)).rejects.toThrow(/private or reserved/);
+  });
+});
 
 /**
  * SSRF guard. These are the cases that let a custom tool reach cloud metadata

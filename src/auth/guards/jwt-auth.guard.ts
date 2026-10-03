@@ -9,15 +9,17 @@ import { Reflector } from '@nestjs/core';
 import { Request } from 'express';
 import { IS_PUBLIC_KEY } from '../decorators/public.decorator';
 import { RequestUser } from '../decorators/current-user.decorator';
+import { AuthService } from '../auth.service';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly reflector: Reflector,
+    private readonly authService: AuthService,
   ) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const isPublic = this.reflector.getAllAndOverride<boolean>(
       IS_PUBLIC_KEY,
       [context.getHandler(), context.getClass()],
@@ -35,14 +37,17 @@ export class JwtAuthGuard implements CanActivate {
       throw new UnauthorizedException('Missing bearer token');
     }
 
+    let payload: { sub: string; email: string; tv?: number };
     try {
-      const payload = this.jwtService.verify<{ sub: string; email: string }>(
-        token,
-      );
-      request.user = { userId: payload.sub, email: payload.email };
-      return true;
+      payload = this.jwtService.verify(token);
     } catch {
       throw new UnauthorizedException('Invalid or expired token');
     }
+    // Tokens issued before revocation existed carry no `tv`: version 0.
+    if (!(await this.authService.isTokenCurrent(payload.sub, payload.tv ?? 0))) {
+      throw new UnauthorizedException('Session has been signed out');
+    }
+    request.user = { userId: payload.sub, email: payload.email };
+    return true;
   }
 }

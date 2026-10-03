@@ -13,6 +13,7 @@ import {
   interpolate,
   interpolateDeep,
   parseAllowedHosts,
+  ssrfDispatcher,
   validateArgs,
 } from './custom-tool.util';
 
@@ -161,7 +162,9 @@ export class CustomHttpToolService {
         body,
         signal: init.signal,
         redirect: 'manual',
-      });
+        // Re-checks the address actually connected to (DNS rebinding).
+        dispatcher: ssrfDispatcher(this.allowedHosts()),
+      } as RequestInit);
 
       if (!REDIRECT_STATUSES.has(response.status)) return response;
 

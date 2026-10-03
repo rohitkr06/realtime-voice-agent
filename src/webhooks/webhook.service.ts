@@ -4,6 +4,7 @@ import { randomUUID } from 'crypto';
 import {
   assertUrlAllowed,
   parseAllowedHosts,
+  ssrfDispatcher,
 } from '../orchestration/tools/custom/custom-tool.util';
 import {
   EVENT_HEADER,
@@ -63,15 +64,14 @@ export class WebhookService {
   ): Promise<void> {
     const label = `${type} → ${safeOrigin(target.url)} (attempt ${attempt + 1})`;
     try {
-      assertUrlAllowed(
-        target.url,
-        parseAllowedHosts(
-          this.configService.get<string>('customTools.allowedHosts'),
-        ),
+      const allowedHosts = parseAllowedHosts(
+        this.configService.get<string>('customTools.allowedHosts'),
       );
+      assertUrlAllowed(target.url, allowedHosts);
       const response = await fetch(target.url, {
         method: 'POST',
         redirect: 'manual',
+        dispatcher: ssrfDispatcher(allowedHosts),
         signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
         headers: {
           'Content-Type': 'application/json',
@@ -84,7 +84,7 @@ export class WebhookService {
           ),
         },
         body,
-      });
+      } as RequestInit);
       if (response.ok) {
         this.logger.log(`Webhook delivered: ${label}`);
         return;

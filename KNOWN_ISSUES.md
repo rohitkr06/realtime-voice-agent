@@ -241,14 +241,19 @@ About 20 event rows per turn, kept forever. No TTL index.
 
 ## Security and privacy
 
-**X1 · DNS rebinding bypasses the custom-tool SSRF denylist** — P1 [OPEN]
-Hostnames are checked, but the resolved IP isn't pinned
-([custom-tool.util.ts](src/orchestration/tools/custom/custom-tool.util.ts)).
-`CUSTOM_TOOL_ALLOWED_HOSTS` is the real defence. Set it for untrusted tenants.
+**X1 · DNS rebinding bypasses the custom-tool SSRF denylist** — P1 [FIXED 2026-10-04]
+**Fix:** custom-tool and webhook requests go through an undici dispatcher whose DNS `lookup`
+(`ssrfSafeLookup` in [custom-tool.util.ts](src/orchestration/tools/custom/custom-tool.util.ts))
+refuses private and reserved addresses, so the address checked is the one the socket connects to.
+With `CUSTOM_TOOL_ALLOWED_HOSTS` set, the allowlist alone decides (internal hosts may be listed).
+Original issue: hostnames were checked, but the resolved IP wasn't pinned.
 
-**X2 · Tokens and secrets** — P2 [OPEN]: JWTs last 30 days and can't be revoked (no `jti`, no
-refresh, no invalidation on password change). `JWT_SECRET` strength isn't checked. BYOK ciphertext
-has no AAD binding it to a user (docs/AUDIT.md P2-3, P2-4).
+**X2 · Tokens and secrets** — P2 [PARTLY FIXED 2026-10-04]
+**Fixed:** JWTs last 7 days (was 30) and carry the user's `tokenVersion`; logging out bumps it,
+which revokes every token the user holds (the guard compares, with a 30 s per-process cache).
+`JWT_SECRET` under 32 characters is refused in production.
+**Open:** no refresh tokens; no password change exists yet (it should call `AuthService.logout`).
+BYOK ciphertext has no AAD binding it to a user (docs/AUDIT.md P2-3, P2-4).
 
 **X3 · Conversation state stores custom-tool secrets unmasked** — P2 [OPEN]
 `toolConfigs` is persisted on `conversations`
@@ -269,7 +274,12 @@ Caller utterances and replies are logged at `info` level
 [orchestrator.service.ts:88](src/orchestration/orchestrator.service.ts#L88)). There's no PII
 scrubbing and no per-agent retention setting.
 
-**X6 · No `helmet`/CORS policy on the API, no security headers on the Next app** — P2 [OPEN]
+**X6 · No `helmet`/CORS policy on the API, no security headers on the Next app** — P2 [FIXED 2026-10-04]
+**Fix:** [deploy/Caddyfile](deploy/Caddyfile) sets HSTS, nosniff, `X-Frame-Options: DENY`,
+`frame-ancestors 'none'`, Referrer-Policy and Permissions-Policy on every response, and strips
+`X-Powered-By`/`Server`. CORS needs nothing: Nest sends no CORS headers without `enableCors()`.
+**Open:** no full Content-Security-Policy (Next inline scripts need a nonce setup), and headers
+apply only behind Caddy, not to `npm run dev`.
 
 **X7 · Mature content mode has no real age verification** — P1 before any public use [OPEN]
 The per-agent "Mature content (18+)" switch ([mature-content.ts](src/orchestration/mature-content.ts))

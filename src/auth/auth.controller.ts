@@ -33,6 +33,12 @@ export class AuthController {
     return this.authService.login(dto.email, dto.password);
   }
 
+  @Post('logout')
+  async logout(@CurrentUser() user: RequestUser) {
+    await this.authService.logout(user.userId);
+    return { ok: true };
+  }
+
   @Get('me')
   me(@CurrentUser() user: RequestUser) {
     return this.authService.me(user.userId);
