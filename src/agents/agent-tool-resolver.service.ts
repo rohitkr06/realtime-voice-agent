@@ -68,6 +68,11 @@ export class AgentToolResolverService {
       llmModel: resolved.llmModel,
       replyLength: resolved.replyLength,
       maxCallMinutes: resolved.maxCallMinutes ?? undefined,
+      // Silence handling: an idle call bills whoever's keys it runs on.
+      idleReminderSeconds: resolved.idleReminderSeconds ?? undefined,
+      idleHangupSeconds: resolved.idleHangupSeconds ?? undefined,
+      idleReminderText: resolved.idleReminderText,
+      idleHangupText: resolved.idleHangupText,
       enabledTools,
       toolConfigs,
     };

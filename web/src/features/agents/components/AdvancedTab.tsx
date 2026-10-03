@@ -153,6 +153,67 @@ export function AdvancedTab({
         </Panel>
       </Section>
 
+      <Section
+        title="Silence handling"
+        description="What the agent does when the caller goes quiet. Leave a field empty for the default; enter 0 to turn that step off."
+      >
+        <Panel>
+          <div className="flex flex-col gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field
+                label="Remind after (seconds)"
+                hint="Quiet time before the agent checks in, once. Default 15."
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={300}
+                  step={1}
+                  value={draft.idleReminderSeconds}
+                  onChange={(e) => setField('idleReminderSeconds', e.target.value)}
+                  placeholder="15"
+                />
+              </Field>
+              <Field
+                label="Hang up after (seconds)"
+                hint="Time since the caller last spoke before the call ends. Default 60."
+              >
+                <Input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={1800}
+                  step={1}
+                  value={draft.idleHangupSeconds}
+                  onChange={(e) => setField('idleHangupSeconds', e.target.value)}
+                  placeholder="60"
+                />
+              </Field>
+            </div>
+            <Field
+              label="Reminder line"
+              hint="Write it in the agent's language. Empty uses a built-in line (English or Hindi)."
+            >
+              <Input
+                value={draft.idleReminderText}
+                onChange={(e) => setField('idleReminderText', e.target.value)}
+                placeholder="Are you still there?"
+                maxLength={200}
+              />
+            </Field>
+            <Field label="Goodbye line" hint="Said just before an idle hang-up.">
+              <Input
+                value={draft.idleHangupText}
+                onChange={(e) => setField('idleHangupText', e.target.value)}
+                placeholder="It seems you've stepped away, so I'll end the call now. Goodbye!"
+                maxLength={300}
+              />
+            </Field>
+          </div>
+        </Panel>
+      </Section>
+
       <Section title="Identifiers" description="Use these when calling the API directly.">
         <Panel>
           <DataRow label="Agent ID" mono>

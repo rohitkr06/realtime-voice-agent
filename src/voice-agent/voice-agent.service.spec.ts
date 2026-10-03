@@ -671,3 +671,74 @@ describe('VoiceAgentService per-agent behaviour settings', () => {
     expect((h.callLogs.finalizeCall.mock.calls[0] as unknown[])[1]).toBe('timeout');
   });
 });
+
+describe('VoiceAgentService silence handling', () => {
+  const REMINDER = 'Are you still there?';
+  const ended = (h: ReturnType<typeof harness>) =>
+    h.callLogs.finalizeCall.mock.calls.some((c: unknown[]) => c[1] === 'timeout');
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: 1_000_000 });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('reminds once after 15 s of quiet, then hangs up 60 s after the caller last spoke', async () => {
+    const h = harness();
+    await h.start({ greeting: '' });
+    h.listenerReady();
+
+    await h.advance(14_000);
+    expect(h.spoken).toEqual([]);
+    await h.advance(1_000);
+    expect(h.spoken).toEqual([REMINDER]);
+    // Recorded like the greeting: the transcript and the LLM know it was said.
+    expect(h.orchestrator.recordAgentUtterance).toHaveBeenCalledWith(
+      expect.anything(),
+      REMINDER,
+      expect.any(Number),
+    );
+
+    await h.advance(40_000); // t = 55 s: the reminder didn't restart the hang-up clock
+    expect(ended(h)).toBe(false);
+    await h.advance(5_500); // t = 60.5 s: the goodbye is playing, the call still up
+    expect(h.spoken[1]).toMatch(/end the call now/);
+    expect(ended(h)).toBe(false);
+    await h.advance(1_500); // its 1 s of audio has played: hung up
+    expect(ended(h)).toBe(true);
+  });
+
+  it('restarts both clocks when the caller speaks', async () => {
+    const h = harness();
+    await h.start({ greeting: '' });
+    h.listenerReady();
+
+    await h.advance(10_000);
+    h.say('what are your hours'); // reply "Sure." plays for 1 s
+    await h.advance(14_000); // ~13 s after the reply ended
+    expect(h.spoken).toEqual(['Sure.']);
+    await h.advance(3_000);
+    expect(h.spoken).toEqual(['Sure.', REMINDER]);
+  });
+
+  it('uses the agent’s own lines, and does nothing with both steps off', async () => {
+    const custom = harness();
+    await custom.start({
+      greeting: '',
+      idleReminderSeconds: 5,
+      idleReminderText: 'Hello? Still with me?',
+    });
+    custom.listenerReady();
+    await custom.advance(5_000);
+    expect(custom.spoken).toEqual(['Hello? Still with me?']);
+
+    const off = harness();
+    await off.start({ greeting: '', idleReminderSeconds: 0, idleHangupSeconds: 0 });
+    off.listenerReady();
+    await off.advance(5 * 60_000);
+    expect(off.spoken).toEqual([]);
+    expect(ended(off)).toBe(false);
+  });
+});

@@ -175,6 +175,32 @@ export class CreateAgentDto {
   @Max(240)
   maxCallMinutes?: number | null;
 
+  /** Seconds of quiet before a reminder, 0 = off, null = default (15). */
+  @IsOptional()
+  @ValidateIf((o: { idleReminderSeconds?: number | null }) => o.idleReminderSeconds !== null)
+  @IsInt()
+  @Min(0)
+  @Max(300)
+  idleReminderSeconds?: number | null;
+
+  /** Seconds without the caller before hanging up, 0 = off, null = default (60). */
+  @IsOptional()
+  @ValidateIf((o: { idleHangupSeconds?: number | null }) => o.idleHangupSeconds !== null)
+  @IsInt()
+  @Min(0)
+  @Max(1800)
+  idleHangupSeconds?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  idleReminderText?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  idleHangupText?: string;
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -292,6 +318,32 @@ export class UpdateAgentDto {
   @Min(1)
   @Max(240)
   maxCallMinutes?: number | null;
+
+  /** Seconds of quiet before a reminder, 0 = off, null = default (15). */
+  @IsOptional()
+  @ValidateIf((o: { idleReminderSeconds?: number | null }) => o.idleReminderSeconds !== null)
+  @IsInt()
+  @Min(0)
+  @Max(300)
+  idleReminderSeconds?: number | null;
+
+  /** Seconds without the caller before hanging up, 0 = off, null = default (60). */
+  @IsOptional()
+  @ValidateIf((o: { idleHangupSeconds?: number | null }) => o.idleHangupSeconds !== null)
+  @IsInt()
+  @Min(0)
+  @Max(1800)
+  idleHangupSeconds?: number | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(200)
+  idleReminderText?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  idleHangupText?: string;
 
   /**
    * E.164 phone number to assign to this agent.

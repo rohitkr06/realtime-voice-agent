@@ -43,7 +43,8 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
   length. ~~Warm the provider connection (HTTP keep-alive agent).~~ ✅ 2026-10-02: idle connections are
   kept for 30 s, so turns reuse them.
 - **LLM fallback** (secondary model on 5xx, timeout or first-token timeout) and **STT fallback** (reopen the stream on a second provider) (R5).
-- **Idle handling:** reprompt after N seconds of silence, hang up after M (T6). STT reconnect ring buffer (T7).
+- ~~**Idle handling** (T6).~~ ✅ 2026-10-03: per-agent reminder and hang-up after silence. *Still
+  open:* STT reconnect ring buffer (T7).
 - **Backchannel suppression:** treat "uh-huh / yeah / okay" during agent speech as non-interrupting (partly present in `barge-in.util.ts`).
 
 ## Phase 4: scale

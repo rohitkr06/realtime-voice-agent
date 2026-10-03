@@ -71,6 +71,12 @@ export interface AgentConfig {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global cap. */
   maxCallMinutes?: number;
+  /** Silence handling (idle-policy.ts): seconds, unset = default, 0 = off. */
+  idleReminderSeconds?: number;
+  idleHangupSeconds?: number;
+  /** Custom silence lines; unset = defaults in the agent's language. */
+  idleReminderText?: string;
+  idleHangupText?: string;
 }
 
 export const REPLY_LENGTHS = ['short', 'medium', 'long'] as const;

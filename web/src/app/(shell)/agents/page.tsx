@@ -107,6 +107,10 @@ export default function AgentsPage() {
         llmModel: agent.llmModel,
         replyLength: agent.replyLength,
         maxCallMinutes: agent.maxCallMinutes,
+        idleReminderSeconds: agent.idleReminderSeconds,
+        idleHangupSeconds: agent.idleHangupSeconds,
+        idleReminderText: agent.idleReminderText,
+        idleHangupText: agent.idleHangupText,
       });
       // Secret headers come back masked and the copy has no stored original
       // to restore them from, so custom tools carrying one are left out.

@@ -53,6 +53,10 @@ export const agentSchema = z.object({
   llmModel: z.string().optional(),
   replyLength: z.enum(['short', 'medium', 'long']).optional(),
   maxCallMinutes: z.number().nullish(),
+  idleReminderSeconds: z.number().nullish(),
+  idleHangupSeconds: z.number().nullish(),
+  idleReminderText: z.string().optional(),
+  idleHangupText: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -283,6 +287,12 @@ export async function updateAgent(
     replyLength?: 'short' | 'medium' | 'long';
     /** null clears back to the global call cap. */
     maxCallMinutes?: number | null;
+    /** Silence handling, seconds: null = default, 0 = off. */
+    idleReminderSeconds?: number | null;
+    idleHangupSeconds?: number | null;
+    /** '' = the default line in the agent's language. */
+    idleReminderText?: string;
+    idleHangupText?: string;
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

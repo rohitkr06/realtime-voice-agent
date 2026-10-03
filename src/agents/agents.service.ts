@@ -379,6 +379,10 @@ export class AgentsService {
       llmModel: agent.llmModel || undefined,
       replyLength: agent.replyLength,
       maxCallMinutes: agent.maxCallMinutes ?? undefined,
+      idleReminderSeconds: agent.idleReminderSeconds ?? undefined,
+      idleHangupSeconds: agent.idleHangupSeconds ?? undefined,
+      idleReminderText: agent.idleReminderText || undefined,
+      idleHangupText: agent.idleHangupText || undefined,
       enabledTools,
       toolConfigs,
     };

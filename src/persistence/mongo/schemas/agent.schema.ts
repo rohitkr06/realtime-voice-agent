@@ -95,6 +95,19 @@ export class AgentEntity {
   @Prop({ type: Number })
   maxCallMinutes?: number | null;
 
+  /** Silence handling (idle-policy.ts): seconds; null/unset = default, 0 = off. */
+  @Prop({ type: Number })
+  idleReminderSeconds?: number | null;
+
+  @Prop({ type: Number })
+  idleHangupSeconds?: number | null;
+
+  @Prop()
+  idleReminderText?: string;
+
+  @Prop()
+  idleHangupText?: string;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;
