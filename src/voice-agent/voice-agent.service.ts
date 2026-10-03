@@ -22,6 +22,15 @@ import { CallLogsService } from '../call-logs/call-logs.service';
 import { PostCallAnalysisService } from '../call-logs/post-call-analysis.service';
 import { FreeTierService } from '../call-logs/free-tier.service';
 import { freeCallMaxMs, MIN_FREE_CALL_MS } from '../call-logs/free-tier';
+import {
+  DEFAULT_IDLE_HANGUP_SECONDS,
+  DEFAULT_IDLE_REMINDER_SECONDS,
+  defaultIdleLines,
+  idleSettingMs,
+  nextIdleAction,
+  type IdleClock,
+  type IdleSettings,
+} from './idle-policy';
 import { LivekitRtcService } from '../livekit/livekit-rtc.service';
 import { PerformanceService } from '../performance/performance.service';
 import { CostService } from '../cost/cost.service';
@@ -161,6 +170,14 @@ interface ActiveSessionContext {
   maxDurationTimer: ReturnType<typeof setTimeout> | null;
   /** Set when a stage runs on the operator's keys — see checkFreeAllowance. */
   freeCall: FreeCall | null;
+  /** Silence handling: the clocks idle-policy.ts decides from, and its timer. */
+  idle: IdleClock & {
+    timer: ReturnType<typeof setTimeout> | null;
+    /** The speech now playing is a reminder (it doesn't count as activity). */
+    speakingReminder: boolean;
+    /** An idle hang-up is under way, or the call is ending. */
+    ending: boolean;
+  };
 }
 
 /** A call funded (in part) by the operator's keys, and how long it may run. */
@@ -530,6 +547,15 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       maxDurationTimer: null,
       bargeInSawInterimSinceSpeechStart: false,
       freeCall,
+      // Armed only once the caller can hear us (listener ready).
+      idle: {
+        quietSince: now,
+        lastActivityAt: now,
+        remindersSent: 0,
+        timer: null,
+        speakingReminder: false,
+        ending: false,
+      },
     };
     this.sessions.set(roomName, context);
     this.armMaxDurationTimer(context);
@@ -792,6 +818,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       clearTimeout(context.maxDurationTimer);
       context.maxDurationTimer = null;
     }
+    context.idle.ending = true;
+    this.clearIdleTimer(context);
     this.livekitRtcService.cancelAssistantCaption(roomName);
     this.livekitRtcService.stopPlayback(roomName);
 
@@ -984,6 +1012,13 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       // Fires once the browser subscribes to the agent track — only then can
       // the greeting actually be heard, so we defer it to this callback.
       () => {
+        // Silence counts from here: the caller can hear us now. The greeting
+        // (if any) pauses it while it plays and re-arms it when it ends.
+        const active = this.sessions.get(roomName);
+        if (active) {
+          active.idle.quietSince = active.idle.lastActivityAt = Date.now();
+          this.scheduleIdleCheck(active);
+        }
         this.sendGreeting(roomName).catch((err: Error) => {
           this.logger.error(
             `[${callId}] Greeting failed, ending session: ${err.message}`,
@@ -1047,6 +1082,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     const wasAlreadySpeaking = context.isAgentSpeaking;
     context.isAgentSpeaking = true;
     context.playbackGenerationId = generationId;
+    // Not silence while the agent talks; endAgentSpeech re-arms it.
+    this.clearIdleTimer(context);
     if (context.pendingEndSpeechTimer) {
       clearTimeout(context.pendingEndSpeechTimer);
       context.pendingEndSpeechTimer = null;
@@ -1110,6 +1147,106 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       'agent_speech_end',
       { roomName: context.session.roomName, data: { durationMs } },
     );
+    // The line just went quiet. A real reply also counts as activity; a
+    // reminder doesn't (see idle-policy.ts).
+    const now = Date.now();
+    context.idle.quietSince = now;
+    if (!context.idle.speakingReminder) context.idle.lastActivityAt = now;
+    context.idle.speakingReminder = false;
+    this.scheduleIdleCheck(context);
+  }
+
+  // ─── Silence handling (idle-policy.ts) ───────────────────────────────────
+
+  private clearIdleTimer(context: ActiveSessionContext): void {
+    if (context.idle.timer) {
+      clearTimeout(context.idle.timer);
+      context.idle.timer = null;
+    }
+  }
+
+  /** The caller said something: both clocks restart and reminders reset. */
+  private markCallerActivity(context: ActiveSessionContext): void {
+    const now = Date.now();
+    context.idle.quietSince = now;
+    context.idle.lastActivityAt = now;
+    context.idle.remindersSent = 0;
+    this.clearIdleTimer(context);
+  }
+
+  private idleSettings(context: ActiveSessionContext): IdleSettings {
+    const config = context.session.agentConfig;
+    return {
+      reminderMs: idleSettingMs(config.idleReminderSeconds, DEFAULT_IDLE_REMINDER_SECONDS),
+      hangupMs: idleSettingMs(config.idleHangupSeconds, DEFAULT_IDLE_HANGUP_SECONDS),
+      maxReminders: 1,
+    };
+  }
+
+  /**
+   * Arm the next silence step. Only while the line is genuinely quiet: never
+   * while the agent speaks or a turn is being processed — those transitions
+   * call this again when they finish (endAgentSpeech, runUserTurn).
+   */
+  private scheduleIdleCheck(context: ActiveSessionContext): void {
+    this.clearIdleTimer(context);
+    if (context.idle.ending || context.isAgentSpeaking || context.isProcessingTurn) return;
+    if (this.sessions.get(context.session.roomName) !== context) return;
+    const action = nextIdleAction(this.idleSettings(context), context.idle);
+    if (!action) return;
+    context.idle.timer = setTimeout(() => {
+      context.idle.timer = null;
+      this.onIdleDue(context).catch((err: Error) =>
+        this.logger.warn(`[${context.session.callId}] Silence handling failed: ${err.message}`),
+      );
+    }, Math.max(0, action.at - Date.now()));
+    context.idle.timer.unref?.();
+  }
+
+  private async onIdleDue(context: ActiveSessionContext): Promise<void> {
+    const { roomName, callId, agentConfig } = context.session;
+    if (this.sessions.get(roomName) !== context) return;
+    if (context.idle.ending || context.isAgentSpeaking || context.isProcessingTurn) return;
+    const action = nextIdleAction(this.idleSettings(context), context.idle);
+    if (!action) return;
+    if (action.at > Date.now() + 50) {
+      this.scheduleIdleCheck(context);
+      return;
+    }
+    const lines = defaultIdleLines(agentConfig.language);
+
+    if (action.kind === 'remind') {
+      context.idle.remindersSent += 1;
+      context.idle.speakingReminder = true;
+      this.logger.log(`[${callId}] Caller silent — reminding`);
+      const result = await this.speakAgentLine(
+        roomName,
+        agentConfig.idleReminderText || lines.reminder,
+        { idleReminder: true },
+      );
+      // Nothing played (e.g. TTS skipped), so endAgentSpeech won't re-arm.
+      if (result === 'skipped' && !context.isAgentSpeaking) {
+        context.idle.speakingReminder = false;
+        this.scheduleIdleCheck(context);
+      }
+      return;
+    }
+
+    context.idle.ending = true;
+    const silentSeconds = Math.round((Date.now() - context.idle.lastActivityAt) / 1000);
+    this.logger.log(`[${callId}] Caller silent for ${silentSeconds}s — ending the call`);
+    this.publishNotice(roomName, {
+      severity: 'info',
+      source: 'pipeline',
+      message: `Call ended after ${silentSeconds} seconds of silence.`,
+    });
+    await this.speakAgentLine(roomName, agentConfig.idleHangupText || lines.hangup, {
+      idleHangup: true,
+    });
+    // As with end_call: wait out the goodbye's real playback, capped.
+    const remainingMs = Math.min(context.agentSpeechEndsAtMs - Date.now(), 15_000);
+    if (remainingMs > 0) await this.delay(remainingMs + 250);
+    await this.stopSession(roomName, 'timeout');
   }
 
   /**
@@ -1646,18 +1783,32 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     );
 
     if (greeting === '') return;
+    await this.speakAgentLine(roomName, greeting, { greeting: true });
+  }
+
+  /**
+   * Something the agent says outside a turn — the greeting, silence lines.
+   * Captioned once actually audible, and recorded in the transcript and the
+   * LLM's history, or the model wouldn't know it had said it.
+   */
+  private async speakAgentLine(
+    roomName: string,
+    text: string,
+    logData: Record<string, unknown>,
+  ): Promise<'completed' | 'interrupted' | 'skipped'> {
+    const context = this.sessions.get(roomName);
+    if (!context) return 'skipped';
+    const { session } = context;
+    const { agentConfig } = session;
 
     // Same fix as the main turn path: wait for the first real audio chunk
     // before revealing the caption, instead of starting it the instant the
     // text is known (which used to outrace TTS synthesis latency).
-    await this.speakToRoom(roomName, greeting, undefined, undefined, () => {
-      void this.livekitRtcService.streamAssistantCaption(roomName, greeting);
+    const result = await this.speakToRoom(roomName, text, undefined, undefined, () => {
+      void this.livekitRtcService.streamAssistantCaption(roomName, text);
       // Recorded once it is actually audible, and synchronously here so it
-      // is queued ahead of the caller's first turn (the orchestrator runs a
-      // call's writes in order). Without this the call-logs transcript
-      // started at the caller's first line and the LLM never knew it had
-      // greeted.
-      const { session } = context;
+      // is queued ahead of the caller's next turn (the orchestrator runs a
+      // call's writes in order).
       this.orchestratorService
         .recordAgentUtterance(
           {
@@ -1666,22 +1817,19 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
             agentId: agentConfig.agentId,
             participantId: session.participantId,
           },
-          greeting,
+          text,
           Date.now(),
         )
         .catch((err: Error) =>
-          this.logger.warn(`[${session.callId}] Could not record greeting: ${err.message}`),
+          this.logger.warn(`[${session.callId}] Could not record agent line: ${err.message}`),
         );
     });
 
-    void this.callLogsService.appendLog(
-      context.session.callId,
-      'agent_playback',
-      {
-        roomName: roomName,
-        data: { greeting: true },
-      },
-    );
+    void this.callLogsService.appendLog(session.callId, 'agent_playback', {
+      roomName,
+      data: logData,
+    });
+    return result;
   }
 
   private async subscribeToParticipantAudio(
@@ -1746,6 +1894,11 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     }
 
     this.maybeHandleBargeInSignal(roomName, event);
+
+    // Words, not a bare speech_start (noise trips that), restart the silence clocks.
+    if ((event.type === 'interim' || event.type === 'final') && event.transcript?.trim()) {
+      this.markCallerActivity(context);
+    }
 
     const { session } = context;
     const silenceMs = session.agentConfig.turnSilenceMs ?? 700;
@@ -1952,6 +2105,9 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         this.setStatus(context, 'listening');
       }
       session.updatedAt = Date.now();
+      // A turn that ended without speaking (aborted, empty) leaves the line
+      // quiet now; one that spoke re-arms from endAgentSpeech instead.
+      this.scheduleIdleCheck(context);
     }
   }
 

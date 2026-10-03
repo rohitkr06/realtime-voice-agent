@@ -57,6 +57,10 @@ export class MongoAgentRepository implements AgentRepository {
       llmModel: input.llmModel,
       replyLength: input.replyLength,
       maxCallMinutes: input.maxCallMinutes,
+      idleReminderSeconds: input.idleReminderSeconds,
+      idleHangupSeconds: input.idleHangupSeconds,
+      idleReminderText: input.idleReminderText,
+      idleHangupText: input.idleHangupText,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -217,6 +221,10 @@ export class MongoAgentRepository implements AgentRepository {
     llmModel?: string;
     replyLength?: string;
     maxCallMinutes?: number | null;
+    idleReminderSeconds?: number | null;
+    idleHangupSeconds?: number | null;
+    idleReminderText?: string;
+    idleHangupText?: string;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -240,6 +248,10 @@ export class MongoAgentRepository implements AgentRepository {
       llmModel: doc.llmModel,
       replyLength: asReplyLength(doc.replyLength),
       maxCallMinutes: doc.maxCallMinutes,
+      idleReminderSeconds: doc.idleReminderSeconds,
+      idleHangupSeconds: doc.idleHangupSeconds,
+      idleReminderText: doc.idleReminderText,
+      idleHangupText: doc.idleHangupText,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

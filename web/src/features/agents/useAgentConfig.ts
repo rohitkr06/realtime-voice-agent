@@ -68,6 +68,12 @@ export interface AgentDraft {
   replyLength: 'short' | 'medium' | 'long';
   /** Whole minutes as text; '' = the global call cap. */
   maxCallMinutes: string;
+  /** Silence handling, seconds as text: '' = default, '0' = off. */
+  idleReminderSeconds: string;
+  idleHangupSeconds: string;
+  /** '' = the default line in the agent's language. */
+  idleReminderText: string;
+  idleHangupText: string;
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -90,7 +96,18 @@ const EMPTY_DRAFT: AgentDraft = {
   llmModel: '',
   replyLength: 'medium',
   maxCallMinutes: '',
+  idleReminderSeconds: '',
+  idleHangupSeconds: '',
+  idleReminderText: '',
+  idleHangupText: '',
 };
+
+/** Silence timer: whole seconds 0..max (0 = off), else null = the default. */
+export function validSeconds(text: string, max: number): number | null {
+  if (text.trim() === '') return null;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
+}
 
 /** Per-agent call cap: whole minutes 1–240 (the API's range), else null = the global cap. */
 export function validMinutes(text: string): number | null {
@@ -120,6 +137,10 @@ function draftFromAgent(agent: Agent): AgentDraft {
     llmModel: agent.llmModel ?? '',
     replyLength: agent.replyLength ?? 'medium',
     maxCallMinutes: agent.maxCallMinutes != null ? String(agent.maxCallMinutes) : '',
+    idleReminderSeconds: agent.idleReminderSeconds != null ? String(agent.idleReminderSeconds) : '',
+    idleHangupSeconds: agent.idleHangupSeconds != null ? String(agent.idleHangupSeconds) : '',
+    idleReminderText: agent.idleReminderText ?? '',
+    idleHangupText: agent.idleHangupText ?? '',
   };
 }
 
@@ -312,6 +333,11 @@ export function useAgentConfig(agentId: string) {
         replyLength: draft.replyLength,
         // Out-of-range input (0, 500, "abc") clears to the global cap rather than failing the save.
         maxCallMinutes: validMinutes(draft.maxCallMinutes),
+        // Ranges match the API (reminder ≤ 5 min, hang-up ≤ 30 min).
+        idleReminderSeconds: validSeconds(draft.idleReminderSeconds, 300),
+        idleHangupSeconds: validSeconds(draft.idleHangupSeconds, 1800),
+        idleReminderText: draft.idleReminderText.trim(),
+        idleHangupText: draft.idleHangupText.trim(),
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

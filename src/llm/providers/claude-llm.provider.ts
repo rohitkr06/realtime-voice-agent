@@ -312,6 +312,14 @@ export class ClaudeLlmProvider implements LlmProvider {
         continue;
       }
 
+      // A reply followed by a line spoken outside a turn (a silence reminder)
+      // is two assistant messages in a row; keep the turns alternating.
+      const last = messages[messages.length - 1];
+      if (msg.role === 'assistant' && last?.role === 'assistant' && typeof last.content === 'string') {
+        last.content = `${last.content}\n${msg.content}`;
+        continue;
+      }
+
       messages.push({
         role: msg.role as 'user' | 'assistant',
         content: msg.content,

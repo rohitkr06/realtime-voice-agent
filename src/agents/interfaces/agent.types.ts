@@ -39,6 +39,14 @@ export interface AgentRecord {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -85,6 +93,14 @@ export interface CreateAgentInput {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
   phoneNumber?: string;
 }
 
@@ -116,6 +132,14 @@ export interface UpdateAgentInput {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -152,6 +176,14 @@ export interface ResolvedAgentSessionConfig {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;
