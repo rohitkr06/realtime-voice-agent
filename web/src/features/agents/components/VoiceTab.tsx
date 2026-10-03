@@ -695,22 +695,19 @@ function OpenRouterModelField({
         error
           ? `${error} The default model still works.`
           : hasOwnKey
-            ? 'Free models on your OpenRouter key: 20 requests/min and 50/day (1,000/day once you have bought $10 of credits). Each reply is at least one request.'
-            : `Free models only on ${APP_NAME}'s OpenRouter key, with a shared daily limit. Add your own free OpenRouter key for your own limit.`
+            ? 'OpenRouter’s free models, most used first. On your key: 20 requests/min and 50/day (1,000/day once you have bought $10 of credits). Each reply is at least one request.'
+            : `OpenRouter’s free models, most used first. Only free models run on ${APP_NAME}'s OpenRouter key, with a shared daily limit. Add your own free OpenRouter key for your own limit.`
       }
     >
       <Select value={value} onChange={(e) => onChange(e.target.value)} disabled={models === null && !error}>
         <option value="">Default · {defaultModel}</option>
         {unlisted && <option value={value}>{value} · no longer free</option>}
-        {free.length > 0 && (
-          <optgroup label="Free models · most used first">
-            {free.map((m) => (
-              <option key={m.id} value={m.id}>
-                {m.label}
-              </option>
-            ))}
-          </optgroup>
-        )}
+        {/* Flat: the shared Select reads direct <option> children only (no optgroup). */}
+        {free.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.label}
+          </option>
+        ))}
       </Select>
     </Field>
   );
