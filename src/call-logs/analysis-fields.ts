@@ -105,7 +105,14 @@ export function parseAnalysis(
 }
 
 function coerce(field: AnalysisField, value: unknown): AnalysisFieldValue {
-  if (value === null || value === undefined) return null;
+  // Only plain values can be an answer; an object/array never fits a field.
+  if (
+    typeof value !== 'string' &&
+    typeof value !== 'number' &&
+    typeof value !== 'boolean'
+  ) {
+    return null;
+  }
   switch (field.type) {
     case 'boolean':
       if (typeof value === 'boolean') return value;
