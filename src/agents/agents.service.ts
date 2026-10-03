@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
 import { analysisFieldsError } from '../call-logs/analysis-fields';
+import { newWebhookSecret } from '../webhooks/webhook-signing';
 import type { AnalysisField } from '../common/types/call-log.types';
 
 function assertValidAnalysisFields(fields: AnalysisField[] | undefined): void {
@@ -124,6 +125,8 @@ export class AgentsService {
         ...input,
         agentId,
         name,
+        // Issued here, never accepted from a client (the DTO has no such field).
+        webhookSecret: input.webhookUrl ? newWebhookSecret() : undefined,
         systemPrompt: input.systemPrompt?.trim(),
         voice: reconcileVoiceConfig(
           foldLegacyVoiceFields(input),
@@ -182,9 +185,19 @@ export class AgentsService {
     const language = patch.language ?? current.language;
     const { voice } = reconcileVoiceConfig(requested, language);
 
+    // A webhook gets a signing secret the first time it has a URL, and a new
+    // one on request; the old secret then stops verifying.
+    const { rotateWebhookSecret, ...fields } = patch;
+    const webhookUrl = patch.webhookUrl ?? current.webhookUrl;
+    const webhookSecret =
+      webhookUrl && (rotateWebhookSecret || !current.webhookSecret)
+        ? newWebhookSecret()
+        : undefined;
+
     const updated = await this.agentRepository.update(agentId, ownerId, {
-      ...patch,
+      ...fields,
       voice,
+      ...(webhookSecret ? { webhookSecret } : {}),
     });
     if (!updated) {
       throw new NotFoundException(`Agent "${agentId}" not found`);
@@ -395,6 +408,8 @@ export class AgentsService {
       analysisFields: agent.analysisFields,
       responsiveness: agent.responsiveness,
       recordingEnabled: agent.recordingEnabled,
+      webhookUrl: agent.webhookUrl || undefined,
+      webhookSecret: agent.webhookSecret,
       enabledTools,
       toolConfigs,
     };

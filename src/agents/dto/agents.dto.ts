@@ -251,6 +251,16 @@ export class CreateAgentDto {
   @IsBoolean()
   recordingEnabled?: boolean;
 
+  /**
+   * Where call events are POSTed. HTTPS only ('' turns webhooks off); the
+   * private-address / allowed-host check runs again on every delivery.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^(https:\/\/\S+)?$/, { message: 'webhookUrl must be an https:// URL' })
+  webhookUrl?: string;
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -411,6 +421,21 @@ export class UpdateAgentDto {
   @IsOptional()
   @IsBoolean()
   recordingEnabled?: boolean;
+
+  /**
+   * Where call events are POSTed. HTTPS only ('' turns webhooks off); the
+   * private-address / allowed-host check runs again on every delivery.
+   */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  @Matches(/^(https:\/\/\S+)?$/, { message: 'webhookUrl must be an https:// URL' })
+  webhookUrl?: string;
+
+  /** true issues a new webhook signing secret; the old one stops verifying. */
+  @IsOptional()
+  @IsBoolean()
+  rotateWebhookSecret?: boolean;
 
   /**
    * E.164 phone number to assign to this agent.

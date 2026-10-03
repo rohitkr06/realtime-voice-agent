@@ -121,6 +121,17 @@ export class AgentEntity {
   @Prop()
   recordingEnabled?: boolean;
 
+  /** HTTPS endpoint for call events; unset/'' = off. */
+  @Prop()
+  webhookUrl?: string;
+
+  /**
+   * Signs webhook bodies. Plain like custom-tool headers (KNOWN_ISSUES X3);
+   * it only authenticates our requests to the owner's own endpoint.
+   */
+  @Prop()
+  webhookSecret?: string;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

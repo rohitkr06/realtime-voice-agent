@@ -1,6 +1,6 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { LlmService } from '../llm/llm.service';
-import type { AnalysisField } from '../common/types/call-log.types';
+import type { AnalysisField, CallAnalysis } from '../common/types/call-log.types';
 import {
   CALL_LOGS_REPOSITORY,
   type CallLogsRepository,
@@ -25,13 +25,15 @@ export class PostCallAnalysisService {
    * Fire-and-forget — call from VoiceAgentService.stopSession without awaiting.
    * Reads the transcript from conversation state and writes analysis back to
    * the call record: summary, sentiment and the agent's custom `fields`.
+   * Resolves with what was written (and the transcript it came from) for the
+   * call.analyzed webhook, or null when there was nothing to analyze.
    */
-  async analyze(callId: string, fields: AnalysisField[] = []): Promise<void> {
+  async analyze(callId: string, fields: AnalysisField[] = []): Promise<AnalyzedCall | null> {
     try {
       const state = await this.convRepo.findByCallId(callId);
       if (!state?.transcriptHistory?.length) {
         this.logger.debug(`[${callId}] No transcript — skipping analysis`);
-        return;
+        return null;
       }
 
       const turns = state.transcriptHistory
@@ -39,7 +41,7 @@ export class PostCallAnalysisService {
         .map((e) => `${e.role === 'user' ? 'User' : 'Agent'}: ${e.text.trim()}`)
         .join('\n');
 
-      if (!turns) return;
+      if (!turns) return null;
 
       const prompt = analysisPrompt(turns, fields);
 
@@ -55,7 +57,7 @@ export class PostCallAnalysisService {
         this.logger.warn(
           `[${callId}] LLM call failed during post-call analysis: ${(err as Error).message}`,
         );
-        return;
+        return null;
       }
 
       const analysis = parseAnalysis(llmText, fields);
@@ -63,21 +65,31 @@ export class PostCallAnalysisService {
         this.logger.warn(
           `[${callId}] Could not parse LLM analysis response: "${llmText.slice(0, 100)}"`,
         );
-        return;
+        return null;
       }
 
-      await this.callRepo.writeAnalysis(callId, {
-        ...analysis,
-        analyzedAt: Date.now(),
-      });
+      const written: CallAnalysis = { ...analysis, analyzedAt: Date.now() };
+      await this.callRepo.writeAnalysis(callId, written);
 
       this.logger.log(
         `[${callId}] Post-call analysis written: sentiment=${analysis.sentiment} fields=${fields.length}`,
       );
+      return {
+        analysis: written,
+        transcript: state.transcriptHistory
+          .filter((e) => e.text?.trim())
+          .map((e) => ({ role: e.role, text: e.text.trim(), timestamp: e.timestamp })),
+      };
     } catch (err) {
       this.logger.warn(
         `[${callId}] Post-call analysis error: ${(err as Error).message}`,
       );
+      return null;
     }
   }
+}
+
+export interface AnalyzedCall {
+  analysis: CallAnalysis;
+  transcript: { role: string; text: string; timestamp: number }[];
 }

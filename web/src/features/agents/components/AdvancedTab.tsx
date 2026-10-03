@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, Check, Webhook, BarChart3, ShoppingCart, Plus, X } from 'lucide-react';
+import { Copy, Check, BarChart3, ShoppingCart, Plus, X } from 'lucide-react';
 import { Section, Panel, Collapsible, DataRow } from '@/components/ui/Section';
 import { Button } from '@/components/ui/Button';
 import { Field, Input, Select, Textarea, SegmentedControl, Switch } from '@/components/ui/Field';
@@ -380,6 +380,73 @@ export function AdvancedTab({
         </Panel>
       </Section>
 
+      <Section
+        title="Webhook"
+        description="We POST call.started, call.ended and call.analyzed (summary, sentiment, your fields and the transcript) to this URL."
+      >
+        <Panel>
+          <div className="flex flex-col gap-4">
+            <Field
+              label="Endpoint URL"
+              hint="HTTPS only. Leave empty to turn webhooks off. Failed deliveries are retried twice."
+            >
+              <Input
+                type="url"
+                value={draft.webhookUrl}
+                onChange={(e) => setField('webhookUrl', e.target.value)}
+                placeholder="https://example.com/webhooks/yumi"
+                className="font-mono"
+              />
+            </Field>
+            {agent.webhookSecret ? (
+              <Field
+                label="Signing secret"
+                hint={
+                  draft.rotateWebhookSecret
+                    ? 'A new secret will be issued when you save. The current one stops working then.'
+                    : 'Verify the X-Yumi-Signature header with this secret (see below).'
+                }
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <WebhookSecret value={agent.webhookSecret} />
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled={draft.rotateWebhookSecret}
+                    onClick={() => setField('rotateWebhookSecret', true)}
+                  >
+                    Rotate
+                  </Button>
+                </div>
+              </Field>
+            ) : (
+              draft.webhookUrl.trim() && (
+                <p className="m-0 text-caption" style={{ color: 'var(--fg-muted)' }}>
+                  A signing secret is issued when you save.
+                </p>
+              )
+            )}
+            <Collapsible title="Verifying a webhook" description="Payload shape and signature check">
+              <pre className="code-block">
+{`POST <your URL>
+X-Yumi-Event: call.ended
+X-Yumi-Signature: t=1700000000,v1=<hex HMAC-SHA256>
+
+{ "id": "…", "type": "call.ended", "createdAt": 1700000000000,
+  "data": { "callId": "…", "agentId": "${agent.agentId}", "status": "completed", … } }
+
+// Node: recompute over the RAW body and compare in constant time.
+const [t, v1] = header.split(',').map((p) => p.split('=')[1]);
+const mac = crypto.createHmac('sha256', SECRET)
+  .update(\`\${t}.\${rawBody}\`).digest('hex');
+const ok = crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(v1))
+  && Math.abs(Date.now() / 1000 - Number(t)) < 300;`}
+              </pre>
+            </Collapsible>
+          </div>
+        </Panel>
+      </Section>
+
       <Section title="Identifiers" description="Use these when calling the API directly.">
         <Panel>
           <DataRow label="Agent ID" mono>
@@ -435,11 +502,6 @@ export function AdvancedTab({
       <Section title="Reserved" description="Planned capabilities that will live in this tab.">
         <div className="flex flex-col gap-3">
           <ReservedRow
-            icon={Webhook}
-            title="Webhooks"
-            body="Post call lifecycle events — started, ended, analyzed — to your endpoint with signature verification."
-          />
-          <ReservedRow
             icon={BarChart3}
             title="Evaluations"
             body="Scored test suites that replay recorded conversations against a new prompt before you ship it."
@@ -478,6 +540,38 @@ function ReservedRow({
         </p>
       </div>
     </div>
+  );
+}
+
+/** The signing secret, masked until revealed; copy works either way. */
+function WebhookSecret({ value }: { value: string }) {
+  const [shown, setShown] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const masked = `${value.slice(0, 6)}${'•'.repeat(12)}${value.slice(-4)}`;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setShown(true); // Clipboard blocked: show it so it can be copied by hand.
+    }
+  };
+
+  return (
+    <span className="flex min-w-0 items-center gap-1">
+      <code className="truncate font-mono text-caption" style={{ color: 'var(--fg-ink)' }}>
+        {shown ? value : masked}
+      </code>
+      <Button variant="ghost" size="sm" onClick={() => setShown((s) => !s)} aria-pressed={shown}>
+        {shown ? 'Hide' : 'Show'}
+      </Button>
+      <Button variant="ghost" size="sm" onClick={() => void copy()} aria-label="Copy signing secret">
+        {copied ? <Check size={14} strokeWidth={2} aria-hidden="true" /> : <Copy size={14} strokeWidth={2} aria-hidden="true" />}
+        {copied ? 'Copied' : 'Copy'}
+      </Button>
+    </span>
   );
 }
 
