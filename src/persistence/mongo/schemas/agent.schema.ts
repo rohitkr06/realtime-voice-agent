@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import type { VoiceConfig } from '../../../common/types/voice-config.types';
+import type { AnalysisField } from '../../../common/types/call-log.types';
 
 export type AgentDocument = HydratedDocument<AgentEntity>;
 
@@ -94,6 +95,42 @@ export class AgentEntity {
   /** Per-agent call cap (minutes); null/unset = the global cap. */
   @Prop({ type: Number })
   maxCallMinutes?: number | null;
+
+  /** Silence handling (idle-policy.ts): seconds; null/unset = default, 0 = off. */
+  @Prop({ type: Number })
+  idleReminderSeconds?: number | null;
+
+  @Prop({ type: Number })
+  idleHangupSeconds?: number | null;
+
+  @Prop()
+  idleReminderText?: string;
+
+  @Prop()
+  idleHangupText?: string;
+
+  /** Custom post-call fields: { name, description, type, options? }[]. */
+  @Prop({ type: [Object] })
+  analysisFields?: AnalysisField[];
+
+  /** 'patient' | 'normal' | 'snappy'; unset = normal. */
+  @Prop()
+  responsiveness?: string;
+
+  /** false = calls aren't recorded; unset = recorded. */
+  @Prop()
+  recordingEnabled?: boolean;
+
+  /** HTTPS endpoint for call events; unset/'' = off. */
+  @Prop()
+  webhookUrl?: string;
+
+  /**
+   * Signs webhook bodies. Plain like custom-tool headers (KNOWN_ISSUES X3);
+   * it only authenticates our requests to the owner's own endpoint.
+   */
+  @Prop()
+  webhookSecret?: string;
 
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })

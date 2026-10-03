@@ -138,9 +138,19 @@ caller's continuation is dropped (audio isn't forwarded, and `onUserTurnComplete
 agent is speaking, [:1581](src/voice-agent/voice-agent.service.ts#L1581)). It also leaves a
 duplicate user message in `llmMessages`.
 
-**T6 · No idle or silence handling** — P2 [OPEN]
-There's no "are you still there?" reprompt and no hang-up after N seconds of silence. A silent phone
-line holds a concurrency slot until the 60-minute cap.
+**T6 · No idle or silence handling** — P2 [FIXED 2026-10-03]
+**Fix:** [idle-policy.ts](src/voice-agent/idle-policy.ts) plus `scheduleIdleCheck` in the voice
+agent:
+- **Defaults:** one reminder after 15 s of quiet, and a hang-up with a goodbye 60 s after the caller
+  last spoke (or the agent's last real reply). Both are per-agent settings, 0 = off.
+- **When the clock runs:** only after the caller can hear the agent, and never while the agent is
+  speaking or a turn is processing. Caller words reset both clocks; reminders don't reset the
+  hang-up clock.
+- **Lines:** spoken like the greeting, so they're captioned and recorded in the transcript and LLM
+  history. Built-in lines exist in English and Hindi, and can be overridden per agent.
+
+Original issue: no reprompt and no hang-up, so a silent phone line held a concurrency slot (and
+billed) until the 60-minute cap.
 
 **T7 · Audio spoken during an STT reconnect is lost** — P2 [OPEN]
 [deepgram-stt.provider.ts:237-244](src/stt/providers/deepgram-stt.provider.ts#L237-L244) (marked
@@ -306,8 +316,12 @@ neutral user turn.
 ([voice-agent.service.ts:272-275](src/voice-agent/voice-agent.service.ts#L272-L275)).
 `updateSystemPrompt` replaces the whole prompt ([:610](src/voice-agent/voice-agent.service.ts#L610)).
 
-**Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [OPEN]
-There's no custom extraction, no success criteria, and no evals or simulation harness.
+**Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [PARTLY FIXED 2026-10-03]
+**Fix (custom extraction):** agents define up to 10 `analysisFields` (text, yes/no, number or
+choice, plus an instruction). They're requested in the same post-call LLM call and coerced to their
+type in [analysis-fields.ts](src/call-logs/analysis-fields.ts): answers that don't fit are stored as
+null. They're kept in `call.analysis.fields` and shown on the call page. *Still open:* success
+criteria, and evals or a simulation harness.
 
 ## Observability and operations
 

@@ -1,12 +1,13 @@
 import { Injectable, Logger, Inject } from '@nestjs/common';
 import { LlmService } from '../llm/llm.service';
-import { CallAnalysis, CallSentiment } from '../common/types/call-log.types';
+import type { AnalysisField, CallAnalysis } from '../common/types/call-log.types';
 import {
   CALL_LOGS_REPOSITORY,
   type CallLogsRepository,
 } from './interfaces/call-logs-repository.interface';
 import type { ConversationStateRepository } from '../orchestration/interfaces/conversation-state-repository.interface';
 import { CONVERSATION_STATE_REPOSITORY } from '../orchestration/interfaces/conversation-state-repository.interface';
+import { analysisPrompt, parseAnalysis } from './analysis-fields';
 
 @Injectable()
 export class PostCallAnalysisService {
@@ -22,14 +23,17 @@ export class PostCallAnalysisService {
 
   /**
    * Fire-and-forget — call from VoiceAgentService.stopSession without awaiting.
-   * Reads the transcript from conversation state and writes analysis back to the call record.
+   * Reads the transcript from conversation state and writes analysis back to
+   * the call record: summary, sentiment and the agent's custom `fields`.
+   * Resolves with what was written (and the transcript it came from) for the
+   * call.analyzed webhook, or null when there was nothing to analyze.
    */
-  async analyze(callId: string): Promise<void> {
+  async analyze(callId: string, fields: AnalysisField[] = []): Promise<AnalyzedCall | null> {
     try {
       const state = await this.convRepo.findByCallId(callId);
       if (!state?.transcriptHistory?.length) {
         this.logger.debug(`[${callId}] No transcript — skipping analysis`);
-        return;
+        return null;
       }
 
       const turns = state.transcriptHistory
@@ -37,16 +41,9 @@ export class PostCallAnalysisService {
         .map((e) => `${e.role === 'user' ? 'User' : 'Agent'}: ${e.text.trim()}`)
         .join('\n');
 
-      if (!turns) return;
+      if (!turns) return null;
 
-      const prompt = [
-        'Analyze this voice call transcript. Respond with JSON only, no markdown.',
-        'Format: {"summary":"<1-2 sentence plain-English summary of what was discussed and resolved>","sentiment":"positive|negative|neutral"}',
-        'The summary must be factual, past-tense, ≤200 chars. Sentiment reflects the user\'s outcome.',
-        '',
-        'Transcript:',
-        turns,
-      ].join('\n');
+      const prompt = analysisPrompt(turns, fields);
 
       let llmText = '';
       try {
@@ -57,44 +54,42 @@ export class PostCallAnalysisService {
         });
         llmText = result.text ?? '';
       } catch (err) {
-        this.logger.warn(`[${callId}] LLM call failed during post-call analysis: ${(err as Error).message}`);
-        return;
+        this.logger.warn(
+          `[${callId}] LLM call failed during post-call analysis: ${(err as Error).message}`,
+        );
+        return null;
       }
 
-      const analysis = this.parseAnalysis(llmText, callId);
-      if (!analysis) return;
+      const analysis = parseAnalysis(llmText, fields);
+      if (!analysis) {
+        this.logger.warn(
+          `[${callId}] Could not parse LLM analysis response: "${llmText.slice(0, 100)}"`,
+        );
+        return null;
+      }
 
-      await this.callRepo.writeAnalysis(callId, {
-        ...analysis,
-        analyzedAt: Date.now(),
-      });
+      const written: CallAnalysis = { ...analysis, analyzedAt: Date.now() };
+      await this.callRepo.writeAnalysis(callId, written);
 
-      this.logger.log(`[${callId}] Post-call analysis written: sentiment=${analysis.sentiment}`);
+      this.logger.log(
+        `[${callId}] Post-call analysis written: sentiment=${analysis.sentiment} fields=${fields.length}`,
+      );
+      return {
+        analysis: written,
+        transcript: state.transcriptHistory
+          .filter((e) => e.text?.trim())
+          .map((e) => ({ role: e.role, text: e.text.trim(), timestamp: e.timestamp })),
+      };
     } catch (err) {
-      this.logger.warn(`[${callId}] Post-call analysis error: ${(err as Error).message}`);
-    }
-  }
-
-  private parseAnalysis(
-    text: string,
-    callId: string,
-  ): Omit<CallAnalysis, 'analyzedAt'> | null {
-    try {
-      // Strip possible markdown code fences
-      const cleaned = text.replace(/^```(?:json)?\n?/i, '').replace(/\n?```$/, '').trim();
-      const parsed = JSON.parse(cleaned) as Record<string, unknown>;
-      const summary = typeof parsed.summary === 'string' ? parsed.summary.slice(0, 250) : undefined;
-      const rawSentiment = typeof parsed.sentiment === 'string' ? parsed.sentiment.toLowerCase() : '';
-      const sentiment: CallSentiment | undefined =
-        rawSentiment === 'positive' || rawSentiment === 'negative' || rawSentiment === 'neutral'
-          ? rawSentiment
-          : undefined;
-
-      if (!summary && !sentiment) return null;
-      return { summary, sentiment };
-    } catch {
-      this.logger.warn(`[${callId}] Could not parse LLM analysis response: "${text.slice(0, 100)}"`);
+      this.logger.warn(
+        `[${callId}] Post-call analysis error: ${(err as Error).message}`,
+      );
       return null;
     }
   }
+}
+
+export interface AnalyzedCall {
+  analysis: CallAnalysis;
+  transcript: { role: string; text: string; timestamp: number }[];
 }

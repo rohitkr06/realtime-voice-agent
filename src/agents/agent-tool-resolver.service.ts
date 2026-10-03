@@ -68,6 +68,18 @@ export class AgentToolResolverService {
       llmModel: resolved.llmModel,
       replyLength: resolved.replyLength,
       maxCallMinutes: resolved.maxCallMinutes ?? undefined,
+      // Silence handling: an idle call bills whoever's keys it runs on.
+      idleReminderSeconds: resolved.idleReminderSeconds ?? undefined,
+      idleHangupSeconds: resolved.idleHangupSeconds ?? undefined,
+      idleReminderText: resolved.idleReminderText,
+      idleHangupText: resolved.idleHangupText,
+      analysisFields: resolved.analysisFields,
+      responsiveness: resolved.responsiveness,
+      // Owner's privacy setting: a per-call request can't turn recording back on.
+      recordingEnabled: resolved.recordingEnabled,
+      // Where call data goes is the owner's choice, never a per-call override.
+      webhookUrl: resolved.webhookUrl,
+      webhookSecret: resolved.webhookSecret,
       enabledTools,
       toolConfigs,
     };

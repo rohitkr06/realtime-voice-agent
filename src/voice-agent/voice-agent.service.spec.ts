@@ -174,12 +174,21 @@ function harness(
     updateLatencyMetrics: jest.fn(async () => undefined),
   };
 
+  const postCall = {
+    analyze: jest.fn(async (): Promise<unknown> => null),
+  };
+  const webhooks = { send: jest.fn() };
+  const recording = {
+    startRecording: jest.fn(),
+    stopRecording: jest.fn(async () => null),
+  };
+
   const service = new VoiceAgentService(
     configService,
     stt as any,
     tts as any,
     callLogs as any,
-    { analyze: async () => undefined } as any,
+    postCall as any,
     new PerformanceService(),
     new CostService(),
     new TurnDetectionService(),
@@ -189,7 +198,7 @@ function harness(
     orchestrator as any,
     { release: async () => undefined } as any,
     { resolve: async (partial: AgentConfig) => ({ ...partial }) } as any,
-    { startRecording: () => undefined, stopRecording: async () => null } as any,
+    recording as any,
     new GuardrailService({} as any),
     accounts
       ? ({ getDecryptedKeys: async () => accounts.keys ?? {} } as any)
@@ -199,6 +208,7 @@ function harness(
           sumPlatformKeyDurationMs: async () => accounts.usedMs ?? 0,
         } as any)
       : undefined,
+    webhooks as any,
   );
 
   const stt$ = (event: Partial<SttEvent> & { type: SttEvent['type'] }) =>
@@ -213,6 +223,9 @@ function harness(
     tts,
     rtc,
     callLogs,
+    postCall,
+    recording,
+    webhooks,
     orchestrator,
     spoken,
     captions,
@@ -386,6 +399,36 @@ describe('VoiceAgentService call pipeline', () => {
     await h.advance(300);
 
     expect(h.turns).toHaveLength(1);
+  });
+
+  it('a patient agent waits for its longer confirm instead of starting the reply early', async () => {
+    const h = harness();
+    await h.start({ greeting: '', responsiveness: 'patient' });
+
+    h.say('What time do you open?');
+    await h.advance(300);
+    expect(h.turns).toHaveLength(0); // normal would already be answering
+    await h.advance(400); // past patient's 600 ms confirm
+    expect(h.turns.map((t) => t.userUtterance)).toEqual(['What time do you open?']);
+  });
+
+  it('opens the STT stream with the endpointing of the agent’s responsiveness', async () => {
+    const normal = harness();
+    await normal.start({ greeting: '' });
+    expect(normal.sttOptions()).toMatchObject({ endpointingMs: 200 });
+
+    const snappy = harness();
+    await snappy.start({ greeting: '', responsiveness: 'snappy' });
+    expect(snappy.sttOptions()).toMatchObject({ endpointingMs: 120 });
+
+    const patientHinglish = harness();
+    await patientHinglish.start({
+      greeting: '',
+      responsiveness: 'patient',
+      language: 'hinglish',
+      sttProvider: 'deepgram',
+    });
+    expect(patientHinglish.sttOptions()).toMatchObject({ endpointingMs: 300, language: 'multi' });
   });
 
   it('survives a turn aborted while its first sentence is still being synthesized', async () => {
@@ -662,6 +705,55 @@ describe('VoiceAgentService per-agent behaviour settings', () => {
     expect(unknown.turns[0].llmModel).toBe('gpt-4.1-nano');
   });
 
+  it('posts call.started, call.ended and call.analyzed to the agent’s webhook, and never logs its secret', async () => {
+    const hook = { url: 'https://hooks.example.com/yumi', secret: 'whsec_test' };
+    const h = harness();
+    h.postCall.analyze.mockResolvedValueOnce({
+      analysis: { summary: 'Asked about hours.', sentiment: 'neutral' },
+      transcript: [{ role: 'user', text: 'hours?', timestamp: 1 }],
+    });
+    await h.start({ greeting: '', webhookUrl: hook.url, webhookSecret: hook.secret });
+    await h.service.stopSession('room-1', 'participant');
+    await h.advance(0);
+
+    const sent = h.webhooks.send.mock.calls as [typeof hook, string, Record<string, unknown>][];
+    expect(sent.map(([target, type]) => [target, type])).toEqual([
+      [hook, 'call.started'],
+      [hook, 'call.ended'],
+      [hook, 'call.analyzed'],
+    ]);
+    expect(sent[1][2]).toMatchObject({ callId: 'call-1', endedBy: 'participant', status: 'completed' });
+    expect(sent[2][2]).toMatchObject({ summary: 'Asked about hours.', transcript: [{ text: 'hours?' }] });
+
+    const logged = JSON.stringify(h.callLogs.appendLog.mock.calls);
+    expect(logged).not.toContain('whsec_test');
+
+    const none = harness();
+    await none.start({ greeting: '' });
+    await none.service.stopSession('room-1', 'participant');
+    expect(none.webhooks.send).not.toHaveBeenCalled();
+  });
+
+  it('records calls by default, and not at all for an agent that opts out', async () => {
+    const recorded = harness();
+    await recorded.start({ greeting: '' });
+    expect(recorded.recording.startRecording).toHaveBeenCalledWith('room-1', 'call-1');
+
+    const private_ = harness();
+    await private_.start({ greeting: '', recordingEnabled: false });
+    expect(private_.recording.startRecording).not.toHaveBeenCalled();
+  });
+
+  it('hands the agent’s custom analysis fields to post-call analysis when the call ends', async () => {
+    const fields = [
+      { name: 'interested', description: 'Wants a demo?', type: 'boolean' as const },
+    ];
+    const h = harness();
+    await h.start({ greeting: '', analysisFields: fields });
+    await h.service.stopSession('room-1', 'participant');
+    expect(h.postCall.analyze).toHaveBeenCalledWith('call-1', fields);
+  });
+
   it('ends the call at the agent’s own cap, which can only shorten the global one', async () => {
     const h = harness({ 'call.maxDurationMs': 60 * 60_000 });
     await h.start({ greeting: '', maxCallMinutes: 2 });
@@ -669,5 +761,76 @@ describe('VoiceAgentService per-agent behaviour settings', () => {
     expect(h.callLogs.finalizeCall).not.toHaveBeenCalled();
     await h.advance(1000);
     expect((h.callLogs.finalizeCall.mock.calls[0] as unknown[])[1]).toBe('timeout');
+  });
+});
+
+describe('VoiceAgentService silence handling', () => {
+  const REMINDER = 'Are you still there?';
+  const ended = (h: ReturnType<typeof harness>) =>
+    h.callLogs.finalizeCall.mock.calls.some((c: unknown[]) => c[1] === 'timeout');
+
+  beforeEach(() => {
+    jest.useFakeTimers({ now: 1_000_000 });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('reminds once after 15 s of quiet, then hangs up 60 s after the caller last spoke', async () => {
+    const h = harness();
+    await h.start({ greeting: '' });
+    h.listenerReady();
+
+    await h.advance(14_000);
+    expect(h.spoken).toEqual([]);
+    await h.advance(1_000);
+    expect(h.spoken).toEqual([REMINDER]);
+    // Recorded like the greeting: the transcript and the LLM know it was said.
+    expect(h.orchestrator.recordAgentUtterance).toHaveBeenCalledWith(
+      expect.anything(),
+      REMINDER,
+      expect.any(Number),
+    );
+
+    await h.advance(40_000); // t = 55 s: the reminder didn't restart the hang-up clock
+    expect(ended(h)).toBe(false);
+    await h.advance(5_500); // t = 60.5 s: the goodbye is playing, the call still up
+    expect(h.spoken[1]).toMatch(/end the call now/);
+    expect(ended(h)).toBe(false);
+    await h.advance(1_500); // its 1 s of audio has played: hung up
+    expect(ended(h)).toBe(true);
+  });
+
+  it('restarts both clocks when the caller speaks', async () => {
+    const h = harness();
+    await h.start({ greeting: '' });
+    h.listenerReady();
+
+    await h.advance(10_000);
+    h.say('what are your hours'); // reply "Sure." plays for 1 s
+    await h.advance(14_000); // ~13 s after the reply ended
+    expect(h.spoken).toEqual(['Sure.']);
+    await h.advance(3_000);
+    expect(h.spoken).toEqual(['Sure.', REMINDER]);
+  });
+
+  it('uses the agent’s own lines, and does nothing with both steps off', async () => {
+    const custom = harness();
+    await custom.start({
+      greeting: '',
+      idleReminderSeconds: 5,
+      idleReminderText: 'Hello? Still with me?',
+    });
+    custom.listenerReady();
+    await custom.advance(5_000);
+    expect(custom.spoken).toEqual(['Hello? Still with me?']);
+
+    const off = harness();
+    await off.start({ greeting: '', idleReminderSeconds: 0, idleHangupSeconds: 0 });
+    off.listenerReady();
+    await off.advance(5 * 60_000);
+    expect(off.spoken).toEqual([]);
+    expect(ended(off)).toBe(false);
   });
 });

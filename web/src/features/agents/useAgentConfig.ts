@@ -14,6 +14,7 @@ import {
   type Agent,
   type AgentEngine,
   type AgentToolAssignment,
+  type AnalysisField,
   type CatalogueTool,
   type CustomToolDefinition,
   type VoiceCatalog,
@@ -68,6 +69,49 @@ export interface AgentDraft {
   replyLength: 'short' | 'medium' | 'long';
   /** Whole minutes as text; '' = the global call cap. */
   maxCallMinutes: string;
+  /** Silence handling, seconds as text: '' = default, '0' = off. */
+  idleReminderSeconds: string;
+  idleHangupSeconds: string;
+  /** '' = the default line in the agent's language. */
+  idleReminderText: string;
+  idleHangupText: string;
+  /** Custom post-call fields; options edited as comma-separated text. */
+  analysisFields: AnalysisFieldDraft[];
+  /** How quickly the agent replies after the caller stops. */
+  responsiveness: 'patient' | 'normal' | 'snappy';
+  /** Record calls (on unless the owner turned it off). */
+  recordingEnabled: boolean;
+  /** '' = no webhook. */
+  webhookUrl: string;
+  /** Transient: ask the server for a new signing secret on the next save. */
+  rotateWebhookSecret: boolean;
+}
+
+export interface AnalysisFieldDraft {
+  name: string;
+  description: string;
+  type: AnalysisField['type'];
+  /** `choice` only, comma-separated. */
+  options: string;
+}
+
+/**
+ * Draft rows → API fields. Rows without a name are dropped (a half-added
+ * row shouldn't fail the save); names are normalised to the API's
+ * lowercase_underscore form so "Callback time" saves as callback_time.
+ */
+export function toAnalysisFields(rows: AnalysisFieldDraft[]): AnalysisField[] {
+  return rows
+    .map((r) => ({ ...r, name: r.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') }))
+    .filter((r) => r.name)
+    .map((r) => ({
+      name: /^[a-z]/.test(r.name) ? r.name.slice(0, 40) : `f_${r.name}`.slice(0, 40),
+      description: r.description.trim() || r.name,
+      type: r.type,
+      ...(r.type === 'choice'
+        ? { options: r.options.split(',').map((o) => o.trim()).filter(Boolean).slice(0, 10) }
+        : {}),
+    }));
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -90,7 +134,23 @@ const EMPTY_DRAFT: AgentDraft = {
   llmModel: '',
   replyLength: 'medium',
   maxCallMinutes: '',
+  idleReminderSeconds: '',
+  idleHangupSeconds: '',
+  idleReminderText: '',
+  idleHangupText: '',
+  analysisFields: [],
+  responsiveness: 'normal',
+  recordingEnabled: true,
+  webhookUrl: '',
+  rotateWebhookSecret: false,
 };
+
+/** Silence timer: whole seconds 0..max (0 = off), else null = the default. */
+export function validSeconds(text: string, max: number): number | null {
+  if (text.trim() === '') return null;
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 0 && n <= max ? n : null;
+}
 
 /** Per-agent call cap: whole minutes 1–240 (the API's range), else null = the global cap. */
 export function validMinutes(text: string): number | null {
@@ -120,6 +180,20 @@ function draftFromAgent(agent: Agent): AgentDraft {
     llmModel: agent.llmModel ?? '',
     replyLength: agent.replyLength ?? 'medium',
     maxCallMinutes: agent.maxCallMinutes != null ? String(agent.maxCallMinutes) : '',
+    idleReminderSeconds: agent.idleReminderSeconds != null ? String(agent.idleReminderSeconds) : '',
+    idleHangupSeconds: agent.idleHangupSeconds != null ? String(agent.idleHangupSeconds) : '',
+    idleReminderText: agent.idleReminderText ?? '',
+    idleHangupText: agent.idleHangupText ?? '',
+    analysisFields: (agent.analysisFields ?? []).map((f) => ({
+      name: f.name,
+      description: f.description,
+      type: f.type,
+      options: (f.options ?? []).join(', '),
+    })),
+    responsiveness: agent.responsiveness ?? 'normal',
+    recordingEnabled: agent.recordingEnabled !== false,
+    webhookUrl: agent.webhookUrl ?? '',
+    rotateWebhookSecret: false,
   };
 }
 
@@ -312,6 +386,16 @@ export function useAgentConfig(agentId: string) {
         replyLength: draft.replyLength,
         // Out-of-range input (0, 500, "abc") clears to the global cap rather than failing the save.
         maxCallMinutes: validMinutes(draft.maxCallMinutes),
+        // Ranges match the API (reminder ≤ 5 min, hang-up ≤ 30 min).
+        idleReminderSeconds: validSeconds(draft.idleReminderSeconds, 300),
+        idleHangupSeconds: validSeconds(draft.idleHangupSeconds, 1800),
+        idleReminderText: draft.idleReminderText.trim(),
+        idleHangupText: draft.idleHangupText.trim(),
+        analysisFields: toAnalysisFields(draft.analysisFields),
+        responsiveness: draft.responsiveness,
+        recordingEnabled: draft.recordingEnabled,
+        webhookUrl: draft.webhookUrl.trim(),
+        ...(draft.rotateWebhookSecret ? { rotateWebhookSecret: true } : {}),
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

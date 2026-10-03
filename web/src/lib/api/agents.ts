@@ -27,6 +27,15 @@ export const voiceConfigSchema = z.object({
 });
 export type VoiceConfig = z.infer<typeof voiceConfigSchema>;
 
+/** A custom post-call field the agent extracts from every call. */
+export const analysisFieldSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  type: z.enum(['text', 'boolean', 'number', 'choice']),
+  options: z.array(z.string()).optional(),
+});
+export type AnalysisField = z.infer<typeof analysisFieldSchema>;
+
 export const agentSchema = z.object({
   agentId: z.string(),
   name: z.string(),
@@ -53,6 +62,16 @@ export const agentSchema = z.object({
   llmModel: z.string().optional(),
   replyLength: z.enum(['short', 'medium', 'long']).optional(),
   maxCallMinutes: z.number().nullish(),
+  idleReminderSeconds: z.number().nullish(),
+  idleHangupSeconds: z.number().nullish(),
+  idleReminderText: z.string().optional(),
+  idleHangupText: z.string().optional(),
+  analysisFields: z.array(analysisFieldSchema).optional(),
+  responsiveness: z.enum(['patient', 'normal', 'snappy']).optional(),
+  recordingEnabled: z.boolean().optional(),
+  webhookUrl: z.string().optional(),
+  /** Signs webhook bodies; issued by the server once a URL is set. */
+  webhookSecret: z.string().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -283,6 +302,20 @@ export async function updateAgent(
     replyLength?: 'short' | 'medium' | 'long';
     /** null clears back to the global call cap. */
     maxCallMinutes?: number | null;
+    /** Silence handling, seconds: null = default, 0 = off. */
+    idleReminderSeconds?: number | null;
+    idleHangupSeconds?: number | null;
+    /** '' = the default line in the agent's language. */
+    idleReminderText?: string;
+    idleHangupText?: string;
+    /** Replaces the whole list; [] clears it. */
+    analysisFields?: AnalysisField[];
+    responsiveness?: 'patient' | 'normal' | 'snappy';
+    recordingEnabled?: boolean;
+    /** '' turns webhooks off. */
+    webhookUrl?: string;
+    /** Issue a new signing secret (the old one stops verifying). */
+    rotateWebhookSecret?: boolean;
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

@@ -5,6 +5,14 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Inject } from '@nestjs/common';
+import { analysisFieldsError } from '../call-logs/analysis-fields';
+import { newWebhookSecret } from '../webhooks/webhook-signing';
+import type { AnalysisField } from '../common/types/call-log.types';
+
+function assertValidAnalysisFields(fields: AnalysisField[] | undefined): void {
+  const error = analysisFieldsError(fields);
+  if (error) throw new BadRequestException(error);
+}
 import {
   BUILT_IN_TOOLS_CATALOGUE,
   getCatalogueEntry,
@@ -90,6 +98,7 @@ export class AgentsService {
     }
     const name = input.name.trim();
     assertValidVariables(input.variableDefaults, 'variableDefaults');
+    assertValidAnalysisFields(input.analysisFields);
 
     let agentId: string;
     if (input.agentId) {
@@ -116,6 +125,8 @@ export class AgentsService {
         ...input,
         agentId,
         name,
+        // Issued here, never accepted from a client (the DTO has no such field).
+        webhookSecret: input.webhookUrl ? newWebhookSecret() : undefined,
         systemPrompt: input.systemPrompt?.trim(),
         voice: reconcileVoiceConfig(
           foldLegacyVoiceFields(input),
@@ -167,15 +178,26 @@ export class AgentsService {
   ): Promise<AgentRecord> {
     const current = await this.get(agentId, ownerId);
     assertValidVariables(patch.variableDefaults, 'variableDefaults');
+    assertValidAnalysisFields(patch.analysisFields);
     // Reconcile against the *merged* state: changing only the language must
     // still be able to move the model or reset the voice, and vice versa.
     const requested = foldLegacyVoiceFields(patch) ?? current.voice;
     const language = patch.language ?? current.language;
     const { voice } = reconcileVoiceConfig(requested, language);
 
+    // A webhook gets a signing secret the first time it has a URL, and a new
+    // one on request; the old secret then stops verifying.
+    const { rotateWebhookSecret, ...fields } = patch;
+    const webhookUrl = patch.webhookUrl ?? current.webhookUrl;
+    const webhookSecret =
+      webhookUrl && (rotateWebhookSecret || !current.webhookSecret)
+        ? newWebhookSecret()
+        : undefined;
+
     const updated = await this.agentRepository.update(agentId, ownerId, {
-      ...patch,
+      ...fields,
       voice,
+      ...(webhookSecret ? { webhookSecret } : {}),
     });
     if (!updated) {
       throw new NotFoundException(`Agent "${agentId}" not found`);
@@ -379,6 +401,15 @@ export class AgentsService {
       llmModel: agent.llmModel || undefined,
       replyLength: agent.replyLength,
       maxCallMinutes: agent.maxCallMinutes ?? undefined,
+      idleReminderSeconds: agent.idleReminderSeconds ?? undefined,
+      idleHangupSeconds: agent.idleHangupSeconds ?? undefined,
+      idleReminderText: agent.idleReminderText || undefined,
+      idleHangupText: agent.idleHangupText || undefined,
+      analysisFields: agent.analysisFields,
+      responsiveness: agent.responsiveness,
+      recordingEnabled: agent.recordingEnabled,
+      webhookUrl: agent.webhookUrl || undefined,
+      webhookSecret: agent.webhookSecret,
       enabledTools,
       toolConfigs,
     };

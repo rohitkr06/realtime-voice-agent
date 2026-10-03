@@ -1,5 +1,6 @@
 import { LlmMessage } from './llm.types';
 import { VoiceConfigInput } from './voice-config.types';
+import type { AnalysisField } from './call-log.types';
 
 export type VoiceAgentSessionStatus =
   | 'idle'
@@ -71,10 +72,29 @@ export interface AgentConfig {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global cap. */
   maxCallMinutes?: number;
+  /** Silence handling (idle-policy.ts): seconds, unset = default, 0 = off. */
+  idleReminderSeconds?: number;
+  idleHangupSeconds?: number;
+  /** Custom silence lines; unset = defaults in the agent's language. */
+  idleReminderText?: string;
+  idleHangupText?: string;
+  /** Custom fields post-call analysis extracts from every call (analysis-fields.ts). */
+  analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops (responsiveness.ts). Unset = normal. */
+  responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
+  /** Call events go here, signed with webhookSecret (webhook.service.ts). */
+  webhookUrl?: string;
+  /** Never logged: redactAgentConfig strips it. */
+  webhookSecret?: string;
 }
 
 export const REPLY_LENGTHS = ['short', 'medium', 'long'] as const;
 export type ReplyLength = (typeof REPLY_LENGTHS)[number];
+
+export const RESPONSIVENESS_LEVELS = ['patient', 'normal', 'snappy'] as const;
+export type Responsiveness = (typeof RESPONSIVENESS_LEVELS)[number];
 
 export interface VoiceAgentSession {
   roomName: string;

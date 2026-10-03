@@ -1,5 +1,6 @@
 import { VoiceConfig } from '../../common/types/voice-config.types';
-import type { ReplyLength } from '../../common/types/voice-agent.types';
+import type { ReplyLength, Responsiveness } from '../../common/types/voice-agent.types';
+import type { AnalysisField } from '../../common/types/call-log.types';
 
 export interface AgentDefaultProviders {
   stt?: string;
@@ -39,6 +40,24 @@ export interface AgentRecord {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  /** Signs webhook bodies (webhook-signing.ts). Server-generated, shown to the owner only. */
+  webhookSecret?: string;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -85,6 +104,24 @@ export interface CreateAgentInput {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  /** Server-set by AgentsService; not part of any client DTO. */
+  webhookSecret?: string;
   phoneNumber?: string;
 }
 
@@ -116,6 +153,26 @@ export interface UpdateAgentInput {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  /** Issue a new webhookSecret (the old one stops verifying). Not stored. */
+  rotateWebhookSecret?: boolean;
+  /** Server-set by AgentsService; not part of any client DTO. */
+  webhookSecret?: string;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -152,6 +209,23 @@ export interface ResolvedAgentSessionConfig {
   replyLength?: ReplyLength;
   /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
   maxCallMinutes?: number | null;
+  /** Seconds of quiet before "Are you still there?". null = default (15), 0 = off. See idle-policy.ts. */
+  idleReminderSeconds?: number | null;
+  /** Seconds without the caller before hanging up. null = default (60), 0 = off. */
+  idleHangupSeconds?: number | null;
+  /** Custom reminder line; '' = the default in the agent's language. */
+  idleReminderText?: string;
+  /** Custom goodbye before an idle hang-up; '' = the default. */
+  idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
+  /** false = calls aren't recorded. Unset = recorded. */
+  recordingEnabled?: boolean;
+  /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
+  webhookUrl?: string;
+  webhookSecret?: string;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

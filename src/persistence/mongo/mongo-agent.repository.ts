@@ -10,12 +10,25 @@ import {
 } from '../../agents/interfaces/agent.types';
 import { AgentRepository } from '../../agents/interfaces/agent-repository.interface';
 import { VoiceConfig } from '../../common/types/voice-config.types';
-import { REPLY_LENGTHS, type ReplyLength } from '../../common/types/voice-agent.types';
+import {
+  REPLY_LENGTHS,
+  RESPONSIVENESS_LEVELS,
+  type ReplyLength,
+  type Responsiveness,
+} from '../../common/types/voice-agent.types';
+import type { AnalysisField } from '../../common/types/call-log.types';
 
 /** Stored as a plain string; anything unexpected reads as unset (medium). */
 function asReplyLength(value: string | undefined): ReplyLength | undefined {
   return (REPLY_LENGTHS as readonly string[]).includes(value ?? '')
     ? (value as ReplyLength)
+    : undefined;
+}
+
+/** Same for responsiveness: unexpected reads as unset (normal). */
+function asResponsiveness(value: string | undefined): Responsiveness | undefined {
+  return (RESPONSIVENESS_LEVELS as readonly string[]).includes(value ?? '')
+    ? (value as Responsiveness)
     : undefined;
 }
 import { normalizeStoredVoice } from '../../tts/voice-catalog';
@@ -57,6 +70,15 @@ export class MongoAgentRepository implements AgentRepository {
       llmModel: input.llmModel,
       replyLength: input.replyLength,
       maxCallMinutes: input.maxCallMinutes,
+      idleReminderSeconds: input.idleReminderSeconds,
+      idleHangupSeconds: input.idleHangupSeconds,
+      idleReminderText: input.idleReminderText,
+      idleHangupText: input.idleHangupText,
+      analysisFields: input.analysisFields,
+      responsiveness: input.responsiveness,
+      recordingEnabled: input.recordingEnabled,
+      webhookUrl: input.webhookUrl,
+      webhookSecret: input.webhookSecret,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -217,6 +239,15 @@ export class MongoAgentRepository implements AgentRepository {
     llmModel?: string;
     replyLength?: string;
     maxCallMinutes?: number | null;
+    idleReminderSeconds?: number | null;
+    idleHangupSeconds?: number | null;
+    idleReminderText?: string;
+    idleHangupText?: string;
+    analysisFields?: AnalysisField[];
+    responsiveness?: string;
+    recordingEnabled?: boolean;
+    webhookUrl?: string;
+    webhookSecret?: string;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -240,6 +271,15 @@ export class MongoAgentRepository implements AgentRepository {
       llmModel: doc.llmModel,
       replyLength: asReplyLength(doc.replyLength),
       maxCallMinutes: doc.maxCallMinutes,
+      idleReminderSeconds: doc.idleReminderSeconds,
+      idleHangupSeconds: doc.idleHangupSeconds,
+      idleReminderText: doc.idleReminderText,
+      idleHangupText: doc.idleHangupText,
+      analysisFields: doc.analysisFields,
+      responsiveness: asResponsiveness(doc.responsiveness),
+      recordingEnabled: doc.recordingEnabled,
+      webhookUrl: doc.webhookUrl,
+      webhookSecret: doc.webhookSecret,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

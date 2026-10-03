@@ -15,7 +15,8 @@ import { SttProvider } from '../interfaces/stt-provider.interface';
  * - boosting: nova-3 takes `keyterm`, older models `keywords` — each repeated
  *   per term (https://developers.deepgram.com/docs/keyterm).
  * - `language=multi` (Hinglish) is code-switching, for which Deepgram
- *   recommends 100 ms endpointing.
+ *   recommends 100 ms endpointing. The agent's responsiveness can shift it
+ *   (options.endpointingMs, see responsiveness.ts).
  */
 export function deepgramListenParams(options: SttStreamOptions): URLSearchParams {
   const model = options.model ?? 'nova-2';
@@ -29,7 +30,7 @@ export function deepgramListenParams(options: SttStreamOptions): URLSearchParams
     // Faster end-of-speech + more frequent partials for live captions.
     utterance_end_ms: '1000',
     vad_events: 'true',
-    endpointing: language === 'multi' ? '100' : '200',
+    endpointing: String(options.endpointingMs ?? (language === 'multi' ? 100 : 200)),
     model,
     language,
   });

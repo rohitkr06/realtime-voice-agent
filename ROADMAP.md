@@ -33,7 +33,10 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 - **Structured logs + metrics:** JSON logs with `callId`, Prometheus histograms for STT/LLM-TTFT/TTS-TTFB/voice-to-voice, OTel spans per turn, Sentry. Redact utterances at `info` (O2, X5).
 - **Error taxonomy:** extend `classify-provider-error.ts` into source × type × owner (see AUDIT P2-10).
 - **Characterization tests for the turn loop** with fake STT/LLM/TTS: barge-in, supersede, end_call, fallback (D1). Then make lint blocking in CI (D2).
-- **Outbound webhooks** (`call.started`, `call.ended`, `call.analyzed`): HMAC-signed, durable delivery rows with retry.
+- **Outbound webhooks** (`call.started`, `call.ended`, `call.analyzed`): ✅ 2026-10-03, per agent,
+  HMAC-signed (`X-Yumi-Signature`), SSRF-checked on every attempt, 3 attempts in-process. *Still
+  open:* durable delivery (a deliveries collection + worker, so a restart doesn't drop retries), a
+  delivery log in the UI, and a "send test event" button.
 
 ## Phase 3: latency and conversation quality
 
@@ -43,7 +46,8 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
   length. ~~Warm the provider connection (HTTP keep-alive agent).~~ ✅ 2026-10-02: idle connections are
   kept for 30 s, so turns reuse them.
 - **LLM fallback** (secondary model on 5xx, timeout or first-token timeout) and **STT fallback** (reopen the stream on a second provider) (R5).
-- **Idle handling:** reprompt after N seconds of silence, hang up after M (T6). STT reconnect ring buffer (T7).
+- ~~**Idle handling** (T6).~~ ✅ 2026-10-03: per-agent reminder and hang-up after silence. *Still
+  open:* STT reconnect ring buffer (T7).
 - **Backchannel suppression:** treat "uh-huh / yeah / okay" during agent speech as non-interrupting (partly present in `barge-in.util.ts`).
 
 ## Phase 4: scale
