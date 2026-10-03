@@ -156,9 +156,12 @@ export function VoiceRoom({
           }
         />
 
+        {/* Controls and the rail slide in but never start invisible: when
+            frames were starved the opacity-0 start state stuck, hiding End
+            call mid-session. */}
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
+          initial={{ y: 14 }}
+          animate={{ y: 0 }}
           transition={{ delay: 0.12, duration: 0.38, ease: ENTER_EASE }}
           className="flex flex-col items-center gap-3"
         >
@@ -186,8 +189,8 @@ export function VoiceRoom({
       {/* ── Rail ── */}
       <motion.div
         className="flex min-h-0 w-full flex-1 items-start lg:w-[380px] lg:flex-none xl:w-[420px]"
-        initial={{ opacity: 0, x: 18 }}
-        animate={{ opacity: 1, x: 0 }}
+        initial={{ x: 18 }}
+        animate={{ x: 0 }}
         transition={{ delay: 0.18, duration: 0.38, ease: ENTER_EASE }}
       >
         <ConsoleRail
