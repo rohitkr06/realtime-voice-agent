@@ -94,7 +94,24 @@ export type CallSentiment = 'positive' | 'negative' | 'neutral';
 export interface CallAnalysis {
   summary?: string;
   sentiment?: CallSentiment;
+  /** The agent's custom fields (analysisFields), by name; null = not found in the call. */
+  fields?: Record<string, AnalysisFieldValue>;
   analyzedAt?: number;
+}
+
+export const ANALYSIS_FIELD_TYPES = ['text', 'boolean', 'number', 'choice'] as const;
+export type AnalysisFieldType = (typeof ANALYSIS_FIELD_TYPES)[number];
+export type AnalysisFieldValue = string | number | boolean | null;
+
+/** Something to extract from every call of an agent. See analysis-fields.ts. */
+export interface AnalysisField {
+  /** Key in the results: lowercase letters, digits, underscores. */
+  name: string;
+  /** What to look for — this is the instruction the analysis LLM reads. */
+  description: string;
+  type: AnalysisFieldType;
+  /** `choice` only: the allowed answers. */
+  options?: string[];
 }
 
 export type CallEndedBy =

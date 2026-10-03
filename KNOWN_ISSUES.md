@@ -316,8 +316,12 @@ neutral user turn.
 ([voice-agent.service.ts:272-275](src/voice-agent/voice-agent.service.ts#L272-L275)).
 `updateSystemPrompt` replaces the whole prompt ([:610](src/voice-agent/voice-agent.service.ts#L610)).
 
-**Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [OPEN]
-There's no custom extraction, no success criteria, and no evals or simulation harness.
+**Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [PARTLY FIXED 2026-10-03]
+**Fix (custom extraction):** agents define up to 10 `analysisFields` (text, yes/no, number or
+choice, plus an instruction). They're requested in the same post-call LLM call and coerced to their
+type in [analysis-fields.ts](src/call-logs/analysis-fields.ts): answers that don't fit are stored as
+null. They're kept in `call.analysis.fields` and shown on the call page. *Still open:* success
+criteria, and evals or a simulation harness.
 
 ## Observability and operations
 

@@ -55,7 +55,10 @@ export function CallDetailView({ callId }: { callId: string }) {
   }
 
   const analysisVisible =
-    call.analysis && (call.analysis.summary || call.analysis.sentiment);
+    call.analysis &&
+    (call.analysis.summary ||
+      call.analysis.sentiment ||
+      Object.keys(call.analysis.fields ?? {}).length > 0);
   const showPerf = hasLatency(call.latencyMetrics);
 
   return (

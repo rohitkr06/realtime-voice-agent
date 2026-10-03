@@ -1,5 +1,6 @@
 import { LlmMessage } from './llm.types';
 import { VoiceConfigInput } from './voice-config.types';
+import type { AnalysisField } from './call-log.types';
 
 export type VoiceAgentSessionStatus =
   | 'idle'
@@ -77,6 +78,8 @@ export interface AgentConfig {
   /** Custom silence lines; unset = defaults in the agent's language. */
   idleReminderText?: string;
   idleHangupText?: string;
+  /** Custom fields post-call analysis extracts from every call (analysis-fields.ts). */
+  analysisFields?: AnalysisField[];
 }
 
 export const REPLY_LENGTHS = ['short', 'medium', 'long'] as const;

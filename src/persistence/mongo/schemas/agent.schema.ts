@@ -1,6 +1,7 @@
 import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
 import { HydratedDocument } from 'mongoose';
 import type { VoiceConfig } from '../../../common/types/voice-config.types';
+import type { AnalysisField } from '../../../common/types/call-log.types';
 
 export type AgentDocument = HydratedDocument<AgentEntity>;
 
@@ -107,6 +108,10 @@ export class AgentEntity {
 
   @Prop()
   idleHangupText?: string;
+
+  /** Custom post-call fields: { name, description, type, options? }[]. */
+  @Prop({ type: [Object] })
+  analysisFields?: AnalysisField[];
 
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })

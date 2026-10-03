@@ -1,5 +1,6 @@
 import { VoiceConfig } from '../../common/types/voice-config.types';
 import type { ReplyLength } from '../../common/types/voice-agent.types';
+import type { AnalysisField } from '../../common/types/call-log.types';
 
 export interface AgentDefaultProviders {
   stt?: string;
@@ -47,6 +48,8 @@ export interface AgentRecord {
   idleReminderText?: string;
   /** Custom goodbye before an idle hang-up; '' = the default. */
   idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -101,6 +104,8 @@ export interface CreateAgentInput {
   idleReminderText?: string;
   /** Custom goodbye before an idle hang-up; '' = the default. */
   idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
   phoneNumber?: string;
 }
 
@@ -140,6 +145,8 @@ export interface UpdateAgentInput {
   idleReminderText?: string;
   /** Custom goodbye before an idle hang-up; '' = the default. */
   idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -184,6 +191,8 @@ export interface ResolvedAgentSessionConfig {
   idleReminderText?: string;
   /** Custom goodbye before an idle hang-up; '' = the default. */
   idleHangupText?: string;
+  /** Fields post-call analysis extracts from every call. Replaced whole on update. */
+  analysisFields?: AnalysisField[];
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

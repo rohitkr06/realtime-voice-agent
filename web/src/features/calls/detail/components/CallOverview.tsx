@@ -22,8 +22,9 @@ export function CallOverview({ analysis }: { analysis: CallAnalysis }) {
   const [copied, setCopied] = useState(false);
   const sentimentLabel = analysis.sentiment ? SENTIMENT_LABEL[analysis.sentiment] : null;
   const hasSummary = Boolean(analysis.summary?.trim());
+  const fields = Object.entries(analysis.fields ?? {});
 
-  if (!hasSummary && !sentimentLabel) return null;
+  if (!hasSummary && !sentimentLabel && fields.length === 0) return null;
 
   const copySummary = () => {
     if (!analysis.summary) return;
@@ -62,6 +63,32 @@ export function CallOverview({ analysis }: { analysis: CallAnalysis }) {
           {analysis.summary}
         </p>
       )}
+      {fields.length > 0 && (
+        <dl
+          className="grid gap-x-6 gap-y-2 pt-3 sm:grid-cols-2"
+          style={{ borderTop: '1px solid var(--line-hairline)' }}
+        >
+          {fields.map(([name, value]) => (
+            <div key={name} className="flex min-w-0 items-baseline justify-between gap-3">
+              <dt className="truncate font-mono text-caption" style={{ color: 'var(--fg-muted)' }}>
+                {name}
+              </dt>
+              <dd
+                className="m-0 text-right text-caption"
+                style={{ color: value === null ? 'var(--fg-muted)' : 'var(--fg-strong)' }}
+              >
+                {formatFieldValue(value)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      )}
     </Panel>
   );
+}
+
+function formatFieldValue(value: string | number | boolean | null): string {
+  if (value === null) return 'Not mentioned';
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  return String(value);
 }

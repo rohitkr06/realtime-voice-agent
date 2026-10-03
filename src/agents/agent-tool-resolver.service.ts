@@ -73,6 +73,7 @@ export class AgentToolResolverService {
       idleHangupSeconds: resolved.idleHangupSeconds ?? undefined,
       idleReminderText: resolved.idleReminderText,
       idleHangupText: resolved.idleHangupText,
+      analysisFields: resolved.analysisFields,
       enabledTools,
       toolConfigs,
     };

@@ -4,6 +4,8 @@ export type { CallStatus };
 export interface CallAnalysis {
   summary?: string;
   sentiment?: CallSentiment;
+  /** The agent's custom post-call fields, by name; null = the call didn't say. */
+  fields?: Record<string, string | number | boolean | null>;
   analyzedAt?: number;
 }
 

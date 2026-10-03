@@ -876,8 +876,10 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       recordingUrl: recordingUrl ?? undefined,
     });
 
-    // Fire-and-forget post-call analysis (summary + sentiment).
-    void this.postCallAnalysis.analyze(session.callId).catch(() => {});
+    // Fire-and-forget post-call analysis (summary, sentiment, the agent's fields).
+    void this.postCallAnalysis
+      .analyze(session.callId, session.agentConfig.analysisFields)
+      .catch(() => {});
 
     this.logger.log(`Voice agent session stopped: room=${roomName} endedBy=${endedBy}`);
   }

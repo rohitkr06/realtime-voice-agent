@@ -18,6 +18,34 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import { REPLY_LENGTHS, type ReplyLength } from '../../common/types/voice-agent.types';
+import {
+  ANALYSIS_FIELD_TYPES,
+  type AnalysisFieldType,
+} from '../../common/types/call-log.types';
+
+/** One custom post-call field. Its description is LLM-facing, so it is bounded. */
+export class AnalysisFieldDto {
+  @IsString()
+  @Matches(/^[a-z][a-z0-9_]{0,39}$/, {
+    message: 'field name must be lowercase letters, digits or underscores (max 40), starting with a letter',
+  })
+  name!: string;
+
+  @IsString()
+  @MinLength(1)
+  @MaxLength(200)
+  description!: string;
+
+  @IsIn(ANALYSIS_FIELD_TYPES)
+  type!: AnalysisFieldType;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(40, { each: true })
+  options?: string[];
+}
 
 export class AgentProvidersDto {
   @IsOptional()
@@ -201,6 +229,14 @@ export class CreateAgentDto {
   @MaxLength(300)
   idleHangupText?: string;
 
+  /** Custom post-call fields, replaced whole. Names must be unique (checked in AgentsService). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AnalysisFieldDto)
+  analysisFields?: AnalysisFieldDto[];
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -344,6 +380,14 @@ export class UpdateAgentDto {
   @IsString()
   @MaxLength(300)
   idleHangupText?: string;
+
+  /** Custom post-call fields, replaced whole. Names must be unique (checked in AgentsService). */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @ValidateNested({ each: true })
+  @Type(() => AnalysisFieldDto)
+  analysisFields?: AnalysisFieldDto[];
 
   /**
    * E.164 phone number to assign to this agent.
