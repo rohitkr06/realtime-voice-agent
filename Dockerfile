@@ -14,6 +14,12 @@ RUN npm run build && npm prune --omit=dev
 
 FROM node:24-slim
 ENV NODE_ENV=production
+# The slim image has no system CA store. Node's own TLS carries its CAs, but
+# @livekit/rtc-node (native) verifies HTTPS against the OS store; without it
+# the agent can't reach LiveKit ("failed to retrieve region info").
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
