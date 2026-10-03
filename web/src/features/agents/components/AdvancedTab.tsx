@@ -1,12 +1,119 @@
 'use client';
 
 import { useState } from 'react';
-import { Copy, Check, Webhook, BarChart3, ShoppingCart } from 'lucide-react';
+import { Copy, Check, Webhook, BarChart3, ShoppingCart, Plus, X } from 'lucide-react';
 import { Section, Panel, Collapsible, DataRow } from '@/components/ui/Section';
 import { Button } from '@/components/ui/Button';
-import { Field, Input, Textarea, SegmentedControl, Switch } from '@/components/ui/Field';
+import { Field, Input, Select, Textarea, SegmentedControl, Switch } from '@/components/ui/Field';
 import type { Agent } from '@/lib/api/agents';
-import type { AgentDraft, ToolDraft } from '../useAgentConfig';
+import type { AgentDraft, AnalysisFieldDraft, ToolDraft } from '../useAgentConfig';
+
+const MAX_ANALYSIS_FIELDS = 10;
+
+const FIELD_TYPE_LABELS: Record<AnalysisFieldDraft['type'], string> = {
+  text: 'Text',
+  boolean: 'Yes / No',
+  number: 'Number',
+  choice: 'Choice',
+};
+
+/**
+ * One row per custom post-call field. The description is what the analysis
+ * model reads, so the hint asks for an instruction, not a label.
+ */
+function AnalysisFieldsEditor({
+  rows,
+  onChange,
+}: {
+  rows: AnalysisFieldDraft[];
+  onChange: (rows: AnalysisFieldDraft[]) => void;
+}) {
+  const update = (i: number, patch: Partial<AnalysisFieldDraft>) =>
+    onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  return (
+    <div className="flex flex-col gap-3">
+      {rows.length === 0 && (
+        <p className="m-0 text-caption" style={{ color: 'var(--fg-muted)' }}>
+          No custom fields. Add one, e.g. <span className="font-mono">appointment_date</span> —
+          &ldquo;Date and time the caller booked, if any&rdquo;.
+        </p>
+      )}
+      {rows.map((row, i) => (
+        <div
+          key={i}
+          className="flex flex-col gap-2 pb-3"
+          style={{ borderBottom: '1px solid var(--line-hairline)' }}
+        >
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              aria-label={`Field ${i + 1} name`}
+              value={row.name}
+              onChange={(e) => update(i, { name: e.target.value })}
+              placeholder="field_name"
+              className="font-mono"
+              style={{ flex: '1 1 160px' }}
+              maxLength={40}
+            />
+            <Select
+              aria-label={`Field ${i + 1} type`}
+              value={row.type}
+              onChange={(e) => update(i, { type: e.target.value as AnalysisFieldDraft['type'] })}
+              style={{ width: 'auto', minWidth: 130 }}
+            >
+              {(Object.keys(FIELD_TYPE_LABELS) as AnalysisFieldDraft['type'][]).map((t) => (
+                <option key={t} value={t}>
+                  {FIELD_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </Select>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label={`Remove field ${row.name || i + 1}`}
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            >
+              <X size={16} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          <Input
+            aria-label={`Field ${i + 1} instruction`}
+            value={row.description}
+            onChange={(e) => update(i, { description: e.target.value })}
+            placeholder="What to extract, e.g. “Did the caller agree to a follow-up call?”"
+            maxLength={200}
+          />
+          {row.type === 'choice' && (
+            <Input
+              aria-label={`Field ${i + 1} options`}
+              value={row.options}
+              onChange={(e) => update(i, { options: e.target.value })}
+              placeholder="Options, comma-separated, e.g. Basic, Pro, Enterprise"
+            />
+          )}
+        </div>
+      ))}
+      <div>
+        <Button
+          variant="secondary"
+          size="sm"
+          disabled={rows.length >= MAX_ANALYSIS_FIELDS}
+          onClick={() =>
+            onChange([...rows, { name: '', description: '', type: 'text', options: '' }])
+          }
+        >
+          <Plus size={14} strokeWidth={2} aria-hidden="true" />
+          Add field
+        </Button>
+        {rows.length >= MAX_ANALYSIS_FIELDS && (
+          <span className="ml-2 text-caption" style={{ color: 'var(--fg-muted)' }}>
+            Up to {MAX_ANALYSIS_FIELDS} fields.
+          </span>
+        )}
+      </div>
+    </div>
+  );
+}
 import { BuyNumberModal } from './BuyNumberModal';
 
 const SENSITIVITY_OPTIONS: { value: string; label: string }[] = [
@@ -211,6 +318,18 @@ export function AdvancedTab({
               />
             </Field>
           </div>
+        </Panel>
+      </Section>
+
+      <Section
+        title="Post-call analysis"
+        description="Fields extracted from every call, alongside the summary and sentiment. They appear on each call's page."
+      >
+        <Panel>
+          <AnalysisFieldsEditor
+            rows={draft.analysisFields}
+            onChange={(rows) => setField('analysisFields', rows)}
+          />
         </Panel>
       </Section>
 

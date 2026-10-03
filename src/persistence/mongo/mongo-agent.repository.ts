@@ -11,6 +11,7 @@ import {
 import { AgentRepository } from '../../agents/interfaces/agent-repository.interface';
 import { VoiceConfig } from '../../common/types/voice-config.types';
 import { REPLY_LENGTHS, type ReplyLength } from '../../common/types/voice-agent.types';
+import type { AnalysisField } from '../../common/types/call-log.types';
 
 /** Stored as a plain string; anything unexpected reads as unset (medium). */
 function asReplyLength(value: string | undefined): ReplyLength | undefined {
@@ -61,6 +62,7 @@ export class MongoAgentRepository implements AgentRepository {
       idleHangupSeconds: input.idleHangupSeconds,
       idleReminderText: input.idleReminderText,
       idleHangupText: input.idleHangupText,
+      analysisFields: input.analysisFields,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -225,6 +227,7 @@ export class MongoAgentRepository implements AgentRepository {
     idleHangupSeconds?: number | null;
     idleReminderText?: string;
     idleHangupText?: string;
+    analysisFields?: AnalysisField[];
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -252,6 +255,7 @@ export class MongoAgentRepository implements AgentRepository {
       idleHangupSeconds: doc.idleHangupSeconds,
       idleReminderText: doc.idleReminderText,
       idleHangupText: doc.idleHangupText,
+      analysisFields: doc.analysisFields,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

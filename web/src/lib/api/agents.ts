@@ -27,6 +27,15 @@ export const voiceConfigSchema = z.object({
 });
 export type VoiceConfig = z.infer<typeof voiceConfigSchema>;
 
+/** A custom post-call field the agent extracts from every call. */
+export const analysisFieldSchema = z.object({
+  name: z.string(),
+  description: z.string(),
+  type: z.enum(['text', 'boolean', 'number', 'choice']),
+  options: z.array(z.string()).optional(),
+});
+export type AnalysisField = z.infer<typeof analysisFieldSchema>;
+
 export const agentSchema = z.object({
   agentId: z.string(),
   name: z.string(),
@@ -57,6 +66,7 @@ export const agentSchema = z.object({
   idleHangupSeconds: z.number().nullish(),
   idleReminderText: z.string().optional(),
   idleHangupText: z.string().optional(),
+  analysisFields: z.array(analysisFieldSchema).optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -293,6 +303,8 @@ export async function updateAgent(
     /** '' = the default line in the agent's language. */
     idleReminderText?: string;
     idleHangupText?: string;
+    /** Replaces the whole list; [] clears it. */
+    analysisFields?: AnalysisField[];
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

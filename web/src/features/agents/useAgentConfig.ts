@@ -14,6 +14,7 @@ import {
   type Agent,
   type AgentEngine,
   type AgentToolAssignment,
+  type AnalysisField,
   type CatalogueTool,
   type CustomToolDefinition,
   type VoiceCatalog,
@@ -74,6 +75,35 @@ export interface AgentDraft {
   /** '' = the default line in the agent's language. */
   idleReminderText: string;
   idleHangupText: string;
+  /** Custom post-call fields; options edited as comma-separated text. */
+  analysisFields: AnalysisFieldDraft[];
+}
+
+export interface AnalysisFieldDraft {
+  name: string;
+  description: string;
+  type: AnalysisField['type'];
+  /** `choice` only, comma-separated. */
+  options: string;
+}
+
+/**
+ * Draft rows → API fields. Rows without a name are dropped (a half-added
+ * row shouldn't fail the save); names are normalised to the API's
+ * lowercase_underscore form so "Callback time" saves as callback_time.
+ */
+export function toAnalysisFields(rows: AnalysisFieldDraft[]): AnalysisField[] {
+  return rows
+    .map((r) => ({ ...r, name: r.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '') }))
+    .filter((r) => r.name)
+    .map((r) => ({
+      name: /^[a-z]/.test(r.name) ? r.name.slice(0, 40) : `f_${r.name}`.slice(0, 40),
+      description: r.description.trim() || r.name,
+      type: r.type,
+      ...(r.type === 'choice'
+        ? { options: r.options.split(',').map((o) => o.trim()).filter(Boolean).slice(0, 10) }
+        : {}),
+    }));
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -100,6 +130,7 @@ const EMPTY_DRAFT: AgentDraft = {
   idleHangupSeconds: '',
   idleReminderText: '',
   idleHangupText: '',
+  analysisFields: [],
 };
 
 /** Silence timer: whole seconds 0..max (0 = off), else null = the default. */
@@ -141,6 +172,12 @@ function draftFromAgent(agent: Agent): AgentDraft {
     idleHangupSeconds: agent.idleHangupSeconds != null ? String(agent.idleHangupSeconds) : '',
     idleReminderText: agent.idleReminderText ?? '',
     idleHangupText: agent.idleHangupText ?? '',
+    analysisFields: (agent.analysisFields ?? []).map((f) => ({
+      name: f.name,
+      description: f.description,
+      type: f.type,
+      options: (f.options ?? []).join(', '),
+    })),
   };
 }
 
@@ -338,6 +375,7 @@ export function useAgentConfig(agentId: string) {
         idleHangupSeconds: validSeconds(draft.idleHangupSeconds, 1800),
         idleReminderText: draft.idleReminderText.trim(),
         idleHangupText: draft.idleHangupText.trim(),
+        analysisFields: toAnalysisFields(draft.analysisFields),
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

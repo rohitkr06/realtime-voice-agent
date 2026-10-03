@@ -174,12 +174,14 @@ function harness(
     updateLatencyMetrics: jest.fn(async () => undefined),
   };
 
+  const postCall = { analyze: jest.fn(async () => undefined) };
+
   const service = new VoiceAgentService(
     configService,
     stt as any,
     tts as any,
     callLogs as any,
-    { analyze: async () => undefined } as any,
+    postCall as any,
     new PerformanceService(),
     new CostService(),
     new TurnDetectionService(),
@@ -213,6 +215,7 @@ function harness(
     tts,
     rtc,
     callLogs,
+    postCall,
     orchestrator,
     spoken,
     captions,
@@ -660,6 +663,16 @@ describe('VoiceAgentService per-agent behaviour settings', () => {
     unknown.say('hello');
     await unknown.advance(1000);
     expect(unknown.turns[0].llmModel).toBe('gpt-4.1-nano');
+  });
+
+  it('hands the agent’s custom analysis fields to post-call analysis when the call ends', async () => {
+    const fields = [
+      { name: 'interested', description: 'Wants a demo?', type: 'boolean' as const },
+    ];
+    const h = harness();
+    await h.start({ greeting: '', analysisFields: fields });
+    await h.service.stopSession('room-1', 'participant');
+    expect(h.postCall.analyze).toHaveBeenCalledWith('call-1', fields);
   });
 
   it('ends the call at the agent’s own cap, which can only shorten the global one', async () => {
