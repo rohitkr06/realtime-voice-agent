@@ -391,6 +391,36 @@ describe('VoiceAgentService call pipeline', () => {
     expect(h.turns).toHaveLength(1);
   });
 
+  it('a patient agent waits for its longer confirm instead of starting the reply early', async () => {
+    const h = harness();
+    await h.start({ greeting: '', responsiveness: 'patient' });
+
+    h.say('What time do you open?');
+    await h.advance(300);
+    expect(h.turns).toHaveLength(0); // normal would already be answering
+    await h.advance(400); // past patient's 600 ms confirm
+    expect(h.turns.map((t) => t.userUtterance)).toEqual(['What time do you open?']);
+  });
+
+  it('opens the STT stream with the endpointing of the agent’s responsiveness', async () => {
+    const normal = harness();
+    await normal.start({ greeting: '' });
+    expect(normal.sttOptions()).toMatchObject({ endpointingMs: 200 });
+
+    const snappy = harness();
+    await snappy.start({ greeting: '', responsiveness: 'snappy' });
+    expect(snappy.sttOptions()).toMatchObject({ endpointingMs: 120 });
+
+    const patientHinglish = harness();
+    await patientHinglish.start({
+      greeting: '',
+      responsiveness: 'patient',
+      language: 'hinglish',
+      sttProvider: 'deepgram',
+    });
+    expect(patientHinglish.sttOptions()).toMatchObject({ endpointingMs: 300, language: 'multi' });
+  });
+
   it('survives a turn aborted while its first sentence is still being synthesized', async () => {
     const unhandled: unknown[] = [];
     const record = (reason: unknown) => unhandled.push(reason);

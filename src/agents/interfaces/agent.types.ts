@@ -1,5 +1,5 @@
 import { VoiceConfig } from '../../common/types/voice-config.types';
-import type { ReplyLength } from '../../common/types/voice-agent.types';
+import type { ReplyLength, Responsiveness } from '../../common/types/voice-agent.types';
 import type { AnalysisField } from '../../common/types/call-log.types';
 
 export interface AgentDefaultProviders {
@@ -50,6 +50,8 @@ export interface AgentRecord {
   idleHangupText?: string;
   /** Fields post-call analysis extracts from every call. Replaced whole on update. */
   analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -106,6 +108,8 @@ export interface CreateAgentInput {
   idleHangupText?: string;
   /** Fields post-call analysis extracts from every call. Replaced whole on update. */
   analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
   phoneNumber?: string;
 }
 
@@ -147,6 +151,8 @@ export interface UpdateAgentInput {
   idleHangupText?: string;
   /** Fields post-call analysis extracts from every call. Replaced whole on update. */
   analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -193,6 +199,8 @@ export interface ResolvedAgentSessionConfig {
   idleHangupText?: string;
   /** Fields post-call analysis extracts from every call. Replaced whole on update. */
   analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops. Unset = normal. */
+  responsiveness?: Responsiveness;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

@@ -54,6 +54,7 @@ export class InMemoryAgentRepository implements AgentRepository {
       idleReminderText: input.idleReminderText,
       idleHangupText: input.idleHangupText,
       analysisFields: input.analysisFields,
+      responsiveness: input.responsiveness,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,

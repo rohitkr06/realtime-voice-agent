@@ -393,6 +393,7 @@ export class AgentsService {
       idleReminderText: agent.idleReminderText || undefined,
       idleHangupText: agent.idleHangupText || undefined,
       analysisFields: agent.analysisFields,
+      responsiveness: agent.responsiveness,
       enabledTools,
       toolConfigs,
     };

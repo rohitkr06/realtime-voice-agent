@@ -60,6 +60,7 @@ import { callerSaysUnderage, type ContentMode } from '../orchestration/mature-co
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
+import { endpointingMsFor, turnTimingFor } from './responsiveness';
 import { SessionConcurrencyService } from './session-concurrency.service';
 import { AudioGateService } from './audio-gate.service';
 import { hasContentWord } from './barge-in.util';
@@ -962,6 +963,10 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         model: config.sttModel,
         sampleRate: 16000,
         keywords: config.sttKeywords,
+        endpointingMs: endpointingMsFor(
+          config.responsiveness,
+          sttLanguageFor(config.sttProvider, config.language),
+        ),
       },
       config.sttProvider,
       context.providerKeys[config.sttProvider ?? ''],
@@ -1961,6 +1966,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         void this.onUserTurnComplete(roomName, decision);
       },
       (callId) => this.triggerSpeculativeTurn(roomName, callId),
+      turnTimingFor(session.agentConfig.responsiveness),
     );
 
     if (turnDecision) {
