@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { APP_NAME } from '@/lib/env';
+import { YumiLogo } from '@/components/brand/YumiLogo';
 import './aria-home.css';
 
 /* Copy and data are verbatim from the design handoff
@@ -97,13 +98,8 @@ function Header() {
   return (
     <header className="hdr">
       <div className="hdr-in">
-        <a href="#" className="logo">
-          <span className="logo-bars" aria-hidden>
-            <span style={{ height: 10 }} />
-            <span style={{ height: 20 }} />
-            <span style={{ height: 14 }} />
-          </span>
-          {APP_NAME}
+        <a href="#" className="logo" aria-label={`${APP_NAME} home`}>
+          <YumiLogo size={18} />
         </a>
         <nav className="nav" aria-label="Primary">
           {NAV.map((n) => (
@@ -537,7 +533,9 @@ export function AriaHome({
 
       <footer className="foot">
         <div className="foot-in">
-          <b>{APP_NAME}</b>
+          <span role="img" aria-label={APP_NAME}>
+            <YumiLogo size={15} />
+          </span>
           <span>© 2026</span>
           <div className="foot-links">
             <a href="#">Docs</a>

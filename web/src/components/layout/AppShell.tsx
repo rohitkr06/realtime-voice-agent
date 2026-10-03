@@ -20,6 +20,7 @@ import {
 import { useTheme } from '@/components/ThemeProvider';
 import { useVoiceStore } from '@/features/voice/state/voice.store';
 import { APP_NAME } from '@/lib/env';
+import { YumiLogo, YumiMark } from '@/components/brand/YumiLogo';
 import { fetchMe, logout } from '@/lib/api/auth';
 
 const MANUAL_RAIL_KEY = 'sidebar-manual-rail';
@@ -147,11 +148,9 @@ function ConsoleEntry({ rail }: { rail: boolean }) {
       className={`side-console ${rail ? 'justify-center px-0' : ''}`}
       data-active={active || undefined}
     >
-      <span
-        className={live ? 'live-dot' : 'side-console__dot'}
-        style={live ? { width: 8, height: 8, margin: '0 3px' } : undefined}
-        aria-hidden="true"
-      />
+      {/* Grey at rest, amber only while a call is live — the same meaning as
+          the logo's i-dot, so the two never compete for attention when idle. */}
+      <span className="side-console__dot" data-live={live || undefined} aria-hidden="true" />
       {!rail && (
         <>
           <span className="whitespace-nowrap">Voice Console</span>
@@ -310,13 +309,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       >
         {/* Logo, theme toggle, collapse toggle */}
         <div className={`side__head ${rail ? 'flex-col' : ''}`}>
-          <Link href="/dashboard" className="flex items-center gap-2" aria-label={`${APP_NAME} home`}>
-            <span className="side__bars" aria-hidden="true">
-              <span style={{ height: 9 }} />
-              <span style={{ height: 18 }} />
-              <span style={{ height: 13 }} />
-            </span>
-            {!rail && <span className="side__name">{APP_NAME}</span>}
+          <Link href="/dashboard" className="flex items-center" aria-label={`${APP_NAME} home`}>
+            {/* 20px mark + 18px wordmark; the rail keeps the mark alone. The
+                i-dot pulses while a call is live. */}
+            {rail ? <YumiMark size={20} /> : <YumiLogo size={18} live={phase === 'connected'} />}
           </Link>
           {!rail && (
             <button
