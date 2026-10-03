@@ -48,6 +48,11 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 - ~~**Per-agent LLM model choice** (L4).~~ ✅ 2026-10-03, with per-agent reply length and max call
   length. ~~Warm the provider connection (HTTP keep-alive agent).~~ ✅ 2026-10-02: idle connections are
   kept for 30 s, so turns reuse them.
+- **OpenRouter free models:** ✅ 2026-10-04: Voice → LLM lists OpenRouter's free, tool-capable
+  models live (most used first, `GET /voice-catalog/openrouter/free-models`, cached 10 min). On the
+  operator's key only free models run; a paid id needs the account's own key. *Still open:*
+  OpenRouter TTS (`/audio/speech`, OpenAI-compatible, 24 kHz PCM, paid). OpenRouter STT is batch
+  only, so it can't do live calls.
 - **LLM fallback** (secondary model on 5xx, timeout or first-token timeout) and **STT fallback** (reopen the stream on a second provider) (R5).
 - ~~**Idle handling** (T6).~~ ✅ 2026-10-03: per-agent reminder and hang-up after silence. *Still
   open:* STT reconnect ring buffer (T7).
