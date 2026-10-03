@@ -85,6 +85,40 @@ describe('OpenRouterLlmProvider', () => {
     expect(body()).not.toHaveProperty('reasoning');
   });
 
+  it('retries a model whose reasoning is mandatory with low effort, and remembers it', async () => {
+    const mandatory = new Response(
+      JSON.stringify({ error: { message: 'Reasoning is mandatory for this endpoint and cannot be disabled.', code: 400 } }),
+      { status: 400 },
+    );
+    const ok = () =>
+      sseResponse([`data: ${JSON.stringify({ choices: [{ delta: { content: 'ok' } }] })}`, 'data: [DONE]']);
+    const fetchMock = jest
+      .fn()
+      .mockResolvedValueOnce(mandatory)
+      .mockImplementation(async () => ok());
+    global.fetch = fetchMock as any;
+    const sentReasoning = (i: number) =>
+      (JSON.parse((fetchMock.mock.calls[i] as [string, RequestInit])[1].body as string) as {
+        reasoning?: unknown;
+      }).reasoning;
+    const provider = new OpenRouterLlmProvider(config());
+    const turn = () =>
+      provider.generateResponse(
+        { conversationHistory: [], userUtterance: 'hi', model: 'a/thinker:free' },
+        'k',
+        undefined,
+        () => undefined,
+      );
+
+    await expect(turn()).resolves.toMatchObject({ text: 'ok' });
+    expect(sentReasoning(0)).toEqual({ effort: 'none' });
+    expect(sentReasoning(1)).toEqual({ effort: 'low', exclude: true });
+
+    await turn(); // the next turn skips the failing first attempt
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(sentReasoning(2)).toEqual({ effort: 'low', exclude: true });
+  });
+
   it('throws on an in-stream error (sent with HTTP 200) instead of returning a partial reply', async () => {
     mockStream([
       `data: ${JSON.stringify({ error: { code: 502, message: 'Provider returned error' }, choices: [{ delta: {}, finish_reason: 'error' }] })}`,
