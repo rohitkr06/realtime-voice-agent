@@ -2,24 +2,10 @@
 
 import Link from 'next/link';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import {
-  Mic2,
-  LayoutList,
-  MessageSquare,
-  AudioLines,
-  Wrench,
-  BookOpen,
-  Braces,
-  SlidersHorizontal,
-  Check,
-  AlertCircle,
-  Trash2,
-  ChevronRight,
-} from 'lucide-react';
+import { Mic2, AlertCircle, Trash2, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Tabs, type TabDef } from '@/components/ui/Tabs';
 import { useAgentConfig } from '@/features/agents/useAgentConfig';
 import {
   COST_ESTIMATE_BASIS,
@@ -29,36 +15,40 @@ import {
   type CostEstimate,
 } from '@/features/agents/voice-catalog';
 import { deleteAgent } from '@/lib/api/agents';
+import { fetchKeys, type KeysResponse } from '@/lib/api/account';
+import {
+  AgentTabBar,
+  attentionTabs,
+  editedTabs,
+  isAgentTab,
+  type AgentTabId,
+} from '@/features/agents/components/AgentTabBar';
 import { OverviewTab } from '@/features/agents/components/OverviewTab';
 import { PromptTab } from '@/features/agents/components/PromptTab';
 import { VoiceTab } from '@/features/agents/components/VoiceTab';
 import { ToolsTab } from '@/features/agents/components/ToolsTab';
 import { KnowledgeTab } from '@/features/agents/components/KnowledgeTab';
-import { VariablesTab } from '@/features/agents/components/VariablesTab';
+import { VariablesTab, agentVariables } from '@/features/agents/components/VariablesTab';
 import { AdvancedTab } from '@/features/agents/components/AdvancedTab';
 import { ToolConfigDrawer } from '@/features/agents/components/ToolConfigDrawer';
 
-type TabId =
-  | 'overview'
-  | 'prompt'
-  | 'voice'
-  | 'tools'
-  | 'knowledge'
-  | 'variables'
-  | 'advanced';
+/**
+ * One content column for the header, tab bar and tab body, so their right
+ * edges line up (1200px is comfortable for forms).
+ */
+const PAGE_STYLE = { '--page-max': '1200px' } as CSSProperties;
 
-const TAB_IDS: TabId[] = [
-  'overview',
-  'prompt',
-  'voice',
-  'tools',
-  'knowledge',
-  'variables',
-  'advanced',
-];
+/** Scroll distance after which the sticky header condenses. */
+const COMPACT_AT = 40;
+/**
+ * Only condense when the page can scroll well past the point where the header
+ * shrinks; otherwise shrinking it shortens the page, the scroll position
+ * clamps back to the top, the header expands again, and it flickers.
+ */
+const MIN_SCROLL_RANGE = 140;
 
 export default function AgentDetailPage() {
-  const params = useParams<{ agentId: string }>();
+  const params = useParams<{ agentId: string; tab?: string[] }>();
   const router = useRouter();
   const searchParams = useSearchParams();
   const agentId = decodeURIComponent(params.agentId);
@@ -75,8 +65,9 @@ export default function AgentDetailPage() {
     loading,
     saving,
     error,
-    savedAt,
     isDirty,
+    dirtyFields,
+    toolsDirty,
     enabledCount,
     testing,
     testResults,
@@ -94,21 +85,73 @@ export default function AgentDetailPage() {
     reload,
   } = config;
 
-  // Tab lives in the URL so a specific section is linkable and survives reload.
-  const tabFromUrl = searchParams.get('tab');
-  const [tab, setTab] = useState<TabId>(
-    TAB_IDS.includes(tabFromUrl as TabId) ? (tabFromUrl as TabId) : 'overview',
+  // Each tab has its own URL (/agents/:id/voice). `?tab=` is still read so
+  // links from before the change keep working.
+  const [tab, setTab] = useState<AgentTabId>(() => {
+    const fromPath = params.tab?.[0];
+    if (isAgentTab(fromPath)) return fromPath;
+    const legacy = searchParams.get('tab');
+    return isAgentTab(legacy) ? legacy : 'overview';
+  });
+
+  const tabUrl = useCallback(
+    (t: AgentTabId) => `/agents/${encodeURIComponent(agentId)}/${t}`,
+    [agentId],
   );
 
+  // Normalise legacy, bare or unknown URLs to the canonical tab URL.
+  useEffect(() => {
+    if (window.location.pathname !== tabUrl(tab) || window.location.search) {
+      window.history.replaceState(null, '', tabUrl(tab));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
+
+  // history.replaceState rather than router navigation: the page stays
+  // mounted, so switching tabs never drops unsaved edits.
   const goToTab = useCallback(
-    (next: TabId) => {
+    (next: AgentTabId) => {
       setTab(next);
-      const qs = new URLSearchParams(searchParams.toString());
-      qs.set('tab', next);
-      router.replace(`?${qs.toString()}`, { scroll: false });
+      window.history.replaceState(null, '', tabUrl(next));
     },
-    [router, searchParams],
+    [tabUrl],
   );
+
+  // Key status, for the Voice tab's "needs attention" dot. Null when the
+  // server has no accounts (memory mode): then no key is flagged.
+  const [keys, setKeys] = useState<KeysResponse | null>(null);
+  useEffect(() => {
+    fetchKeys().then(setKeys, () => setKeys(null));
+  }, []);
+
+  const edited = useMemo(() => editedTabs(dirtyFields, toolsDirty), [dirtyFields, toolsDirty]);
+  const attention = useMemo(
+    () => attentionTabs(draft, voiceCatalog, keys),
+    [draft, voiceCatalog, keys],
+  );
+  const counts = useMemo(
+    () => ({ tools: enabledCount, variables: agentVariables(draft).rows.length }),
+    [enabledCount, draft],
+  );
+
+  // Sticky header condenses once the page's scroll container (the shell's
+  // <main>) has scrolled past COMPACT_AT, and only restores at the very top.
+  const headRef = useRef<HTMLDivElement>(null);
+  const [compact, setCompact] = useState(false);
+  useEffect(() => {
+    const scroller = headRef.current?.closest('main');
+    if (!scroller) return;
+    const onScroll = () => {
+      const y = scroller.scrollTop;
+      setCompact((was) => {
+        if (!was) return y > COMPACT_AT && scroller.scrollHeight - scroller.clientHeight > MIN_SCROLL_RANGE;
+        return y > 4;
+      });
+    };
+    onScroll();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, [loading, agent]);
 
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -160,19 +203,6 @@ export default function AgentDetailPage() {
     return () => document.removeEventListener('keydown', onKey, true);
   }, [confirmDelete, deleting]);
 
-  const tabs: TabDef<TabId>[] = useMemo(
-    () => [
-      { id: 'overview', label: 'Overview', icon: LayoutList },
-      { id: 'prompt', label: 'Prompt', icon: MessageSquare },
-      { id: 'voice', label: 'Voice', icon: AudioLines },
-      { id: 'tools', label: 'Tools', icon: Wrench, badge: enabledCount || undefined },
-      { id: 'knowledge', label: 'Knowledge', icon: BookOpen },
-      { id: 'variables', label: 'Variables', icon: Braces },
-      { id: 'advanced', label: 'Advanced', icon: SlidersHorizontal },
-    ],
-    [enabledCount],
-  );
-
   if (loading) return <AgentDetailSkeleton />;
 
   if (!agent) {
@@ -201,74 +231,90 @@ export default function AgentDetailPage() {
     );
   }
 
+  const pending = edited.size;
+
   return (
-    <div className="flex h-full flex-col">
-      {/* The tab strip closes this block with its own rule, so the header carries
-          none: two hairlines 20px apart read as an empty form section. */}
-      <div className="flex-shrink-0">
-        <header className="page__header">
-          <div className="flex min-w-0 flex-col gap-2">
-            <Crumbs current={agent.name} />
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
-              <h1 className="page__title min-w-0 truncate">{draft.name || agent.name}</h1>
+    <div style={PAGE_STYLE}>
+      {/* ── Sticky header: breadcrumb, title row, tab bar ── */}
+      <div ref={headRef} className="agent-head" data-compact={compact || undefined}>
+        <div className="agent-head__in">
+          {!compact && <Crumbs current={agent.name} />}
+          <div className="agent-head__row">
+            <div className="flex min-w-0 items-center gap-2.5">
+              {compact && (
+                <Link href="/agents" className="whitespace-nowrap text-[13px] hover:text-[var(--tx)]" style={{ color: 'var(--mut)' }}>
+                  Agents /
+                </Link>
+              )}
+              <h1 className="agent-head__title">{draft.name || agent.name}</h1>
               <code className="badge font-mono">{agent.agentId}</code>
             </div>
+            <div className="agent-head__actions">
+              {error && (
+                <span className="flex items-center gap-2 text-[12.5px]" style={{ color: 'var(--status-error)' }} role="status">
+                  <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
+                  {error}
+                </span>
+              )}
+              {voiceCatalog && (
+                <CostPerMinute
+                  estimate={estimateCostPerMin(voiceCatalog, {
+                    ...draft,
+                    ttsProvider: draft.voice.provider,
+                  })}
+                />
+              )}
+              {isDirty && (
+                <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
+                  Discard
+                </Button>
+              )}
+              <button
+                type="button"
+                className="agent-save"
+                data-pending={isDirty || undefined}
+                disabled={!isDirty || saving}
+                onClick={() => void save()}
+              >
+                {saving ? 'Saving…' : isDirty ? `Save changes · ${Math.max(pending, 1)}` : 'Saved'}
+              </button>
+              <Link
+                href={`/voice?agentId=${encodeURIComponent(agentId)}`}
+                className="btn btn--secondary btn--sm whitespace-nowrap"
+              >
+                <Mic2 size={14} strokeWidth={2} aria-hidden="true" />
+                Start voice
+              </Link>
+              <button
+                type="button"
+                className="icon-btn"
+                onClick={() => setConfirmDelete(true)}
+                aria-label="Delete agent"
+              >
+                <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
           </div>
-          <div className="flex flex-shrink-0 flex-wrap items-center justify-end gap-2">
-            {voiceCatalog && (
-              <CostPerMinute
-                estimate={estimateCostPerMin(voiceCatalog, {
-                  ...draft,
-                  ttsProvider: draft.voice.provider,
-                })}
-              />
-            )}
-            <SaveState dirty={isDirty} saving={saving} savedAt={savedAt} error={error} />
-            {isDirty && (
-              <Button variant="ghost" size="sm" onClick={discard} disabled={saving}>
-                Discard
-              </Button>
-            )}
-            <Button
-              variant={isDirty ? 'primary' : 'secondary'}
-              size="sm"
-              onClick={() => void save()}
-              loading={saving}
-              disabled={!isDirty}
-            >
-              Save changes
-            </Button>
-            <Link
-              href={`/voice?agentId=${encodeURIComponent(agentId)}`}
-              className="btn btn--secondary btn--sm"
-            >
-              <Mic2 size={16} strokeWidth={2} aria-hidden="true" />
-              Start voice
-            </Link>
-            <button
-              type="button"
-              className="icon-btn"
-              onClick={() => setConfirmDelete(true)}
-              aria-label="Delete agent"
-            >
-              <Trash2 size={16} strokeWidth={2} aria-hidden="true" />
-            </button>
+          <div className="agent-head__tabs">
+            <AgentTabBar
+              value={tab}
+              onChange={goToTab}
+              counts={counts}
+              edited={edited}
+              attention={attention}
+            />
           </div>
-        </header>
-
-        <div className="px-6">
-          <Tabs tabs={tabs} value={tab} onChange={goToTab} label="Agent configuration sections" />
         </div>
       </div>
 
       {/* ── Tab body ── */}
-      <div className="page__body min-h-0 flex-1 overflow-y-auto pt-6">
+      <div className="page__body pt-7">
         <AnimatePresence mode="wait">
           <motion.div
             key={tab}
             id={`panel-${tab}`}
             role="tabpanel"
-            className="max-w-4xl"
+            aria-labelledby={`tab-${tab}`}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -4 }}
@@ -412,7 +458,11 @@ function CostPerMinute({ estimate }: { estimate: CostEstimate }) {
     estimate.llm,
   )} · TTS ${formatUsdPerMin(estimate.tts)}`;
   return (
-    <span className="chip font-mono" title={`${breakdown}\n\n${COST_ESTIMATE_BASIS}`}>
+    <span
+      className="whitespace-nowrap px-1 font-mono text-[12px]"
+      style={{ color: 'var(--mut)' }}
+      title={`${breakdown}\n\n${COST_ESTIMATE_BASIS}`}
+    >
       {formatEstimateTotal(estimate)}
       <span className="sr-only">
         {' '}
@@ -422,91 +472,29 @@ function CostPerMinute({ estimate }: { estimate: CostEstimate }) {
   );
 }
 
-/**
- * Inline save status. The dirty and saved states are a coloured dot in a neutral
- * shell — the only shape status is allowed to take outside a pill. Only a real
- * failure gets coloured text, which is the `.field__error` idiom.
- */
-function SaveState({
-  dirty,
-  saving,
-  savedAt,
-  error,
-}: {
-  dirty: boolean;
-  saving: boolean;
-  savedAt: number | null;
-  error: string | null;
-}) {
-  if (error) {
-    return (
-      <span
-        className="flex items-center gap-2"
-        style={{ color: 'var(--status-error)', fontSize: 'var(--text-caption)' }}
-        role="status"
-      >
-        <AlertCircle size={16} strokeWidth={2} aria-hidden="true" />
-        {error}
-      </span>
-    );
-  }
-
-  if (saving) return null;
-
-  if (dirty) {
-    return (
-      <span className="chip" role="status">
-        <span className="chip__dot chip__dot--warning" aria-hidden="true" />
-        Unsaved changes
-      </span>
-    );
-  }
-
-  if (savedAt) {
-    return (
-      <span className="chip" role="status">
-        <Check
-          size={16}
-          strokeWidth={2}
-          aria-hidden="true"
-          style={{ color: 'var(--status-success)' }}
-        />
-        Saved
-      </span>
-    );
-  }
-
-  return null;
-}
-
 /* Reserves the header and first band. No shimmer: nothing in this language
    animates a gradient. */
 function AgentDetailSkeleton() {
   return (
-    <div className="flex h-full flex-col" aria-hidden="true">
-      <div className="flex flex-col gap-5 px-6 pt-6">
-        <div className="flex items-start justify-between gap-6">
-          <div className="flex flex-col gap-2">
-            <SkeletonBar width={112} height={14} />
+    <div aria-hidden="true" style={PAGE_STYLE}>
+      <div className="agent-head">
+        <div className="agent-head__in">
+          <SkeletonBar width={112} height={14} />
+          <div className="agent-head__row">
             <SkeletonBar width={208} height={28} />
+            <div className="flex gap-2">
+              <SkeletonBar width={72} height={32} />
+              <SkeletonBar width={96} height={32} />
+            </div>
           </div>
-          <div className="flex gap-2">
-            <SkeletonBar width={72} height={28} />
-            <SkeletonBar width={96} height={28} />
+          <div className="agent-head__tabs">
+            <SkeletonBar width={560} height={36} />
           </div>
-        </div>
-        <div
-          className="flex gap-4 pb-3"
-          style={{ borderBottom: '1px solid var(--line-hairline)' }}
-        >
-          {[64, 56, 52, 50, 74, 68, 70].map((w) => (
-            <SkeletonBar key={w} width={w} height={14} />
-          ))}
         </div>
       </div>
 
-      <div className="page__body pt-6">
-        <div className="flex max-w-4xl flex-col gap-6">
+      <div className="page__body pt-7">
+        <div className="flex flex-col gap-6">
           <SkeletonBar width={128} height={16} />
           <div className="card" style={{ height: 148 }} />
           <div className="stat-row">
@@ -525,6 +513,7 @@ function SkeletonBar({ width, height }: { width: number; height: number }) {
     <div
       style={{
         width,
+        maxWidth: '100%',
         height,
         background: 'var(--surface-hover)',
         borderRadius: 'var(--radius-xs)',

@@ -2188,6 +2188,194 @@ button {
     accent-color: var(--acc);
   }
 
+  /* ── Agent edit page: sticky header + segmented tabs ──
+     (design_handoff_agent_tabs, option 1b). Sticks to the shell's <main>
+     scroller and condenses past 40px of scroll (data-compact). */
+  .agent-head {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: var(--bg);
+    transition: box-shadow 150ms ease;
+  }
+
+  .agent-head[data-compact] {
+    box-shadow: 0 1px 0 var(--line), 0 6px 16px -10px rgba(10, 11, 13, 0.15);
+  }
+
+  /* Same column as .page__body (--page-max), so the header's right edge
+     lines up with the cards below. */
+  .agent-head__in {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    box-sizing: border-box;
+    max-width: calc(var(--page-max, 100vw) + 2 * clamp(20px, 4vw, 56px));
+    margin-inline: auto;
+    padding: 28px clamp(20px, 4vw, 56px) 0;
+    transition: padding 150ms ease;
+  }
+
+  .agent-head[data-compact] .agent-head__in {
+    gap: 0;
+    padding-top: 14px;
+  }
+
+  .agent-head__row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+  }
+
+  .agent-head__title {
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: 28px;
+    font-weight: var(--weight-semibold);
+    line-height: 1.15;
+    letter-spacing: -0.02em;
+    color: var(--tx);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    transition: font-size 150ms ease;
+  }
+
+  .agent-head[data-compact] .agent-head__title {
+    font-size: 16px;
+  }
+
+  /* Buttons and the price never wrap; the row wraps them below the title
+     as one group on narrow screens instead. */
+  .agent-head__actions {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
+    white-space: nowrap;
+  }
+
+  /* Phones: the group is wider than the screen, so items may flow onto a
+     second line (each one still never wraps its own text). */
+  @media (max-width: 640px) {
+    .agent-head__actions {
+      flex-wrap: wrap;
+      flex-shrink: 1;
+      margin-left: 0;
+    }
+  }
+
+  .agent-head__tabs {
+    /* No rule under the pill: the grey container already separates the
+       header from the content. */
+    padding: 20px 0 24px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    transition: padding 150ms ease;
+  }
+
+  .agent-head[data-compact] .agent-head__tabs {
+    padding: 10px 0;
+  }
+
+  .agent-save {
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: var(--weight-medium);
+    color: var(--faint);
+    white-space: nowrap;
+    cursor: default;
+  }
+
+  .agent-save[data-pending] {
+    border-color: var(--tx);
+    background: var(--tx);
+    color: var(--bg);
+    cursor: pointer;
+  }
+
+  .agent-save[data-pending]:disabled {
+    opacity: 0.7;
+  }
+
+  /* Hugs its tabs rather than spanning the column. */
+  .seg-tabs {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-width: max-content;
+    padding: 4px;
+    border-radius: 11px;
+    background: var(--chip);
+  }
+
+  .seg-tab {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: var(--weight-medium);
+    /* --tx2, not --mut: at --mut the inactive labels read as disabled. */
+    color: var(--tx2);
+    white-space: nowrap;
+    cursor: pointer;
+    transition: color var(--duration-hover) ease;
+  }
+
+  .seg-tab:hover {
+    color: var(--tx);
+  }
+
+  .seg-tab:focus-visible {
+    outline: 2px solid var(--focus-ring-color);
+    outline-offset: -2px;
+  }
+
+  .seg-tab[data-active] {
+    background: var(--surf);
+    box-shadow: 0 1px 2px rgba(10, 11, 13, 0.08), 0 0 0 1px var(--line);
+    color: var(--tx);
+  }
+
+  /* Hairline that sets Advanced apart, last inside the pill. */
+  .seg-tabs__sep {
+    flex-shrink: 0;
+    width: 1px;
+    height: 18px;
+    margin: 0 6px;
+    background: var(--line2);
+  }
+
+  .seg-tab__count {
+    font: 400 11px var(--font-mono);
+    color: var(--faint);
+  }
+
+  .seg-tab__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--acc);
+  }
+
+  .seg-tab__dot[data-tone='bad'] {
+    background: var(--bad);
+  }
+
   /* ── Settings → API keys ──
      One bordered list; each row is a fixed-height line plus an optional
      inline panel (connect form / remove confirmation) indented 66px so it
