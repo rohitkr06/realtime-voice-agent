@@ -1,7 +1,7 @@
 'use client';
 
 import { memo } from 'react';
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import type { VoiceState } from '../types';
 import { VOICE_STATE_META } from '../types';
 
@@ -43,7 +43,7 @@ interface StatusIndicatorProps {
 // VoiceRoom re-renders on every audio-level tick (~20/sec) while a call is
 // active; state/label/details/variant change far less often, so memoizing
 // keeps this out of that reconciliation cost instead of re-running the
-// AnimatePresence/motion tree on every tick for no visual reason.
+// motion tree on every tick for no visual reason.
 export const StatusIndicator = memo(function StatusIndicator({
   state,
   label,
@@ -72,31 +72,19 @@ export const StatusIndicator = memo(function StatusIndicator({
       role="status"
       aria-live="polite"
     >
-      {/* Primary line — dot + label */}
+      {/* Primary line — dot + label. The label is deliberately not animated:
+          it used to cross-fade under AnimatePresence mode="wait", and when the
+          exit never completed (frames starved by the orb, StrictMode remounts)
+          the new label never mounted, leaving an empty pill that read as a
+          frozen console. The state is the one thing that must always show. */}
       <span className="chip">
         <StateDot state={state} />
-        <AnimatePresence mode="wait">
-          <motion.span
-            key={text}
-            initial={{ opacity: 0, y: 3 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -3 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            style={{ color }}
-          >
-            {text}
-          </motion.span>
-        </AnimatePresence>
+        <span style={{ color }}>{text}</span>
       </span>
 
       {/* Developer diagnostics rail */}
       {hasDetails && (
-        <motion.div
-          className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ duration: 0.22, ease: [0.4, 0, 0.2, 1] }}
-        >
+        <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
           {details!.map((detail, i) => (
             <span key={detail.label} className="flex items-center gap-1">
               {i > 0 && (
@@ -125,7 +113,7 @@ export const StatusIndicator = memo(function StatusIndicator({
               </span>
             </span>
           ))}
-        </motion.div>
+        </div>
       )}
     </div>
   );

@@ -292,8 +292,8 @@ function ReadyStage({
 
   return (
     <motion.div
-      initial={{ opacity: 0, scale: 0.96 }}
-      animate={{ opacity: 1, scale: 1 }}
+      initial={{ scale: 0.96 }}
+      animate={{ scale: 1 }}
       transition={ENTER}
       className="flex flex-col items-center gap-6"
     >

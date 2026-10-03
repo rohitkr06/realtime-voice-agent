@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useRef } from 'react';
 import { ConnectionState } from 'livekit-client';
 import {
   useConnectionState,
@@ -25,6 +25,13 @@ export function useAgentVoiceState(): VoiceState {
   // typed AgentState enum does not include.
   const rawState = agent?.attributes?.['lk.agent.state'];
 
+  // The room reads Disconnected on its first renders, before connect() starts,
+  // which showed "Ended" on a call that was only beginning. Disconnected only
+  // means ended once the room has actually been connected.
+  const wasConnected = useRef(false);
+  if (connectionState === ConnectionState.Connected) wasConnected.current = true;
+  const hasConnected = wasConnected.current;
+
   return useMemo<VoiceState>(() => {
     if (
       connectionState === ConnectionState.Connecting ||
@@ -34,7 +41,7 @@ export function useAgentVoiceState(): VoiceState {
     }
 
     if (connectionState === ConnectionState.Disconnected) {
-      return 'disconnected';
+      return hasConnected ? 'disconnected' : 'connecting';
     }
 
     switch (rawState) {
@@ -49,5 +56,5 @@ export function useAgentVoiceState(): VoiceState {
       default:
         return 'listening';
     }
-  }, [connectionState, rawState]);
+  }, [connectionState, rawState, hasConnected]);
 }

@@ -170,15 +170,22 @@ const FRAG = /* glsl */ `
 // ─── Geometry helpers ────────────────────────────────────────────────────────
 const PHI = Math.PI * (3.0 - Math.sqrt(5.0));
 
-/** Cheap, cacheable feature test — a throwaway canvas, never touching the real one. */
+/**
+ * Cheap, cacheable feature test — a throwaway canvas, never touching the real one.
+ * A software rasteriser (hardware acceleration off, blocklisted driver, some
+ * VMs) counts as no WebGL: it runs the per-particle curl-noise shader on the
+ * CPU, which freezes the whole page, so the static disc is the better orb.
+ */
 let webglSupportCache: boolean | null = null;
 function hasWebGL(): boolean {
   if (webglSupportCache !== null) return webglSupportCache;
   try {
     const canvas = document.createElement('canvas');
-    webglSupportCache = Boolean(
-      canvas.getContext('webgl2') || canvas.getContext('webgl') || canvas.getContext('experimental-webgl'),
-    );
+    const gl = (canvas.getContext('webgl2') || canvas.getContext('webgl')) as WebGLRenderingContext | null;
+    const info = gl?.getExtension('WEBGL_debug_renderer_info');
+    const rendererName = info ? String(gl!.getParameter(info.UNMASKED_RENDERER_WEBGL)) : '';
+    webglSupportCache = Boolean(gl) && !/swiftshader|llvmpipe|software|basic render/i.test(rendererName);
+    gl?.getExtension('WEBGL_lose_context')?.loseContext();
   } catch {
     webglSupportCache = false;
   }
