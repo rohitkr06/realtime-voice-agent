@@ -2,6 +2,8 @@ import {
   ArrayMaxSize,
   IsArray,
   IsBoolean,
+  IsIn,
+  IsInt,
   IsNumber,
   IsObject,
   IsOptional,
@@ -15,6 +17,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { REPLY_LENGTHS, type ReplyLength } from '../../common/types/voice-agent.types';
 
 export class AgentProvidersDto {
   @IsOptional()
@@ -154,6 +157,24 @@ export class CreateAgentDto {
   @MaxLength(40)
   sttModel?: string;
 
+  /** LLM model id from the voice catalog. '' = the provider's default; unknown ids fall back to it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  llmModel?: string;
+
+  @IsOptional()
+  @IsIn(REPLY_LENGTHS)
+  replyLength?: ReplyLength;
+
+  /** Minutes, 1–240. null clears it back to the global cap. */
+  @IsOptional()
+  @ValidateIf((o: { maxCallMinutes?: number | null }) => o.maxCallMinutes !== null)
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  maxCallMinutes?: number | null;
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -253,6 +274,24 @@ export class UpdateAgentDto {
   @IsString()
   @MaxLength(40)
   sttModel?: string;
+
+  /** LLM model id from the voice catalog. '' = the provider's default; unknown ids fall back to it. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  llmModel?: string;
+
+  @IsOptional()
+  @IsIn(REPLY_LENGTHS)
+  replyLength?: ReplyLength;
+
+  /** Minutes, 1–240. null clears it back to the global cap. */
+  @IsOptional()
+  @ValidateIf((o: { maxCallMinutes?: number | null }) => o.maxCallMinutes !== null)
+  @IsInt()
+  @Min(1)
+  @Max(240)
+  maxCallMinutes?: number | null;
 
   /**
    * E.164 phone number to assign to this agent.

@@ -366,6 +366,10 @@ export interface StageProviderEntry extends ProviderMeta {
     pricePerMin?: number | null;
     /** STT: a language billed at another rate (Hinglish = code-switching). */
     pricePerMinByLanguage?: Record<string, number | null>;
+    /** LLM: per-1k-prompt-token part of this model's price (see llmPricing). */
+    promptPricePerMinPer1kTokens?: number | null;
+    /** Never run on the operator's keys (free calls): the account's own key is required. */
+    ownKeyOnly?: boolean;
   }[];
   /** LLM: added to `pricePerMin` per 1,000 system-prompt tokens (see llmPricing). */
   promptPricePerMinPer1kTokens?: number | null;
@@ -444,6 +448,23 @@ export function llmPriceFields(
   };
 }
 
+/** A selectable LLM model, priced from the cost table. First in a list = default. */
+function llmModelEntry(id: string, label: string, ownKeyOnly = false) {
+  return { id, label, ...llmPriceFields(id), ...(ownKeyOnly ? { ownKeyOnly } : {}) };
+}
+
+/**
+ * The model an agent's LLM requests run: its saved choice when the provider
+ * lists it, else the provider's default (first). Undefined for a provider with
+ * nothing to choose (OpenRouter runs OPENROUTER_MODEL), so the integration's
+ * own default applies.
+ */
+export function llmModelFor(provider: string | undefined, requested: string | undefined) {
+  const models = LLM_PROVIDERS.find((p) => p.id === provider)?.models ?? [];
+  if (models.length < 2) return undefined;
+  return (models.find((m) => m.id === requested) ?? models[0]).id;
+}
+
 export const LLM_PROVIDERS: StageProviderEntry[] = [
   {
     id: 'openai',
@@ -453,7 +474,13 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     ...llmPriceFields(OPENAI_LLM_MODEL),
     streaming: true,
     keyProvider: 'openai',
-    models: [{ id: OPENAI_LLM_MODEL, label: OPENAI_LLM_MODEL }],
+    models: [
+      llmModelEntry(OPENAI_LLM_MODEL, 'GPT-4.1 nano — fastest, cheapest'),
+      llmModelEntry('gpt-4.1-mini', 'GPT-4.1 mini — smarter, still fast'),
+      llmModelEntry('gpt-4o-mini', 'GPT-4o mini'),
+      llmModelEntry('gpt-4.1', 'GPT-4.1 — most capable, slower', true),
+      llmModelEntry('gpt-4o', 'GPT-4o', true),
+    ],
     capabilities: { temperature: true },
     languages: null,
   },
@@ -466,7 +493,10 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     ...llmPriceFields(CLAUDE_LLM_MODEL),
     streaming: true,
     keyProvider: 'claude',
-    models: [{ id: CLAUDE_LLM_MODEL, label: CLAUDE_LLM_MODEL }],
+    models: [
+      llmModelEntry(CLAUDE_LLM_MODEL, 'Claude Haiku 4.5 — fast'),
+      llmModelEntry('claude-sonnet-4-5', 'Claude Sonnet 4.5 — most capable, slower', true),
+    ],
     capabilities: { temperature: true },
     languages: null,
   },

@@ -83,9 +83,11 @@ export class LlmService {
           );
           onFallback?.(failed, next, error);
         },
-        attempt: ({ provider, markStreamed }) =>
+        attempt: ({ provider, attempt, markStreamed }) =>
           this.generateResponse(
-            request,
+            // The agent's model names a model of its own provider; a fallback
+            // provider runs its own default instead.
+            attempt === 0 ? request : { ...request, model: undefined },
             provider,
             keys.get(provider),
             signal,

@@ -87,7 +87,8 @@ export class ClaudeLlmProvider implements LlmProvider {
     const { systemPrompt, messages } = this.buildMessages(request);
 
     const body: Record<string, unknown> = {
-      model: DEFAULT_MODEL,
+      // The agent's catalog model when it picked one (see llmModelFor).
+      model: request.model ?? DEFAULT_MODEL,
       max_tokens: MAX_TOKENS,
       system: systemPrompt,
       messages,

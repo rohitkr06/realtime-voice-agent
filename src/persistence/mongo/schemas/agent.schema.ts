@@ -83,6 +83,18 @@ export class AgentEntity {
   @Prop()
   sttModel?: string;
 
+  /** LLM model id from the voice catalog; unset/'' = the provider's default. */
+  @Prop()
+  llmModel?: string;
+
+  /** 'short' | 'medium' | 'long'; unset = medium. */
+  @Prop()
+  replyLength?: string;
+
+  /** Per-agent call cap (minutes); null/unset = the global cap. */
+  @Prop({ type: Number })
+  maxCallMinutes?: number | null;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

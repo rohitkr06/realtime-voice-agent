@@ -63,6 +63,11 @@ export class AgentToolResolverService {
       llmTemperature: resolved.llmTemperature,
       sttKeywords: resolved.sttKeywords,
       sttModel: resolved.sttModel,
+      // Owner settings, like llmTemperature: never taken from the request (a
+      // per-call model or call length would sidestep cost and free-call caps).
+      llmModel: resolved.llmModel,
+      replyLength: resolved.replyLength,
+      maxCallMinutes: resolved.maxCallMinutes ?? undefined,
       enabledTools,
       toolConfigs,
     };

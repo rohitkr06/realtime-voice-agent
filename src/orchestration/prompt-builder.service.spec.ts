@@ -110,6 +110,21 @@ describe('PromptBuilderService', () => {
     expect(system('minor_safe')).not.toMatch(/consenting adults/);
   });
 
+  it('sets the reply word budget from the agent’s reply length, medium by default', () => {
+    const builder = new PromptBuilderService(
+      { listForPrompt: () => [] } as any,
+      { get: () => 40 } as any,
+    );
+    const state = { llmMessages: [], dynamicVariables: {} } as unknown as ConversationState;
+    const system = (length?: 'short' | 'medium' | 'long') =>
+      builder.build(state, 'hi', undefined, length).messages[0].content;
+
+    expect(system()).toContain('at most about 35 words');
+    expect(system('short')).toContain('at most about 20 words');
+    expect(system('long')).toContain('at most about 70 words');
+    expect(system('long')).not.toContain('35 words');
+  });
+
   it('does not mention the demo get_user_details tool unless it is enabled', () => {
     const { messages } = build([], 40);
     expect(messages[0].content).not.toContain('get_user_details');

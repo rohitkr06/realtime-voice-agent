@@ -620,4 +620,54 @@ describe('VoiceAgentService free minutes on platform keys', () => {
     await h.advance(10 * MIN);
     expect(endedByTimeout(h)).toBe(false);
   });
+
+  it('refuses a premium LLM model on a free call, but runs it on the account’s own key', async () => {
+    const free = harness({}, {});
+    await expect(
+      free.start({ greeting: '', llmProvider: 'openai', llmModel: 'gpt-4.1' }),
+    ).rejects.toThrow(/GPT-4\.1 needs your own API key/);
+
+    const own = harness({}, { keys: { openai: 'k' } });
+    await expect(
+      own.start({ greeting: '', llmProvider: 'openai', llmModel: 'gpt-4.1' }),
+    ).resolves.toBeUndefined(); // started (STT still runs free; the LLM is on its key)
+  });
+});
+
+describe('VoiceAgentService per-agent behaviour settings', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: 1_000_000 });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('sends the agent’s LLM model and reply length with each turn, defaulting an unknown model', async () => {
+    const h = harness();
+    await h.start({
+      greeting: '',
+      llmProvider: 'openai',
+      llmModel: 'gpt-4.1-mini',
+      replyLength: 'short',
+    });
+    h.say('hello');
+    await h.advance(1000);
+    expect(h.turns[0]).toMatchObject({ llmModel: 'gpt-4.1-mini', replyLength: 'short' });
+
+    const unknown = harness();
+    await unknown.start({ greeting: '', llmProvider: 'openai', llmModel: 'gpt-9' });
+    unknown.say('hello');
+    await unknown.advance(1000);
+    expect(unknown.turns[0].llmModel).toBe('gpt-4.1-nano');
+  });
+
+  it('ends the call at the agent’s own cap, which can only shorten the global one', async () => {
+    const h = harness({ 'call.maxDurationMs': 60 * 60_000 });
+    await h.start({ greeting: '', maxCallMinutes: 2 });
+    await h.advance(2 * 60_000 - 1000);
+    expect(h.callLogs.finalizeCall).not.toHaveBeenCalled();
+    await h.advance(1000);
+    expect((h.callLogs.finalizeCall.mock.calls[0] as unknown[])[1]).toBe('timeout');
+  });
 });

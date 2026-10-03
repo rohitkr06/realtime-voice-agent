@@ -1,4 +1,5 @@
 import { VoiceConfig } from '../../common/types/voice-config.types';
+import type { ReplyLength } from '../../common/types/voice-agent.types';
 
 export interface AgentDefaultProviders {
   stt?: string;
@@ -32,6 +33,12 @@ export interface AgentRecord {
   sttKeywords?: string[];
   /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
   sttModel?: string;
+  /** LLM model within the provider (voice catalog list). Unset = the provider's default. */
+  llmModel?: string;
+  /** How long spoken replies should be. Unset = medium. */
+  replyLength?: ReplyLength;
+  /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
+  maxCallMinutes?: number | null;
   /** Twilio DID in E.164 format (e.g. +15551234567). Inbound calls to this number are routed to this agent. */
   phoneNumber?: string;
   createdAt: number;
@@ -72,6 +79,12 @@ export interface CreateAgentInput {
   sttKeywords?: string[];
   /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
   sttModel?: string;
+  /** LLM model within the provider (voice catalog list). Unset = the provider's default. */
+  llmModel?: string;
+  /** How long spoken replies should be. Unset = medium. */
+  replyLength?: ReplyLength;
+  /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
+  maxCallMinutes?: number | null;
   phoneNumber?: string;
 }
 
@@ -97,6 +110,12 @@ export interface UpdateAgentInput {
   sttKeywords?: string[];
   /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
   sttModel?: string;
+  /** LLM model within the provider (voice catalog list). Unset = the provider's default. */
+  llmModel?: string;
+  /** How long spoken replies should be. Unset = medium. */
+  replyLength?: ReplyLength;
+  /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
+  maxCallMinutes?: number | null;
   /** Pass null to clear a previously assigned phone number. */
   phoneNumber?: string | null;
 }
@@ -127,6 +146,12 @@ export interface ResolvedAgentSessionConfig {
   sttKeywords?: string[];
   /** Deepgram model (nova-2 / nova-3). Unset = the cheapest one that speaks the language. */
   sttModel?: string;
+  /** LLM model within the provider (voice catalog list). Unset = the provider's default. */
+  llmModel?: string;
+  /** How long spoken replies should be. Unset = medium. */
+  replyLength?: ReplyLength;
+  /** Per-agent call cap in minutes, within the global MAX_CALL_DURATION_MS. Unset = the global cap. */
+  maxCallMinutes?: number | null;
   /** Explicit allowlist — empty means no tools */
   enabledTools: string[];
   toolConfigs: Record<string, Record<string, unknown>>;

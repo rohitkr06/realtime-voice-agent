@@ -39,7 +39,8 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
 
 - **Persistent Cartesia socket per call** using `context_id` multiplexing (L2). Expected to save one handshake (~100–300 ms) per sentence.
 - **Semantic turn detection:** Deepgram Flux / `nova-3` with end-of-turn events, or a small turn-detector model scoring the transcript before committing (L3). This matters more for turn-taking than any other single change.
-- **Per-agent LLM model choice** plus a latency-tier default (L4). ~~Warm the provider connection (HTTP keep-alive agent).~~ ✅ 2026-10-02: idle connections are
+- ~~**Per-agent LLM model choice** (L4).~~ ✅ 2026-10-03, with per-agent reply length and max call
+  length. ~~Warm the provider connection (HTTP keep-alive agent).~~ ✅ 2026-10-02: idle connections are
   kept for 30 s, so turns reuse them.
 - **LLM fallback** (secondary model on 5xx, timeout or first-token timeout) and **STT fallback** (reopen the stream on a second provider) (R5).
 - **Idle handling:** reprompt after N seconds of silence, hang up after M (T6). STT reconnect ring buffer (T7).

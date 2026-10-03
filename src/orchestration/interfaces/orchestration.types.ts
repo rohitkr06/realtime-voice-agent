@@ -1,6 +1,7 @@
 import { LlmMessage } from '../../common/types/llm.types';
 import type { TurnReconciliation } from '../reconcile-turn';
 import type { ContentMode } from '../mature-content';
+import type { ReplyLength } from '../../common/types/voice-agent.types';
 
 export type OrchestrationStep =
   | 'listening'
@@ -63,6 +64,10 @@ export interface OrchestrationTurnInput {
   llmApiKey?: string;
   /** Agent's LLM temperature (0–1); unset = the provider integration's default. */
   llmTemperature?: number;
+  /** Model of llmProvider (resolved via llmModelFor); unset = the integration's default. */
+  llmModel?: string;
+  /** Spoken reply length the prompt asks for; unset = medium. */
+  replyLength?: ReplyLength;
   /** Providers to try, in order, if llmProvider fails before its first token. */
   llmFallback?: { provider: string; apiKey?: string }[];
   dynamicVariables?: Record<string, string>;

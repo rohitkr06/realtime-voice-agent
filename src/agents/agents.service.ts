@@ -376,6 +376,9 @@ export class AgentsService {
       llmTemperature: agent.llmTemperature ?? undefined,
       sttKeywords: agent.sttKeywords,
       sttModel: agent.sttModel,
+      llmModel: agent.llmModel || undefined,
+      replyLength: agent.replyLength,
+      maxCallMinutes: agent.maxCallMinutes ?? undefined,
       enabledTools,
       toolConfigs,
     };

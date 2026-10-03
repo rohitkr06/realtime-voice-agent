@@ -60,7 +60,7 @@ interface ProviderView {
   keyProvider?: string;
   /** null = language-agnostic. */
   languages: string[] | null;
-  models: { id: string; label: string; languages?: string[] }[];
+  models: { id: string; label: string; languages?: string[]; ownKeyOnly?: boolean }[];
   capabilities?: { temperature?: boolean; keywords?: boolean };
 }
 
@@ -208,7 +208,12 @@ export function VoiceTab({
                   ]
                     .filter(Boolean)
                     .join(' · ')
-                : p?.models[0]?.label ?? '';
+                : s.id === 'llm'
+                  ? (p?.models.find((m) => m.id === draft.llmModel) ?? p?.models[0])?.label ?? ''
+                  : (
+                      sttModelsFor(p?.models ?? [], language).find((m) => m.id === draft.sttModel) ??
+                      sttModelsFor(p?.models ?? [], language)[0]
+                    )?.label ?? '';
             return (
               <button
                 key={s.id}
@@ -519,6 +524,13 @@ function SettingsPanel({
               value={draft.sttModel}
               onChange={(v) => setField('sttModel', v)}
             />
+          ) : stage === 'llm' && (provider?.models.length ?? 0) > 1 ? (
+            <LlmModelField
+              provider={provider!}
+              hasOwnKey={Boolean(keys?.[provider?.keyProvider ?? provider?.id ?? '']?.configured)}
+              value={draft.llmModel}
+              onChange={(v) => setField('llmModel', v)}
+            />
           ) : (
             <Field label="Model" hint={`The model this ${meta.code} integration runs.`}>
               <Select value={provider?.models[0]?.id ?? ''} disabled onChange={() => undefined}>
@@ -582,6 +594,44 @@ function SttModelField({
         {usable.map((m) => (
           <option key={m.id} value={m.id}>
             {m.label}
+          </option>
+        ))}
+      </Select>
+    </Field>
+  );
+}
+
+/**
+ * LLM model picker. The first model is the provider default; premium models
+ * (ownKeyOnly) are never run on the platform's keys, so without the account's
+ * own key they are marked, and a call using one is refused with that reason.
+ */
+function LlmModelField({
+  provider,
+  hasOwnKey,
+  value,
+  onChange,
+}: {
+  provider: ProviderView;
+  hasOwnKey: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const effective = provider.models.find((m) => m.id === value) ?? provider.models[0];
+  const premiumWithoutKey = Boolean(effective?.ownKeyOnly) && !hasOwnKey;
+  return (
+    <Field
+      label="Model"
+      hint={
+        premiumWithoutKey
+          ? `${effective.label.split(' — ')[0]} needs your own ${provider.label} key — free minutes only cover the faster models.`
+          : 'Smaller models answer faster and cost less; larger ones follow complex prompts better.'
+      }
+    >
+      <Select value={effective?.id ?? ''} onChange={(e) => onChange(e.target.value)}>
+        {provider.models.map((m) => (
+          <option key={m.id} value={m.id}>
+            {m.ownKeyOnly && !hasOwnKey ? `${m.label} · needs your key` : m.label}
           </option>
         ))}
       </Select>
