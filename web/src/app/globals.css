@@ -50,6 +50,10 @@
   --bad: oklch(0.75 0.16 25);
   /* Destructive-confirmation strip. */
   --bad-bg: color-mix(in oklch, var(--bad) 10%, transparent);
+  /* Logo colours (the handoff's exact hexes, not --acc-tx: the darker amber
+     on light keeps the ticks and i-dot readable against white). */
+  --logo-ink: #ecedef;
+  --logo-amber: #ffb147;
   --cy: oklch(0.78 0.12 210);
   --pop: 0 16px 40px -8px rgba(0, 0, 0, 0.6);
 
@@ -139,6 +143,8 @@
   --ok: oklch(0.6 0.15 150);
   --bad: oklch(0.58 0.2 25);
   --bad-bg: color-mix(in oklch, var(--bad) 7%, transparent);
+  --logo-ink: #0a0b0d;
+  --logo-amber: #c26f00;
   --cy: oklch(0.62 0.11 210);
   --pop: 0 12px 32px -8px rgba(10, 11, 13, 0.18);
 
@@ -1726,26 +1732,65 @@ button {
     padding-inline: 0;
   }
 
-  .side__bars {
-    display: flex;
-    align-items: center;
+  /* ── Yumi logo (components/brand/YumiLogo.tsx) ── */
+  /* One text run: the mark is an inline SVG inside it, so `ex` in its
+     vertical-align resolves against Geist's x-height. */
+  .yumi {
+    display: inline-block;
     flex-shrink: 0;
-    gap: 3px;
-    height: 18px;
+    font-family: var(--font-geist), 'Helvetica Neue', Arial, sans-serif;
+    font-weight: 700;
+    line-height: 1;
+    letter-spacing: -0.04em;
+    white-space: nowrap;
+    color: var(--logo-ink);
   }
 
-  .side__bars span {
-    width: 3px;
-    border-radius: 2px;
-    background: var(--acc);
+  /* Tailwind's preflight makes every svg a block; the mark must stay inline. */
+  .yumi .yumi-mark {
+    display: inline-block;
   }
 
-  .side__name {
-    margin-left: 4px;
-    font-size: 16px;
-    font-weight: var(--weight-semibold);
-    letter-spacing: -0.01em;
-    color: var(--tx);
+  /* Dotless ı with the amber dot where the normal dot would be. Geist Bold,
+     measured: the ı stem's centre is 0.139em from the glyph origin, and with
+     line-height 1 the box top is 0.855em above the baseline, so top:0 puts a
+     0.25em dot's bottom at 0.605em — the normal i-dot's bottom (0.60em), with
+     the same small gap over the stem (which tops out at 0.535em). */
+  .yumi-i {
+    position: relative;
+    display: inline-block;
+  }
+
+  .yumi-dot {
+    position: absolute;
+    top: 0;
+    left: 0.139em;
+    width: 0.25em;
+    height: 0.25em;
+    border-radius: 50%;
+    background: var(--logo-amber);
+    transform: translateX(-50%);
+  }
+
+  .yumi-dot[data-live] {
+    animation: yumi-live 1.6s ease-in-out infinite;
+  }
+
+  @keyframes yumi-live {
+    0%,
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+    50% {
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--logo-amber) 18%, transparent);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .yumi-dot[data-live] {
+      animation: none;
+      box-shadow: 0 0 0 4px color-mix(in srgb, var(--logo-amber) 18%, transparent);
+    }
   }
 
   .side__icon-btn {
@@ -1799,7 +1844,12 @@ button {
     height: 8px;
     margin: 0 3px;
     border-radius: 50%;
+    background: var(--faint);
+  }
+
+  .side-console__dot[data-live] {
     background: var(--acc);
+    animation: dotPulse 1.4s ease-in-out infinite;
   }
 
   .side-console__hint {

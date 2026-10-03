@@ -12,6 +12,9 @@
   --red: oklch(0.78 0.16 25);
   --red-dot: oklch(0.7 0.19 25);
   --text: #ecedef;
+  /* Dark-only page: pin the logo to its on-dark colours whatever the app theme. */
+  --logo-ink: #ecedef;
+  --logo-amber: #ffb147;
   --text-2: #b8bcc3;
   --muted: #8a8f98;
   --nav: #9a9fa8;
@@ -63,8 +66,6 @@
 .aria .hdr { position: sticky; top: 0; z-index: 10; background: rgba(10,11,13,0.8); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-bottom: 1px solid rgba(255,255,255,0.06); }
 .aria .hdr-in { max-width: 1240px; margin: 0 auto; padding: 16px 28px; display: flex; align-items: center; gap: 32px; }
 .aria a.logo { display: flex; align-items: center; gap: 10px; font-weight: 600; font-size: 18px; letter-spacing: -0.01em; }
-.aria .logo-bars { display: flex; align-items: center; gap: 3px; height: 20px; }
-.aria .logo-bars span { width: 3px; border-radius: 2px; background: var(--amber); }
 .aria .nav { display: flex; gap: 28px; font-size: 14px; color: var(--nav); flex-wrap: wrap; }
 .aria .hdr-right { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 14px; }
 .aria a.btn-light { background: var(--text); color: #0a0b0d; padding: 9px 16px; border-radius: 8px; font-weight: 500; }

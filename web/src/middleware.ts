@@ -28,7 +28,9 @@ export const config = {
   // body from the backend's own guard when unauthenticated, not an HTML
   // redirect — a stale/expired cookie mid-session should fail the fetch
   // call cleanly rather than hand the client a redirect response.
+  // Icons and the manifest are public too: browsers fetch them for the
+  // logged-out homepage and login page, and a redirect there means no favicon.
   matcher: [
-    '/((?!login|signup|api|_next/static|_next/image|favicon.ico).*)',
+    '/((?!login|signup|api|_next/static|_next/image|favicon.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|icons/).*)',
   ],
 };

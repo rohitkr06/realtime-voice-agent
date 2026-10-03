@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { login } from '@/lib/api/auth';
 import { APP_NAME } from '@/lib/env';
+import { YumiLogo } from '@/components/brand/YumiLogo';
 import '@/features/marketing/aria-home.css';
 import '@/features/marketing/aria-login.css';
 
@@ -135,13 +136,8 @@ export default function LoginPage() {
     <div className="aria">
       <div className="lg">
         <div className="lg-left">
-          <Link href="/" className="logo">
-            <span className="logo-bars" aria-hidden>
-              <span style={{ height: 10 }} />
-              <span style={{ height: 20 }} />
-              <span style={{ height: 14 }} />
-            </span>
-            {APP_NAME}
+          <Link href="/" className="logo" aria-label={`${APP_NAME} home`}>
+            <YumiLogo size={18} />
           </Link>
 
           <main className="lg-center">
