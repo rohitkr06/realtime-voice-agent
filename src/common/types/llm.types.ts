@@ -31,6 +31,8 @@ export interface LlmRequest {
   tools?: LlmToolDefinition[];
   /** 0–1. Unset = the provider integration's own default. */
   temperature?: number;
+  /** A model of the requested provider (voice catalog). Unset = the integration's default. */
+  model?: string;
 }
 
 export interface LlmResponse {

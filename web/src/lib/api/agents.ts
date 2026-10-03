@@ -50,6 +50,9 @@ export const agentSchema = z.object({
   llmTemperature: z.number().nullish(),
   sttKeywords: z.array(z.string()).optional(),
   sttModel: z.string().optional(),
+  llmModel: z.string().optional(),
+  replyLength: z.enum(['short', 'medium', 'long']).optional(),
+  maxCallMinutes: z.number().nullish(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -99,6 +102,10 @@ const stageProviderSchema = z.object({
         pricePerMin: z.number().nullable().optional(),
         /** STT: languages billed at another rate (Hinglish). */
         pricePerMinByLanguage: z.record(z.string(), z.number().nullable()).optional(),
+        /** LLM: per-1k-prompt-token part of this model's price. */
+        promptPricePerMinPer1kTokens: z.number().nullable().optional(),
+        /** Never run on the platform's keys: needs the account's own key. */
+        ownKeyOnly: z.boolean().optional(),
       }),
     )
     .optional(),
@@ -271,6 +278,11 @@ export async function updateAgent(
     llmTemperature?: number | null;
     sttKeywords?: string[];
     sttModel?: string;
+    /** '' = the provider's default model. */
+    llmModel?: string;
+    replyLength?: 'short' | 'medium' | 'long';
+    /** null clears back to the global call cap. */
+    maxCallMinutes?: number | null;
   },
 ): Promise<Agent> {
   const res = await fetch(`/api/agents/${encodeURIComponent(agentId)}`, {

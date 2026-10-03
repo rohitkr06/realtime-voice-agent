@@ -4,6 +4,7 @@ import { LlmMessage, LlmToolDefinition } from '../common/types/llm.types';
 import { ConversationState } from './interfaces/orchestration.types';
 import { ToolRegistryService } from './tool-registry.service';
 import { ContentMode, contentPolicyBlock } from './mature-content';
+import type { ReplyLength } from '../common/types/voice-agent.types';
 import {
   BUILT_IN_VARIABLE_NAMES,
   referencedVariables,
@@ -27,6 +28,16 @@ export function windowHistory(
   return firstUser === -1 ? [] : tail.slice(firstUser);
 }
 
+/**
+ * The agent's reply-length setting, as the prompt's word budget. Long stays
+ * under the 500-character spoken cap (MAX_VOICE_CHARS) at ~70 words.
+ */
+export const REPLY_LENGTH_RULES: Record<ReplyLength, string> = {
+  short: '- Keep answers very short for spoken audio: 1–2 sentences, at most about 20 words.',
+  medium: '- Keep answers short and natural for spoken audio: 1–3 sentences, at most about 35 words.',
+  long: '- Answer fully but naturally for spoken audio: up to 5 sentences, at most about 70 words.',
+};
+
 @Injectable()
 export class PromptBuilderService {
   constructor(
@@ -38,6 +49,7 @@ export class PromptBuilderService {
     state: ConversationState,
     userUtterance: string,
     contentMode?: ContentMode,
+    replyLength?: ReplyLength,
   ): {
     messages: LlmMessage[];
     tools: LlmToolDefinition[];
@@ -46,7 +58,7 @@ export class PromptBuilderService {
       state.enabledTools,
       state.toolConfigs,
     );
-    const systemPrompt = this.buildSystemPrompt(state, tools, contentMode);
+    const systemPrompt = this.buildSystemPrompt(state, tools, contentMode, replyLength);
 
     // The window is applied here — the only place the LLM's context is
     // assembled. state.llmMessages keeps the full history for the record.
@@ -65,6 +77,7 @@ export class PromptBuilderService {
     state: ConversationState,
     tools: LlmToolDefinition[],
     contentMode?: ContentMode,
+    replyLength: ReplyLength = 'medium',
   ): string {
     const rawPrompt =
       state.systemPrompt?.trim() ||
@@ -91,7 +104,7 @@ export class PromptBuilderService {
       'Voice conversation rules:',
       // A word budget, not a token cap: max_tokens cuts a reply off
       // mid-sentence, while this lets the model plan a complete short answer.
-      '- Keep answers short and natural for spoken audio: 1–3 sentences, at most about 35 words.',
+      REPLY_LENGTH_RULES[replyLength],
       // Everything here is read aloud; TTS speaks emoji names or stumbles on
       // them (they are also stripped before synthesis, see toSpeakableText).
       '- Plain spoken words only: no emoji, no markdown, no stage directions like *laughs*.',

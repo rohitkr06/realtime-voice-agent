@@ -65,7 +65,16 @@ export interface AgentConfig {
   sttKeywords?: string[];
   /** STT model from the stored agent; resolved per language at session start. */
   sttModel?: string;
+  /** LLM model from the stored agent; resolved against the catalog at session start. */
+  llmModel?: string;
+  /** How long spoken replies should be (prompt word budget). Unset = medium. */
+  replyLength?: ReplyLength;
+  /** Per-agent call cap in minutes, within the global cap. */
+  maxCallMinutes?: number;
 }
+
+export const REPLY_LENGTHS = ['short', 'medium', 'long'] as const;
+export type ReplyLength = (typeof REPLY_LENGTHS)[number];
 
 export interface VoiceAgentSession {
   roomName: string;

@@ -3,9 +3,22 @@
 import { useMemo, useState } from 'react';
 import { FileText, Sparkles, History } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Field, Textarea } from '@/components/ui/Field';
+import { Field, SegmentedControl, Textarea } from '@/components/ui/Field';
 import { Section, Panel, Collapsible } from '@/components/ui/Section';
 import type { AgentDraft } from '../useAgentConfig';
+
+const REPLY_LENGTH_OPTIONS: { value: AgentDraft['replyLength']; label: string }[] = [
+  { value: 'short', label: 'Short' },
+  { value: 'medium', label: 'Medium' },
+  { value: 'long', label: 'Long' },
+];
+
+/** Mirrors the word budgets in the server's prompt builder (REPLY_LENGTH_RULES). */
+const REPLY_LENGTH_HINTS: Record<AgentDraft['replyLength'], string> = {
+  short: '1–2 sentences, about 20 words. Snappiest; best for quick back-and-forth.',
+  medium: '1–3 sentences, about 35 words. The default.',
+  long: 'Up to 5 sentences, about 70 words. For agents that explain things; turns take longer.',
+};
 
 /** Starting points for common voice-agent roles. */
 const TEMPLATES: { id: string; label: string; description: string; prompt: string }[] = [
@@ -198,6 +211,22 @@ export function PromptTab({
               onChange={(e) => setField('greeting', e.target.value)}
               rows={2}
               placeholder="Hi, thanks for calling. How can I help?"
+            />
+          </Field>
+        </Panel>
+      </Section>
+
+      <Section title="Reply length" description="How much the agent says per turn.">
+        <Panel>
+          <Field
+            label="Length"
+            hint={REPLY_LENGTH_HINTS[draft.replyLength]}
+          >
+            <SegmentedControl
+              label="Reply length"
+              value={draft.replyLength}
+              options={REPLY_LENGTH_OPTIONS}
+              onChange={(v) => setField('replyLength', v)}
             />
           </Field>
         </Panel>

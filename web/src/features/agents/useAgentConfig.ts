@@ -62,6 +62,12 @@ export interface AgentDraft {
   sttKeywords: string;
   /** STT model id; '' = the cheapest model that transcribes the language. */
   sttModel: string;
+  /** LLM model id; '' = the provider's default. */
+  llmModel: string;
+  /** Spoken reply length; medium is the default. */
+  replyLength: 'short' | 'medium' | 'long';
+  /** Whole minutes as text; '' = the global call cap. */
+  maxCallMinutes: string;
 }
 
 const EMPTY_DRAFT: AgentDraft = {
@@ -81,7 +87,16 @@ const EMPTY_DRAFT: AgentDraft = {
   llmTemperature: '',
   sttKeywords: '',
   sttModel: '',
+  llmModel: '',
+  replyLength: 'medium',
+  maxCallMinutes: '',
 };
+
+/** Per-agent call cap: whole minutes 1–240 (the API's range), else null = the global cap. */
+export function validMinutes(text: string): number | null {
+  const n = Number(text);
+  return Number.isInteger(n) && n >= 1 && n <= 240 ? n : null;
+}
 
 function draftFromAgent(agent: Agent): AgentDraft {
   return {
@@ -102,6 +117,9 @@ function draftFromAgent(agent: Agent): AgentDraft {
     llmTemperature: agent.llmTemperature != null ? String(agent.llmTemperature) : '',
     sttKeywords: (agent.sttKeywords ?? []).join(', '),
     sttModel: agent.sttModel ?? '',
+    llmModel: agent.llmModel ?? '',
+    replyLength: agent.replyLength ?? 'medium',
+    maxCallMinutes: agent.maxCallMinutes != null ? String(agent.maxCallMinutes) : '',
   };
 }
 
@@ -290,6 +308,10 @@ export function useAgentConfig(agentId: string) {
           .map((t) => t.trim())
           .filter(Boolean),
         sttModel: draft.sttModel || undefined,
+        llmModel: draft.llmModel,
+        replyLength: draft.replyLength,
+        // Out-of-range input (0, 500, "abc") clears to the global cap rather than failing the save.
+        maxCallMinutes: validMinutes(draft.maxCallMinutes),
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

@@ -33,6 +33,8 @@ import {
   DEFAULT_TTS_PROVIDER,
   KEY_PROVIDERS,
   deepgramModelFor,
+  LLM_PROVIDERS,
+  llmModelFor,
   reconcileVoiceConfig,
   replyLanguageInstruction,
   sttLanguageFor,
@@ -336,6 +338,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     if (config.sttProvider === 'deepgram') {
       config.sttModel = deepgramModelFor(config.sttModel, config.language);
     }
+    // Same for the LLM: a model the provider lists, else its default.
+    config.llmModel = llmModelFor(config.llmProvider, config.llmModel);
 
     const providerKeys = this.accountService
       ? await this.accountService.getDecryptedKeys(ownerId)
@@ -370,6 +374,16 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       const label = KEY_PROVIDERS.find((k) => k.id === byokOnly)?.label ?? byokOnly;
       throw new HttpException(
         `${label} needs your own API key. Add it in Settings → API keys, or choose another provider for this agent.`,
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+    // A premium model of a funded provider is just as expensive to fund.
+    const llmModel = LLM_PROVIDERS.find((p) => p.id === config.llmProvider)?.models.find(
+      (m) => m.id === config.llmModel,
+    );
+    if (llmModel?.ownKeyOnly && funded.includes(config.llmProvider ?? '')) {
+      throw new HttpException(
+        `${llmModel.label.split(' — ')[0]} needs your own API key. Add it in Settings → API keys, or choose a faster model for this agent.`,
         HttpStatus.PAYMENT_REQUIRED,
       );
     }
@@ -621,7 +635,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
    */
   private armMaxDurationTimer(context: ActiveSessionContext): void {
     const globalMs = this.configService.get<number>('call.maxDurationMs') ?? 0;
-    const capMs = globalMs > 0 ? globalMs : Infinity; // 0 disables the global cap.
+    // The agent's own cap can only shorten the global one (0 disables that).
+    const agentMs = (context.session.agentConfig.maxCallMinutes ?? 0) * 60_000;
+    const capMs = Math.min(
+      globalMs > 0 ? globalMs : Infinity,
+      agentMs > 0 ? agentMs : Infinity,
+    );
     // A free call also stops at its own cap or the minutes left this month.
     const freeMs = context.freeCall?.maxCallMs ?? Infinity;
     const maxMs = Math.min(capMs, freeMs);
@@ -2224,6 +2243,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         llmProvider: agentConfig.llmProvider,
         llmApiKey: context.providerKeys[agentConfig.llmProvider ?? ''],
         llmTemperature: agentConfig.llmTemperature,
+        llmModel: agentConfig.llmModel,
+        replyLength: agentConfig.replyLength,
         llmFallback: this.llmFallbackRoutes(context),
         dynamicVariables: agentConfig.dynamicVariables,
         enabledTools: agentConfig.enabledTools,

@@ -92,7 +92,8 @@ export class OpenAiLlmProvider implements LlmProvider {
     const messages = this.buildOpenAiMessages(request);
 
     const body: Record<string, unknown> = {
-      model: this.model(),
+      // The agent's catalog model when it picked one (see llmModelFor).
+      model: request.model ?? this.model(),
       messages,
       max_tokens: 400,
       temperature: request.temperature ?? 0.7,

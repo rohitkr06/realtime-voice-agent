@@ -123,6 +123,7 @@ export function estimateCostPerMin(
     sttProvider: string;
     sttModel: string;
     llmProvider: string;
+    llmModel?: string;
     ttsProvider: string;
     language: string;
     systemPrompt: string;
@@ -139,11 +140,15 @@ export function estimateCostPerMin(
     byLanguage !== undefined ? byLanguage : model?.pricePerMin !== undefined ? model.pricePerMin : stt?.pricePerMin ?? null;
 
   const llm = catalog.llm.find((p) => p.id === (sel.llmProvider || catalog.defaults.llm)) ?? catalog.llm[0];
+  // The chosen model's own price when it has one (server: llmModelFor), else the provider's.
+  const llmModel = llm?.models?.find((m) => m.id === sel.llmModel) ?? llm?.models?.[0];
+  const llmBase = llmModel?.pricePerMin !== undefined ? llmModel.pricePerMin : llm?.pricePerMin;
+  const llmPerK =
+    llmModel?.promptPricePerMinPer1kTokens !== undefined
+      ? llmModel.promptPricePerMinPer1kTokens
+      : llm?.promptPricePerMinPer1kTokens;
   const promptTokens = sel.systemPrompt.length / 4;
-  const llmPrice =
-    llm?.pricePerMin == null
-      ? null
-      : llm.pricePerMin + (llm.promptPricePerMinPer1kTokens ?? 0) * (promptTokens / 1000);
+  const llmPrice = llmBase == null ? null : llmBase + (llmPerK ?? 0) * (promptTokens / 1000);
 
   const tts = catalog.tts.find((p) => p.id === (sel.ttsProvider || catalog.defaults.tts));
   const ttsPrice = tts?.pricePerMin ?? null;

@@ -61,10 +61,12 @@ There's no semantic end-of-turn model, so mid-sentence pauses ("my number is… 
 replies. Competitors use a turn-detector model (LiveKit's turn detector, Deepgram Flux, Vapi smart
 endpointing).
 
-**L4 · LLM model hard-coded per provider** — P2 [OPEN]
-`gpt-4.1-nano` ([openai-llm.provider.ts:69](src/llm/providers/openai-llm.provider.ts#L69)) and
-`claude-haiku-4-5` ([claude-llm.provider.ts:30](src/llm/providers/claude-llm.provider.ts#L30)).
-Agents can't trade latency for quality.
+**L4 · LLM model hard-coded per provider** — P2 [FIXED 2026-10-03]
+**Fix:** agents pick a model from the provider's catalog list (Voice → LLM; `agent.llmModel`),
+resolved by `llmModelFor` at call start (unknown ids → the provider default). Premium models
+(`ownKeyOnly`) are refused on free calls. A fallback provider runs its own default. Original issue:
+`gpt-4.1-nano` and `claude-haiku-4-5` were fixed per provider, so agents couldn't trade latency
+for quality.
 
 **L5 · Guardrail LLM classifier runs inline** — P2 [OPEN]
 When a reply matches a risk regex, a full, non-streaming LLM call runs before the reply is spoken

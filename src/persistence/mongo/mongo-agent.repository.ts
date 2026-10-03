@@ -10,6 +10,14 @@ import {
 } from '../../agents/interfaces/agent.types';
 import { AgentRepository } from '../../agents/interfaces/agent-repository.interface';
 import { VoiceConfig } from '../../common/types/voice-config.types';
+import { REPLY_LENGTHS, type ReplyLength } from '../../common/types/voice-agent.types';
+
+/** Stored as a plain string; anything unexpected reads as unset (medium). */
+function asReplyLength(value: string | undefined): ReplyLength | undefined {
+  return (REPLY_LENGTHS as readonly string[]).includes(value ?? '')
+    ? (value as ReplyLength)
+    : undefined;
+}
 import { normalizeStoredVoice } from '../../tts/voice-catalog';
 import { AgentDocument, AgentEntity } from './schemas/agent.schema';
 import {
@@ -46,6 +54,9 @@ export class MongoAgentRepository implements AgentRepository {
       llmTemperature: input.llmTemperature,
       sttKeywords: input.sttKeywords,
       sttModel: input.sttModel,
+      llmModel: input.llmModel,
+      replyLength: input.replyLength,
+      maxCallMinutes: input.maxCallMinutes,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -203,6 +214,9 @@ export class MongoAgentRepository implements AgentRepository {
     llmTemperature?: number | null;
     sttKeywords?: string[];
     sttModel?: string;
+    llmModel?: string;
+    replyLength?: string;
+    maxCallMinutes?: number | null;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -223,6 +237,9 @@ export class MongoAgentRepository implements AgentRepository {
       llmTemperature: doc.llmTemperature,
       sttKeywords: doc.sttKeywords,
       sttModel: doc.sttModel,
+      llmModel: doc.llmModel,
+      replyLength: asReplyLength(doc.replyLength),
+      maxCallMinutes: doc.maxCallMinutes,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

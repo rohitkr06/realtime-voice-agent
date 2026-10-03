@@ -108,8 +108,9 @@ Twilio still run on operator accounts for every call.
 
 These are not configurable today. Change them in code:
 
-- LLM models: `gpt-4.1-nano`, `claude-haiku-4-5-20251001`. Deepgram model: per agent (Voice → STT),
-  default `nova-2`, with `nova-3` forced for languages only it transcribes.
+- Per agent, not env: LLM model (Voice → LLM), Deepgram model (Voice → STT; `nova-3` forced for
+  languages only it transcribes), reply length (Prompt; prompt word budget 20/35/70), max call
+  length (Advanced; can only shorten `MAX_CALL_DURATION_MS`).
 - Endpointing fast-confirm: 250 ms ([provider-endpointing.strategy.ts](../src/voice-agent/turn-strategies/provider-endpointing.strategy.ts)).
 - LiveKit agent audio queue: 30 s. Output sample rate 24 kHz, STT input 16 kHz.
 - Room `emptyTimeout` 300 s, `maxParticipants` 20.

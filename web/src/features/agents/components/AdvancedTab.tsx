@@ -99,6 +99,23 @@ export function AdvancedTab({
             </Field>
 
             <Field
+              label="Max call length (minutes)"
+              hint="Calls end automatically after this long. Leave empty for the platform limit. Free calls on platform keys stay capped at their own shorter limit."
+            >
+              <Input
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={240}
+                step={1}
+                value={draft.maxCallMinutes}
+                onChange={(e) => setField('maxCallMinutes', e.target.value)}
+                placeholder="Platform limit"
+                className="max-w-[180px]"
+              />
+            </Field>
+
+            <Field
               label="Disallowed topics"
               hint="One per line. The agent will decline to discuss these and any response that mentions one is blocked before it's spoken."
             >

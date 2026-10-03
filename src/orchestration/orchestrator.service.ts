@@ -207,6 +207,7 @@ export class OrchestratorService {
         state,
         input.userUtterance,
         input.contentMode,
+        input.replyLength,
       );
 
       this.logger.log(
@@ -261,6 +262,7 @@ export class OrchestratorService {
           messages: workingMessages,
           tools,
           temperature: input.llmTemperature,
+          model: input.llmModel,
         };
         const primaryLlm = input.llmProvider ?? state.llmProvider;
         let llmResponse = input.llmFallback?.length
