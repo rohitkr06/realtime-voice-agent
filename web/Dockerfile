@@ -9,7 +9,9 @@ COPY . .
 ARG NEXT_PUBLIC_APP_NAME=Yumi
 ENV NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME
 # public/ isn't tracked; the runtime stage copies it either way.
-RUN mkdir -p public && npm run build && npm prune --omit=dev
+# devDependencies stay: `next start` loads next.config.ts, which needs
+# `typescript` at runtime (pruned, Next tries to install it and crash-loops).
+RUN mkdir -p public && npm run build
 
 FROM node:24-slim
 ENV NODE_ENV=production
