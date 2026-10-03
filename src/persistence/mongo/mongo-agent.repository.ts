@@ -76,6 +76,7 @@ export class MongoAgentRepository implements AgentRepository {
       idleHangupText: input.idleHangupText,
       analysisFields: input.analysisFields,
       responsiveness: input.responsiveness,
+      recordingEnabled: input.recordingEnabled,
       phoneNumber: input.phoneNumber,
       createdAt: now,
       updatedAt: now,
@@ -242,6 +243,7 @@ export class MongoAgentRepository implements AgentRepository {
     idleHangupText?: string;
     analysisFields?: AnalysisField[];
     responsiveness?: string;
+    recordingEnabled?: boolean;
     phoneNumber?: string;
     createdAt: number;
     updatedAt: number;
@@ -271,6 +273,7 @@ export class MongoAgentRepository implements AgentRepository {
       idleHangupText: doc.idleHangupText,
       analysisFields: doc.analysisFields,
       responsiveness: asResponsiveness(doc.responsiveness),
+      recordingEnabled: doc.recordingEnabled,
       phoneNumber: doc.phoneNumber,
       createdAt: doc.createdAt,
       updatedAt: doc.updatedAt,

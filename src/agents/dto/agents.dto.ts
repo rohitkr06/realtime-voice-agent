@@ -246,6 +246,11 @@ export class CreateAgentDto {
   @IsIn(RESPONSIVENESS_LEVELS)
   responsiveness?: Responsiveness;
 
+  /** false = calls aren't recorded. */
+  @IsOptional()
+  @IsBoolean()
+  recordingEnabled?: boolean;
+
   @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
@@ -401,6 +406,11 @@ export class UpdateAgentDto {
   @IsOptional()
   @IsIn(RESPONSIVENESS_LEVELS)
   responsiveness?: Responsiveness;
+
+  /** false = calls aren't recorded. */
+  @IsOptional()
+  @IsBoolean()
+  recordingEnabled?: boolean;
 
   /**
    * E.164 phone number to assign to this agent.

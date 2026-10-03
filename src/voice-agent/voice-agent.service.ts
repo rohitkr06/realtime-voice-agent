@@ -504,7 +504,11 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // Nothing before this point needs undoing if it throws. From here on,
     // any failure goes through stopSession, which releases all of it.
     this.sessionConcurrencyService.acquire(ownerId, Boolean(freeCall));
-    this.recordingService.startRecording(roomName, callId);
+    // An agent can opt out (privacy/compliance). Every other recording call
+    // is a no-op for a call that never started one, and no URL is stored.
+    if (config.recordingEnabled !== false) {
+      this.recordingService.startRecording(roomName, callId);
+    }
     await this.callLogsService.appendLog(callId, 'session_start', {
       roomName: roomName,
       data: { agentConfig: redactAgentConfig(config) },

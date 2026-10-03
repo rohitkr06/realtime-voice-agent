@@ -282,6 +282,27 @@ export function AdvancedTab({
                 label="Mature content (18+)"
               />
             </div>
+
+            <div
+              className="flex items-start justify-between gap-4 pt-4"
+              style={{ borderTop: '1px solid var(--line-hairline)' }}
+            >
+              <div className="flex min-w-0 flex-col gap-1">
+                <span className="text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
+                  Record calls
+                </span>
+                <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
+                  Saves each call&apos;s audio for playback on its call page. Turn off when callers
+                  share sensitive details or your consent rules don&apos;t allow recording. The
+                  transcript and analysis are still kept.
+                </p>
+              </div>
+              <Switch
+                checked={draft.recordingEnabled}
+                onChange={(v) => setField('recordingEnabled', v)}
+                label="Record calls"
+              />
+            </div>
           </div>
         </Panel>
       </Section>
