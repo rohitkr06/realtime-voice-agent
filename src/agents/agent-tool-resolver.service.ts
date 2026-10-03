@@ -74,6 +74,7 @@ export class AgentToolResolverService {
       idleReminderText: resolved.idleReminderText,
       idleHangupText: resolved.idleHangupText,
       analysisFields: resolved.analysisFields,
+      responsiveness: resolved.responsiveness,
       enabledTools,
       toolConfigs,
     };

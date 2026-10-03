@@ -123,6 +123,20 @@ const SENSITIVITY_OPTIONS: { value: string; label: string }[] = [
   { value: '0.9', label: 'Aggressive' },
 ];
 
+const RESPONSIVENESS_OPTIONS: { value: AgentDraft['responsiveness']; label: string }[] = [
+  { value: 'patient', label: 'Patient' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'snappy', label: 'Snappy' },
+];
+
+/** Mirrors the server's timing table (src/voice-agent/responsiveness.ts). */
+const RESPONSIVENESS_HINTS: Record<AgentDraft['responsiveness'], string> = {
+  patient:
+    'Waits longer before replying and never starts early. Good for callers who pause to think, or give numbers and addresses.',
+  normal: 'Replies about a quarter-second after the caller stops. The default.',
+  snappy: 'Replies as soon as possible. Feels fastest, but may jump in when a caller pauses mid-sentence.',
+};
+
 /**
  * Internal identifiers, raw state inspection, and reserved capabilities. Kept
  * last and mostly collapsed — nothing here is needed on the common path.
@@ -189,10 +203,22 @@ export function AdvancedTab({
 
       <Section
         title="Behavior policy"
-        description="Content guardrails and interruption behavior for this agent."
+        description="Content guardrails, turn-taking and interruption behavior for this agent."
       >
         <Panel>
           <div className="flex flex-col gap-4">
+            <Field
+              label="Responsiveness"
+              hint={RESPONSIVENESS_HINTS[draft.responsiveness]}
+            >
+              <SegmentedControl
+                label="Responsiveness"
+                value={draft.responsiveness}
+                options={RESPONSIVENESS_OPTIONS}
+                onChange={(v) => setField('responsiveness', v)}
+              />
+            </Field>
+
             <Field
               label="Interruption sensitivity"
               hint="How readily the agent yields when the caller starts talking. Resilient waits for a clear interruption; Aggressive stops almost immediately."

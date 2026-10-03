@@ -113,6 +113,10 @@ export class AgentEntity {
   @Prop({ type: [Object] })
   analysisFields?: AnalysisField[];
 
+  /** 'patient' | 'normal' | 'snappy'; unset = normal. */
+  @Prop()
+  responsiveness?: string;
+
   /** Twilio DID in E.164. Sparse unique index — many agents may have none. */
   @Prop({ sparse: true, unique: true, index: true })
   phoneNumber?: string;

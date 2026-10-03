@@ -80,10 +80,15 @@ export interface AgentConfig {
   idleHangupText?: string;
   /** Custom fields post-call analysis extracts from every call (analysis-fields.ts). */
   analysisFields?: AnalysisField[];
+  /** How quickly the agent replies after the caller stops (responsiveness.ts). Unset = normal. */
+  responsiveness?: Responsiveness;
 }
 
 export const REPLY_LENGTHS = ['short', 'medium', 'long'] as const;
 export type ReplyLength = (typeof REPLY_LENGTHS)[number];
+
+export const RESPONSIVENESS_LEVELS = ['patient', 'normal', 'snappy'] as const;
+export type Responsiveness = (typeof RESPONSIVENESS_LEVELS)[number];
 
 export interface VoiceAgentSession {
   roomName: string;

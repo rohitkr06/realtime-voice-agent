@@ -17,7 +17,12 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { REPLY_LENGTHS, type ReplyLength } from '../../common/types/voice-agent.types';
+import {
+  REPLY_LENGTHS,
+  RESPONSIVENESS_LEVELS,
+  type ReplyLength,
+  type Responsiveness,
+} from '../../common/types/voice-agent.types';
 import {
   ANALYSIS_FIELD_TYPES,
   type AnalysisFieldType,
@@ -238,6 +243,10 @@ export class CreateAgentDto {
   analysisFields?: AnalysisFieldDto[];
 
   @IsOptional()
+  @IsIn(RESPONSIVENESS_LEVELS)
+  responsiveness?: Responsiveness;
+
+  @IsOptional()
   @IsString()
   @Matches(/^\+[1-9]\d{6,14}$/, {
     message: 'phoneNumber must be E.164 format, e.g. +15551234567',
@@ -388,6 +397,10 @@ export class UpdateAgentDto {
   @ValidateNested({ each: true })
   @Type(() => AnalysisFieldDto)
   analysisFields?: AnalysisFieldDto[];
+
+  @IsOptional()
+  @IsIn(RESPONSIVENESS_LEVELS)
+  responsiveness?: Responsiveness;
 
   /**
    * E.164 phone number to assign to this agent.

@@ -111,7 +111,10 @@ These are not configurable today. Change them in code:
 - Per agent, not env: LLM model (Voice → LLM), Deepgram model (Voice → STT; `nova-3` forced for
   languages only it transcribes), reply length (Prompt; prompt word budget 20/35/70), max call
   length (Advanced; can only shorten `MAX_CALL_DURATION_MS`).
-- Endpointing fast-confirm: 250 ms ([provider-endpointing.strategy.ts](../src/voice-agent/turn-strategies/provider-endpointing.strategy.ts)).
+- Turn-taking waits: per agent (Advanced → Responsiveness), see
+  [responsiveness.ts](../src/voice-agent/responsiveness.ts). Normal = Deepgram endpointing 200 ms
+  (100 ms for code-switching), 250 ms confirm, 1.5 s hold on an unfinished sentence, speculative
+  reply on. Snappy shortens these; Patient lengthens them and turns speculation off.
 - LiveKit agent audio queue: 30 s. Output sample rate 24 kHz, STT input 16 kHz.
 - Room `emptyTimeout` 300 s, `maxParticipants` 20.
 - Guardrail spoken-length cap: 500 characters.

@@ -77,6 +77,8 @@ export interface AgentDraft {
   idleHangupText: string;
   /** Custom post-call fields; options edited as comma-separated text. */
   analysisFields: AnalysisFieldDraft[];
+  /** How quickly the agent replies after the caller stops. */
+  responsiveness: 'patient' | 'normal' | 'snappy';
 }
 
 export interface AnalysisFieldDraft {
@@ -131,6 +133,7 @@ const EMPTY_DRAFT: AgentDraft = {
   idleReminderText: '',
   idleHangupText: '',
   analysisFields: [],
+  responsiveness: 'normal',
 };
 
 /** Silence timer: whole seconds 0..max (0 = off), else null = the default. */
@@ -178,6 +181,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
       type: f.type,
       options: (f.options ?? []).join(', '),
     })),
+    responsiveness: agent.responsiveness ?? 'normal',
   };
 }
 
@@ -376,6 +380,7 @@ export function useAgentConfig(agentId: string) {
         idleReminderText: draft.idleReminderText.trim(),
         idleHangupText: draft.idleHangupText.trim(),
         analysisFields: toAnalysisFields(draft.analysisFields),
+        responsiveness: draft.responsiveness,
       });
       await saveAgentTools(agentId, [
         ...Object.entries(toolDrafts).map(([toolName, d]) => ({

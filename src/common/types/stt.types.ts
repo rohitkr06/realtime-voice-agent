@@ -43,6 +43,8 @@ export interface SttStreamOptions {
   language?: string;
   /** Provider model id (Deepgram: nova-2 / nova-3). Providers with one model ignore it. */
   model?: string;
+  /** End-of-speech silence the provider waits for (Deepgram); unset = its default. */
+  endpointingMs?: number;
   sampleRate?: number;
   /** Terms to boost (brand names, product words). Providers without support ignore them. */
   keywords?: string[];

@@ -1,4 +1,5 @@
 import { SttEvent } from '../../common/types/stt.types';
+import type { TurnTiming } from '../responsiveness';
 
 /**
  * Lets a turn-stop strategy request or cancel when a call's turn should be
@@ -16,6 +17,8 @@ export interface TurnStopScheduler {
 export interface TurnStopContext {
   /** The configured fallback silence window for this call. */
   silenceMs: number;
+  /** The agent's responsiveness waits (responsiveness.ts). */
+  timing: TurnTiming;
   /** What the caller has said in this turn so far (committed + in-flight). */
   pendingTranscript(): string;
   scheduler: TurnStopScheduler;

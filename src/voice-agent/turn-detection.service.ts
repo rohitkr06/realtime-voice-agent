@@ -4,6 +4,7 @@ import { SttEvent } from '../common/types/stt.types';
 import { TurnStopScheduler, TurnStopStrategy } from './turn-strategies/types';
 import { SilenceTimeoutStrategy } from './turn-strategies/silence-timeout.strategy';
 import { ProviderEndpointingStrategy } from './turn-strategies/provider-endpointing.strategy';
+import { DEFAULT_TURN_TIMING, type TurnTiming } from './responsiveness';
 
 /**
  * Turn detector based on STT speech_start/speech_end/final events. *When* a
@@ -38,6 +39,8 @@ export class TurnDetectionService {
     silenceMs: number,
     onTurnComplete: (decision: TurnDecision) => void,
     onInferenceTriggered?: (callId: string) => void,
+    /** The agent's responsiveness waits; unset = the default (normal). */
+    timing: TurnTiming = DEFAULT_TURN_TIMING,
   ): TurnDecision | null {
     switch (event.type) {
       case 'speech_start':
@@ -58,7 +61,7 @@ export class TurnDetectionService {
         if (event.transcript) {
           this.appendCommitted(callId, event.transcript);
         }
-        this.dispatchToStrategies(callId, event, silenceMs, onTurnComplete, onInferenceTriggered);
+        this.dispatchToStrategies(callId, event, silenceMs, timing, onTurnComplete, onInferenceTriggered);
         return {
           type: 'user_speech_end',
           timestamp: event.timestamp,
@@ -68,7 +71,7 @@ export class TurnDetectionService {
         };
 
       case 'speech_end':
-        this.dispatchToStrategies(callId, event, silenceMs, onTurnComplete, onInferenceTriggered);
+        this.dispatchToStrategies(callId, event, silenceMs, timing, onTurnComplete, onInferenceTriggered);
         return {
           type: 'user_speech_end',
           timestamp: event.timestamp,
@@ -94,6 +97,7 @@ export class TurnDetectionService {
     callId: string,
     event: SttEvent,
     silenceMs: number,
+    timing: TurnTiming,
     onTurnComplete: (decision: TurnDecision) => void,
     onInferenceTriggered?: (callId: string) => void,
   ): void {
@@ -105,6 +109,7 @@ export class TurnDetectionService {
     for (const strategy of this.stopStrategies) {
       strategy.onEvent(event, {
         silenceMs,
+        timing,
         pendingTranscript: () => this.pendingText(callId),
         scheduler,
         triggerInference: () => onInferenceTriggered?.(callId),
