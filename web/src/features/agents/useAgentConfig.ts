@@ -330,18 +330,28 @@ export function useAgentConfig(agentId: string) {
     [catalogue],
   );
 
-  const isDirty = useMemo(() => {
-    const agentChanged = (Object.keys(draft) as (keyof AgentDraft)[]).some((k) =>
-      // `voice` and `variableDefaults` are objects that setField always
-      // replaces, so identity comparison would report a change when nothing moved.
-      k === 'voice' || k === 'variableDefaults'
-        ? JSON.stringify(draft[k]) !== JSON.stringify(baseline.current[k])
-        : draft[k] !== baseline.current[k],
-    );
-    if (agentChanged) return true;
-    if (JSON.stringify(toolDrafts) !== JSON.stringify(toolBaseline.current)) return true;
-    return JSON.stringify(customTools) !== JSON.stringify(customBaseline.current);
-  }, [draft, toolDrafts, customTools]);
+  /**
+   * Draft fields that differ from the last saved snapshot. Compared by value:
+   * setField always replaces objects (voice, variableDefaults, analysisFields),
+   * so identity would report a change after an edit is reverted. The tab bar
+   * turns this into per-tab "unsaved" dots.
+   */
+  const dirtyFields = useMemo(
+    () =>
+      (Object.keys(draft) as (keyof AgentDraft)[]).filter(
+        (k) => JSON.stringify(draft[k]) !== JSON.stringify(baseline.current[k]),
+      ),
+    [draft],
+  );
+
+  const toolsDirty = useMemo(
+    () =>
+      JSON.stringify(toolDrafts) !== JSON.stringify(toolBaseline.current) ||
+      JSON.stringify(customTools) !== JSON.stringify(customBaseline.current),
+    [toolDrafts, customTools],
+  );
+
+  const isDirty = dirtyFields.length > 0 || toolsDirty;
 
   const enabledCount = useMemo(
     () =>
@@ -526,6 +536,8 @@ export function useAgentConfig(agentId: string) {
     error,
     savedAt,
     isDirty,
+    dirtyFields,
+    toolsDirty,
     enabledCount,
     testing,
     testResults,

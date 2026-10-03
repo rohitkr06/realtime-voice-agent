@@ -24,6 +24,19 @@ const BUILT_IN_NAMES = new Set(BUILT_IN_VARIABLES.map((v) => v.name));
 /** Same token rule as the backend renderer. */
 const TOKEN = /\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
+/**
+ * The agent's own variables: custom placeholders in the prompt or greeting,
+ * then saved defaults whose placeholder has since been removed (harmless, but
+ * listed so they can be cleaned up). The tab bar's Variables count uses this.
+ */
+export function agentVariables(draft: Pick<AgentDraft, 'systemPrompt' | 'greeting' | 'variableDefaults'>) {
+  const source = `${draft.systemPrompt}\n${draft.greeting}`;
+  const referenced = [...new Set([...source.matchAll(TOKEN)].map((m) => m[1]))];
+  const custom = referenced.filter((name) => !BUILT_IN_NAMES.has(name));
+  const orphaned = Object.keys(draft.variableDefaults).filter((name) => !custom.includes(name));
+  return { custom, rows: [...custom, ...orphaned] };
+}
+
 export function VariablesTab({
   draft,
   setField,
@@ -31,17 +44,13 @@ export function VariablesTab({
   draft: AgentDraft;
   setField: <K extends keyof AgentDraft>(key: K, value: AgentDraft[K]) => void;
 }) {
-  const referenced = useMemo(() => {
-    const source = `${draft.systemPrompt}\n${draft.greeting}`;
-    return [...new Set([...source.matchAll(TOKEN)].map((m) => m[1]))];
-  }, [draft.systemPrompt, draft.greeting]);
+  const { custom, rows } = useMemo(
+    () => agentVariables(draft),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only these three fields feed it
+    [draft.systemPrompt, draft.greeting, draft.variableDefaults],
+  );
 
   const defaults = draft.variableDefaults;
-  const custom = referenced.filter((name) => !BUILT_IN_NAMES.has(name));
-  // Defaults saved for a placeholder that has since been removed from the
-  // prompt: harmless, but listed so they can be cleaned up.
-  const orphaned = Object.keys(defaults).filter((name) => !custom.includes(name));
-  const rows = [...custom, ...orphaned];
 
   const setDefault = (name: string, value: string) =>
     setField('variableDefaults', { ...defaults, [name]: value });
