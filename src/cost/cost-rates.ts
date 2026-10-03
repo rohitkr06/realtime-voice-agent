@@ -79,6 +79,12 @@ export function resolveLlmRate(model: string | undefined): {
   if (!model) return { rate: DEFAULT_LLM_RATE, matched: false };
   const exact = LLM_RATES[model];
   if (exact) return { rate: exact, matched: true };
+  // Any OpenRouter `:free` variant (the free list is live, not in this table).
+  // ponytail: free models without the suffix (stealth previews) price at the
+  // default rate; look them up in openrouter-models' list if that misleads.
+  if (model.endsWith(':free')) {
+    return { rate: { inputPerMillion: 0, outputPerMillion: 0 }, matched: true };
+  }
 
   let best: { key: string; rate: LlmRate } | null = null;
   for (const [key, rate] of Object.entries(LLM_RATES)) {

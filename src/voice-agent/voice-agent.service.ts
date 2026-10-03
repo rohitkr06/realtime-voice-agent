@@ -50,6 +50,7 @@ import {
   sttLanguageFor,
   voiceLanguage,
 } from '../tts/voice-catalog';
+import { isFreeOpenRouterModel } from '../llm/openrouter-models';
 import { SentenceCaptionScheduler } from './caption-scheduler';
 import { toSpeakableText } from '../tts/speakable-text';
 import { buildFallbackChain, runWithFallback } from './tts-fallback';
@@ -406,6 +407,19 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     if (llmModel?.ownKeyOnly && funded.includes(config.llmProvider ?? '')) {
       throw new HttpException(
         `${llmModel.label.split(' — ')[0]} needs your own API key. Add it in Settings → API keys, or choose a faster model for this agent.`,
+        HttpStatus.PAYMENT_REQUIRED,
+      );
+    }
+    // OpenRouter takes any model id (its list is live), so a paid one is
+    // refused here rather than billed to the operator's OpenRouter account.
+    if (
+      config.llmProvider === 'openrouter' &&
+      config.llmModel &&
+      funded.includes('openrouter') &&
+      !(await isFreeOpenRouterModel(config.llmModel))
+    ) {
+      throw new HttpException(
+        `${config.llmModel} is a paid OpenRouter model. Add your own OpenRouter key in Settings → API keys, or pick a free model.`,
         HttpStatus.PAYMENT_REQUIRED,
       );
     }

@@ -227,6 +227,22 @@ export async function fetchCartesiaVoices(
   return liveVoicesSchema.parse(await res.json());
 }
 
+const freeModelsSchema = z.object({
+  models: z.array(
+    z.object({ id: z.string(), label: z.string(), contextLength: z.number().optional() }),
+  ),
+  error: z.string().optional(),
+});
+
+export type OpenRouterFreeModel = z.infer<typeof freeModelsSchema>['models'][number];
+
+/** OpenRouter's free, tool-capable models, most used first (listed live by the API). */
+export async function fetchOpenRouterFreeModels(): Promise<z.infer<typeof freeModelsSchema>> {
+  const res = await fetch('/api/voice-catalog/openrouter/free-models');
+  if (!res.ok) throw new Error('Failed to load OpenRouter models');
+  return freeModelsSchema.parse(await res.json());
+}
+
 /** Speak `text` (or a server sample) with an unsaved voice config. Resolves to a playable blob. */
 export async function previewVoice(
   voice: VoiceConfig,

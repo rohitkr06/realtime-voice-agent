@@ -29,6 +29,10 @@ import {
   type VoiceCatalogPayload,
 } from '../tts/voice-catalog';
 import { listCartesiaVoices } from '../tts/cartesia-voices';
+import {
+  listFreeOpenRouterModels,
+  type OpenRouterModelOption,
+} from '../llm/openrouter-models';
 import { TtsService } from '../tts/tts.service';
 import { pcm16ToWav } from '../tts/wav';
 import { AccountService } from '../account/account.service';
@@ -101,6 +105,21 @@ export class AgentsController {
         ? { ...p, models: [{ id: model, label: model }], ...llmPriceFields(model) }
         : p,
     );
+  }
+
+  /**
+   * OpenRouter's free, tool-capable models, most used first, so an agent can
+   * run on any of them with a free OpenRouter key. Never throws: the picker
+   * falls back to the catalog's default model and a pasted id.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('voice-catalog/openrouter/free-models')
+  async getOpenRouterFreeModels(): Promise<{ models: OpenRouterModelOption[]; error?: string }> {
+    try {
+      return { models: await listFreeOpenRouterModels() };
+    } catch (err) {
+      return { models: [], error: `Couldn't load OpenRouter models: ${(err as Error).message}` };
+    }
   }
 
   /**
