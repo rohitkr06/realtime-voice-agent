@@ -1,8 +1,12 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OpenAiLlmProvider } from './openai-llm.provider';
+import type { LlmRequest, LlmResponse } from '../../common/types/llm.types';
 
 export const OPENROUTER_DEFAULT_MODEL =
   'nvidia/nemotron-3-ultra-550b-a55b:free';
+
+/** Models that rejected `reasoning: none` in this process (see generateResponse). */
+const mandatoryReasoningModels = new Set<string>();
 
 /**
  * OpenRouter — one key, hundreds of models, including free (`:free`) ones.
@@ -36,15 +40,47 @@ export class OpenRouterLlmProvider extends OpenAiLlmProvider {
     );
   }
 
-  protected override extraBody(): Record<string, unknown> {
+  protected override extraBody(model: string): Record<string, unknown> {
     // Reasoning models (Nemotron 3 Ultra among them) think before the first
     // spoken token by default — seconds of dead air on a call. 'none' turns it
-    // off where the model allows; models with mandatory reasoning reject it,
-    // so it's configurable ('default' sends nothing).
+    // off where the model allows ('default' sends nothing). A model that
+    // refused 'none' gets the least thinking it accepts, kept out of the reply.
     const effort =
       this.configService.get<string>('openrouter.reasoningEffort') || 'none';
     // Usage needs nothing extra: every OpenRouter stream ends with a usage chunk.
-    return effort === 'default' ? {} : { reasoning: { effort } };
+    if (effort === 'default') return {};
+    if (effort === 'none' && mandatoryReasoningModels.has(model)) {
+      return { reasoning: { effort: 'low', exclude: true } };
+    }
+    return { reasoning: { effort } };
+  }
+
+  /**
+   * Any free model can be picked now, and some can't turn reasoning off: they
+   * answer 'none' with a 400 before generating anything. Retry once with
+   * minimal reasoning and remember the model, so only its first turn pays the
+   * extra round-trip. Nothing was streamed yet, so the retry is safe.
+   */
+  override async generateResponse(
+    request: LlmRequest,
+    apiKey?: string,
+    signal?: AbortSignal,
+    onToken?: (delta: string) => void,
+  ): Promise<LlmResponse> {
+    try {
+      return await super.generateResponse(request, apiKey, signal, onToken);
+    } catch (err) {
+      const model = request.model ?? this.model();
+      if (
+        !/reasoning is mandatory/i.test((err as Error).message) ||
+        mandatoryReasoningModels.has(model)
+      ) {
+        throw err;
+      }
+      mandatoryReasoningModels.add(model);
+      this.logger.log(`${model} requires reasoning; retrying with effort "low"`);
+      return super.generateResponse(request, apiKey, signal, onToken);
+    }
   }
 
   /**

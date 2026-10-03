@@ -61,8 +61,8 @@ export class OpenAiLlmProvider implements LlmProvider {
     return OPENAI_LLM_MODEL;
   }
 
-  /** Endpoint-specific request fields. */
-  protected extraBody(): Record<string, unknown> {
+  /** Endpoint-specific request fields for a request to `_model`. */
+  protected extraBody(_model: string): Record<string, unknown> {
     return { service_tier: 'fast' };
   }
 
@@ -98,7 +98,7 @@ export class OpenAiLlmProvider implements LlmProvider {
       messages,
       max_tokens: 400,
       temperature: request.temperature ?? 0.7,
-      ...this.extraBody(),
+      ...this.extraBody(requestedModel),
     };
 
     if (request.tools && request.tools.length > 0) {
