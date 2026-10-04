@@ -9,7 +9,6 @@ import {
   isCustomToolConfig,
   saveAgentTools,
   testAgentTool,
-  testCustomTool,
   updateAgent,
   type Agent,
   type AgentEngine,
@@ -494,29 +493,6 @@ export function useAgentConfig(agentId: string) {
     [agentId, load],
   );
 
-  /** Test a custom definition without assigning it (pre-assign preview). */
-  const testCustomDefinition = useCallback(
-    async (key: string, def: CustomToolDefinition, args: Record<string, unknown>) => {
-      setTesting(key);
-      setTestResults((prev) => ({ ...prev, [key]: '' }));
-      try {
-        const result = await testCustomTool(def, args);
-        setTestResults((prev) => ({
-          ...prev,
-          [key]: JSON.stringify(result, null, 2),
-        }));
-      } catch (err) {
-        setTestResults((prev) => ({
-          ...prev,
-          [key]: err instanceof Error ? err.message : 'Test failed',
-        }));
-      } finally {
-        setTesting(null);
-      }
-    },
-    [],
-  );
-
   const discard = useCallback(() => {
     setDraft(baseline.current);
     setToolDrafts(structuredClone(toolBaseline.current));
@@ -548,7 +524,6 @@ export function useAgentConfig(agentId: string) {
     upsertCustomTool,
     setCustomToolEnabled,
     removeCustomTool,
-    testCustomDefinition,
     save,
     discard,
     testTool,

@@ -1,127 +1,31 @@
 'use client';
 
-import { useState } from 'react';
-import { Copy, Check, BarChart3, ShoppingCart, Plus, X } from 'lucide-react';
-import { Section, Panel, Collapsible, DataRow } from '@/components/ui/Section';
+import { useEffect, useRef, useState } from 'react';
+import { Check, Copy, Plus, ShoppingCart, X } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Field, Input, Select, Textarea, SegmentedControl, Switch } from '@/components/ui/Field';
+import { Select, SegmentedControl, Switch } from '@/components/ui/Field';
 import type { Agent } from '@/lib/api/agents';
-import type { AgentDraft, AnalysisFieldDraft, ToolDraft } from '../useAgentConfig';
+import {
+  validMinutes,
+  validSeconds,
+  type AgentDraft,
+  type AnalysisFieldDraft,
+  type ToolDraft,
+} from '../useAgentConfig';
+import { BuyNumberModal } from './BuyNumberModal';
 
 const MAX_ANALYSIS_FIELDS = 10;
+const E164 = /^\+[1-9]\d{6,14}$/;
+/** Server defaults for the silence timers (src/voice-agent idle handling). */
+const DEFAULT_REMIND_SEC = 15;
+const DEFAULT_HANGUP_SEC = 60;
 
 const FIELD_TYPE_LABELS: Record<AnalysisFieldDraft['type'], string> = {
   text: 'Text',
-  boolean: 'Yes / No',
   number: 'Number',
+  boolean: 'Yes / No',
   choice: 'Choice',
 };
-
-/**
- * One row per custom post-call field. The description is what the analysis
- * model reads, so the hint asks for an instruction, not a label.
- */
-function AnalysisFieldsEditor({
-  rows,
-  onChange,
-}: {
-  rows: AnalysisFieldDraft[];
-  onChange: (rows: AnalysisFieldDraft[]) => void;
-}) {
-  const update = (i: number, patch: Partial<AnalysisFieldDraft>) =>
-    onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
-
-  return (
-    <div className="flex flex-col gap-3">
-      {rows.length === 0 && (
-        <p className="m-0 text-caption" style={{ color: 'var(--fg-muted)' }}>
-          No custom fields. Add one, e.g. <span className="font-mono">appointment_date</span> —
-          &ldquo;Date and time the caller booked, if any&rdquo;.
-        </p>
-      )}
-      {rows.map((row, i) => (
-        <div
-          key={i}
-          className="flex flex-col gap-2 pb-3"
-          style={{ borderBottom: '1px solid var(--line-hairline)' }}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <Input
-              aria-label={`Field ${i + 1} name`}
-              value={row.name}
-              onChange={(e) => update(i, { name: e.target.value })}
-              placeholder="field_name"
-              className="font-mono"
-              style={{ flex: '1 1 160px' }}
-              maxLength={40}
-            />
-            <Select
-              aria-label={`Field ${i + 1} type`}
-              value={row.type}
-              onChange={(e) => update(i, { type: e.target.value as AnalysisFieldDraft['type'] })}
-              style={{ width: 'auto', minWidth: 130 }}
-            >
-              {(Object.keys(FIELD_TYPE_LABELS) as AnalysisFieldDraft['type'][]).map((t) => (
-                <option key={t} value={t}>
-                  {FIELD_TYPE_LABELS[t]}
-                </option>
-              ))}
-            </Select>
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label={`Remove field ${row.name || i + 1}`}
-              onClick={() => onChange(rows.filter((_, j) => j !== i))}
-            >
-              <X size={16} strokeWidth={2} aria-hidden="true" />
-            </button>
-          </div>
-          <Input
-            aria-label={`Field ${i + 1} instruction`}
-            value={row.description}
-            onChange={(e) => update(i, { description: e.target.value })}
-            placeholder="What to extract, e.g. “Did the caller agree to a follow-up call?”"
-            maxLength={200}
-          />
-          {row.type === 'choice' && (
-            <Input
-              aria-label={`Field ${i + 1} options`}
-              value={row.options}
-              onChange={(e) => update(i, { options: e.target.value })}
-              placeholder="Options, comma-separated, e.g. Basic, Pro, Enterprise"
-            />
-          )}
-        </div>
-      ))}
-      <div>
-        <Button
-          variant="secondary"
-          size="sm"
-          disabled={rows.length >= MAX_ANALYSIS_FIELDS}
-          onClick={() =>
-            onChange([...rows, { name: '', description: '', type: 'text', options: '' }])
-          }
-        >
-          <Plus size={14} strokeWidth={2} aria-hidden="true" />
-          Add field
-        </Button>
-        {rows.length >= MAX_ANALYSIS_FIELDS && (
-          <span className="ml-2 text-caption" style={{ color: 'var(--fg-muted)' }}>
-            Up to {MAX_ANALYSIS_FIELDS} fields.
-          </span>
-        )}
-      </div>
-    </div>
-  );
-}
-import { BuyNumberModal } from './BuyNumberModal';
-
-const SENSITIVITY_OPTIONS: { value: string; label: string }[] = [
-  { value: '0.2', label: 'Resilient' },
-  { value: '', label: 'Default' },
-  { value: '0.6', label: 'Responsive' },
-  { value: '0.9', label: 'Aggressive' },
-];
 
 const RESPONSIVENESS_OPTIONS: { value: AgentDraft['responsiveness']; label: string }[] = [
   { value: 'patient', label: 'Patient' },
@@ -131,15 +35,36 @@ const RESPONSIVENESS_OPTIONS: { value: AgentDraft['responsiveness']; label: stri
 
 /** Mirrors the server's timing table (src/voice-agent/responsiveness.ts). */
 const RESPONSIVENESS_HINTS: Record<AgentDraft['responsiveness'], string> = {
-  patient:
-    'Waits longer before replying and never starts early. Good for callers who pause to think, or give numbers and addresses.',
+  patient: 'Waits longer before replying and never starts early. Good for callers who pause to think.',
   normal: 'Replies about a quarter-second after the caller stops. The default.',
-  snappy: 'Replies as soon as possible. Feels fastest, but may jump in when a caller pauses mid-sentence.',
+  snappy: 'Replies as soon as possible. Can cut off callers who pause mid-sentence.',
 };
 
+const SENSITIVITY_OPTIONS: { value: string; label: string; hint: string }[] = [
+  { value: '0.2', label: 'Resilient', hint: 'Keeps talking until there is a clear interruption.' },
+  { value: '', label: 'Default', hint: 'Balanced. Ignores short sounds like "mm-hm".' },
+  { value: '0.6', label: 'Responsive', hint: 'Stops quickly when the caller starts talking.' },
+  { value: '0.9', label: 'Aggressive', hint: 'Stops almost immediately at any sound.' },
+];
+
+const WEBHOOK_EVENTS = ['call.started', 'call.ended', 'call.analyzed'];
+
+const SECTIONS = [
+  ['phone', 'Phone number'],
+  ['conversation', 'Conversation'],
+  ['silence', 'Silence'],
+  ['safety', 'Safety and privacy'],
+  ['analysis', 'Post-call analysis'],
+  ['webhook', 'Webhook'],
+  ['developer', 'Developer'],
+] as const;
+type SectionId = (typeof SECTIONS)[number][0];
+
 /**
- * Internal identifiers, raw state inspection, and reserved capabilities. Kept
- * last and mostly collapsed — nothing here is needed on the common path.
+ * Agent settings outside the main build flow (design_handoff_yumi_agent_settings,
+ * screen 2): a sticky section nav on the left, and one setting per row with
+ * its label and description beside the control. Edits go into the page draft
+ * like every other tab and save with the header's Save button.
  */
 export function AdvancedTab({
   agent,
@@ -153,281 +78,325 @@ export function AdvancedTab({
   toolDrafts: Record<string, ToolDraft>;
 }) {
   const [showBuyModal, setShowBuyModal] = useState(false);
+  const { active, goTo, rootRef } = useSectionSpy();
 
-  const enabledTools = Object.entries(toolDrafts)
-    .filter(([, d]) => d.enabled)
-    .map(([name]) => name);
+  // ── Derived values and validation ──
+  const phoneInvalid = draft.phoneNumber.trim() !== '' && !E164.test(draft.phoneNumber.trim());
+  const maxInvalid = draft.maxCallMinutes.trim() !== '' && validMinutes(draft.maxCallMinutes) === null;
+  const remindVal = validSeconds(draft.idleReminderSeconds, 300);
+  const hangVal = validSeconds(draft.idleHangupSeconds, 1800);
+  const remind = remindVal ?? DEFAULT_REMIND_SEC;
+  const hang = hangVal ?? DEFAULT_HANGUP_SEC;
+  const remindInvalid = draft.idleReminderSeconds.trim() !== '' && remindVal === null;
+  const hangInvalid = draft.idleHangupSeconds.trim() !== '' && hangVal === null;
+  const hangOrderBad = remind > 0 && hang > 0 && hang <= remind;
+  const hookInvalid = draft.webhookUrl.trim() !== '' && !/^https:\/\/\S+/i.test(draft.webhookUrl.trim());
+  const sensitivity = SENSITIVITY_OPTIONS.find((o) => o.value === draft.interruptionSensitivity) ?? SENSITIVITY_OPTIONS[1];
+  const enabledTools = Object.entries(toolDrafts).filter(([, d]) => d.enabled);
 
   return (
     <>
-    {showBuyModal && (
-      <BuyNumberModal
-        onClose={() => setShowBuyModal(false)}
-        onPurchased={(phoneNumber) => {
-          setField('phoneNumber', phoneNumber);
-          setShowBuyModal(false);
-        }}
-      />
-    )}
-    <div className="flex flex-col gap-8">
-      <Section
-        title="Telephony"
-        description="Assign a Twilio number so inbound calls route directly to this agent."
-      >
-        <Panel>
-          <div className="flex flex-col gap-3">
-            <Field
-              label="Phone Number"
-              hint="E.164 format, e.g. +15551234567. Inbound calls to this number will start this agent."
+      {showBuyModal && (
+        <BuyNumberModal
+          onClose={() => setShowBuyModal(false)}
+          onPurchased={(phoneNumber) => {
+            setField('phoneNumber', phoneNumber);
+            setShowBuyModal(false);
+          }}
+        />
+      )}
+      <div className="adv" ref={rootRef}>
+        <nav className="adv-nav" aria-label="Advanced settings sections">
+          {SECTIONS.map(([id, label]) => (
+            <a
+              key={id}
+              href={`#adv-${id}`}
+              className="adv-nav__item"
+              aria-current={active === id ? 'true' : undefined}
+              onClick={(e) => {
+                e.preventDefault();
+                goTo(id);
+              }}
             >
-              <div className="flex gap-2">
-                <Input
-                  value={draft.phoneNumber}
-                  onChange={(e) => setField('phoneNumber', e.target.value)}
-                  placeholder="+15551234567"
-                  className="flex-1 font-mono"
-                />
-                <Button
-                  variant="secondary"
-                  className="flex-shrink-0"
-                  onClick={() => setShowBuyModal(true)}
-                >
-                  <ShoppingCart size={16} strokeWidth={2} aria-hidden="true" />
-                  Buy a number
-                </Button>
-              </div>
-            </Field>
-          </div>
-        </Panel>
-      </Section>
+              {label}
+            </a>
+          ))}
+        </nav>
 
-      <Section
-        title="Behavior policy"
-        description="Content guardrails, turn-taking and interruption behavior for this agent."
-      >
-        <Panel>
-          <div className="flex flex-col gap-4">
-            <Field
-              label="Responsiveness"
-              hint={RESPONSIVENESS_HINTS[draft.responsiveness]}
-            >
-              <SegmentedControl
-                label="Responsiveness"
-                value={draft.responsiveness}
-                options={RESPONSIVENESS_OPTIONS}
-                onChange={(v) => setField('responsiveness', v)}
-              />
-            </Field>
-
-            <Field
-              label="Interruption sensitivity"
-              hint="How readily the agent yields when the caller starts talking. Resilient waits for a clear interruption; Aggressive stops almost immediately."
-            >
-              <SegmentedControl
-                label="Interruption sensitivity"
-                value={draft.interruptionSensitivity}
-                options={SENSITIVITY_OPTIONS}
-                onChange={(v) => setField('interruptionSensitivity', v)}
-              />
-            </Field>
-
-            <Field
-              label="Max call length (minutes)"
-              hint="Calls end automatically after this long. Leave empty for the platform limit. Free calls on platform keys stay capped at their own shorter limit."
-            >
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={240}
-                step={1}
-                value={draft.maxCallMinutes}
-                onChange={(e) => setField('maxCallMinutes', e.target.value)}
-                placeholder="Platform limit"
-                className="max-w-[180px]"
-              />
-            </Field>
-
-            <Field
-              label="Disallowed topics"
-              hint="One per line. The agent will decline to discuss these and any response that mentions one is blocked before it's spoken."
-            >
-              <Textarea
-                value={draft.disallowedTopics}
-                onChange={(e) => setField('disallowedTopics', e.target.value)}
-                rows={4}
-                placeholder="competitor pricing&#10;medical advice&#10;legal advice"
-              />
-            </Field>
-
-            <div
-              className="flex items-start justify-between gap-4 pt-4"
-              style={{ borderTop: '1px solid var(--line-hairline)' }}
-            >
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
-                  Mature content (18+)
-                </span>
-                <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
-                  Allows flirting, romance and sensual conversation with adult callers. Anything
-                  involving minors, non-consent or real people is always blocked, and the call
-                  switches back to friendly-only if the caller says they are under 18. Only enable
-                  this if your callers are verified adults, and check that your LLM
-                  provider&apos;s terms allow adult content — models that don&apos;t will still decline.
-                </p>
-              </div>
-              <Switch
-                checked={draft.matureContent}
-                onChange={(v) => setField('matureContent', v)}
-                label="Mature content (18+)"
-              />
-            </div>
-
-            <div
-              className="flex items-start justify-between gap-4 pt-4"
-              style={{ borderTop: '1px solid var(--line-hairline)' }}
-            >
-              <div className="flex min-w-0 flex-col gap-1">
-                <span className="text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
-                  Record calls
-                </span>
-                <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
-                  Saves each call&apos;s audio for playback on its call page. Turn off when callers
-                  share sensitive details or your consent rules don&apos;t allow recording. The
-                  transcript and analysis are still kept.
-                </p>
-              </div>
-              <Switch
-                checked={draft.recordingEnabled}
-                onChange={(v) => setField('recordingEnabled', v)}
-                label="Record calls"
-              />
-            </div>
-          </div>
-        </Panel>
-      </Section>
-
-      <Section
-        title="Silence handling"
-        description="What the agent does when the caller goes quiet. Leave a field empty for the default; enter 0 to turn that step off."
-      >
-        <Panel>
-          <div className="flex flex-col gap-4">
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field
-                label="Remind after (seconds)"
-                hint="Quiet time before the agent checks in, once. Default 15."
-              >
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={300}
-                  step={1}
-                  value={draft.idleReminderSeconds}
-                  onChange={(e) => setField('idleReminderSeconds', e.target.value)}
-                  placeholder="15"
-                />
-              </Field>
-              <Field
-                label="Hang up after (seconds)"
-                hint="Time since the caller last spoke before the call ends. Default 60."
-              >
-                <Input
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={1800}
-                  step={1}
-                  value={draft.idleHangupSeconds}
-                  onChange={(e) => setField('idleHangupSeconds', e.target.value)}
-                  placeholder="60"
-                />
-              </Field>
-            </div>
-            <Field
-              label="Reminder line"
-              hint="Write it in the agent's language. Empty uses a built-in line (English or Hindi)."
-            >
-              <Input
-                value={draft.idleReminderText}
-                onChange={(e) => setField('idleReminderText', e.target.value)}
-                placeholder="Are you still there?"
-                maxLength={200}
-              />
-            </Field>
-            <Field label="Goodbye line" hint="Said just before an idle hang-up.">
-              <Input
-                value={draft.idleHangupText}
-                onChange={(e) => setField('idleHangupText', e.target.value)}
-                placeholder="It seems you've stepped away, so I'll end the call now. Goodbye!"
-                maxLength={300}
-              />
-            </Field>
-          </div>
-        </Panel>
-      </Section>
-
-      <Section
-        title="Post-call analysis"
-        description="Fields extracted from every call, alongside the summary and sentiment. They appear on each call's page."
-      >
-        <Panel>
-          <AnalysisFieldsEditor
-            rows={draft.analysisFields}
-            onChange={(rows) => setField('analysisFields', rows)}
-          />
-        </Panel>
-      </Section>
-
-      <Section
-        title="Webhook"
-        description="We POST call.started, call.ended and call.analyzed (summary, sentiment, your fields and the transcript) to this URL."
-      >
-        <Panel>
-          <div className="flex flex-col gap-4">
-            <Field
-              label="Endpoint URL"
-              hint="HTTPS only. Leave empty to turn webhooks off. Failed deliveries are retried twice."
-            >
-              <Input
-                type="url"
-                value={draft.webhookUrl}
-                onChange={(e) => setField('webhookUrl', e.target.value)}
-                placeholder="https://example.com/webhooks/yumi"
-                className="font-mono"
-              />
-            </Field>
-            {agent.webhookSecret ? (
-              <Field
-                label="Signing secret"
-                hint={
-                  draft.rotateWebhookSecret
-                    ? 'A new secret will be issued when you save. The current one stops working then.'
-                    : 'Verify the X-Yumi-Signature header with this secret (see below).'
-                }
-              >
-                <div className="flex flex-wrap items-center gap-2">
-                  <WebhookSecret value={agent.webhookSecret} />
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={draft.rotateWebhookSecret}
-                    onClick={() => setField('rotateWebhookSecret', true)}
-                  >
-                    Rotate
+        <div className="adv-main">
+          {/* ── Phone number ── */}
+          <AdvSection id="phone" title="Phone number" description="Inbound calls to this number start this agent.">
+            <SettingRow label="Twilio number" description="E.164 format" htmlFor="adv-phone-input">
+              <div className="flex flex-col gap-1.5">
+                <div className="flex gap-2">
+                  <input
+                    id="adv-phone-input"
+                    className="input min-w-0 flex-1 font-mono"
+                    value={draft.phoneNumber}
+                    placeholder="+15551234567"
+                    aria-invalid={phoneInvalid || undefined}
+                    onChange={(e) => setField('phoneNumber', e.target.value)}
+                  />
+                  <Button variant="secondary" size="sm" className="flex-shrink-0 whitespace-nowrap" onClick={() => setShowBuyModal(true)}>
+                    <ShoppingCart size={14} strokeWidth={2} aria-hidden="true" />
+                    Buy a number
                   </Button>
                 </div>
-              </Field>
-            ) : (
-              draft.webhookUrl.trim() && (
-                <p className="m-0 text-caption" style={{ color: 'var(--fg-muted)' }}>
-                  A signing secret is issued when you save.
-                </p>
-              )
+                {phoneInvalid && <span className="cf-error">Start with + and the country code, digits only.</span>}
+              </div>
+            </SettingRow>
+          </AdvSection>
+
+          {/* ── Conversation ── */}
+          <AdvSection id="conversation" title="Conversation" description="Turn-taking and call length.">
+            <SettingRow label="Responsiveness" description="How long the agent waits after the caller stops.">
+              <div className="flex flex-col items-start gap-1.5">
+                <SegmentedControl
+                  label="Responsiveness"
+                  value={draft.responsiveness}
+                  options={RESPONSIVENESS_OPTIONS}
+                  onChange={(v) => setField('responsiveness', v)}
+                />
+                <span className="cf-hint">{RESPONSIVENESS_HINTS[draft.responsiveness]}</span>
+              </div>
+            </SettingRow>
+            <SettingRow label="Interruptions" description="How readily the agent stops when the caller talks over it.">
+              <div className="flex flex-col items-start gap-1.5">
+                <SegmentedControl
+                  label="Interruptions"
+                  value={sensitivity.value}
+                  options={SENSITIVITY_OPTIONS}
+                  onChange={(v) => setField('interruptionSensitivity', v)}
+                />
+                <span className="cf-hint">{sensitivity.hint}</span>
+              </div>
+            </SettingRow>
+            <SettingRow
+              label="Max call length"
+              description="Leave empty for the platform limit. Free calls on platform keys keep their shorter cap."
+              htmlFor="adv-max-len"
+            >
+              <div className="flex flex-col gap-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="cf-suffix" data-invalid={maxInvalid || undefined}>
+                    <input
+                      id="adv-max-len"
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={240}
+                      step={1}
+                      value={draft.maxCallMinutes}
+                      placeholder="—"
+                      onChange={(e) => setField('maxCallMinutes', e.target.value)}
+                    />
+                    <span>min</span>
+                  </span>
+                  <span className="cf-hint">
+                    {validMinutes(draft.maxCallMinutes) ? `Calls end after ${validMinutes(draft.maxCallMinutes)} min` : 'Platform limit'}
+                  </span>
+                </div>
+                {maxInvalid && <span className="cf-error">Whole minutes from 1 to 240.</span>}
+              </div>
+            </SettingRow>
+          </AdvSection>
+
+          {/* ── Silence ── */}
+          <AdvSection
+            id="silence"
+            title="Silence"
+            description="What the agent does when the caller goes quiet. Set a step to 0 to turn it off."
+          >
+            <div className="adv-row adv-row--stack">
+              <SilenceTimeline remind={remind} hang={hang} />
+              <div className="adv-silence">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="adv-remind" className="flex items-center gap-2 text-[13px] font-medium">
+                      <span className="adv-marker" aria-hidden="true" />
+                      Check in after
+                    </label>
+                    <span className="cf-suffix cf-suffix--sm" data-invalid={remindInvalid || undefined}>
+                      <input
+                        id="adv-remind"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={300}
+                        value={draft.idleReminderSeconds}
+                        placeholder={String(DEFAULT_REMIND_SEC)}
+                        onChange={(e) => setField('idleReminderSeconds', e.target.value)}
+                      />
+                      <span>sec</span>
+                    </span>
+                  </div>
+                  <input
+                    className="input"
+                    value={draft.idleReminderText}
+                    placeholder="Are you still there?"
+                    maxLength={200}
+                    aria-label="Check-in line"
+                    onChange={(e) => setField('idleReminderText', e.target.value)}
+                  />
+                  <span className={remindInvalid ? 'cf-error' : 'cf-hint'}>
+                    {remindInvalid
+                      ? 'Whole seconds from 0 to 300.'
+                      : 'Said once. Empty uses a built-in line (English or Hindi).'}
+                  </span>
+                </div>
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <label htmlFor="adv-hang" className="flex items-center gap-2 text-[13px] font-medium">
+                      <span className="adv-marker" data-filled aria-hidden="true" />
+                      Hang up after
+                    </label>
+                    <span className="cf-suffix cf-suffix--sm" data-invalid={hangInvalid || hangOrderBad || undefined}>
+                      <input
+                        id="adv-hang"
+                        type="number"
+                        inputMode="numeric"
+                        min={0}
+                        max={1800}
+                        value={draft.idleHangupSeconds}
+                        placeholder={String(DEFAULT_HANGUP_SEC)}
+                        onChange={(e) => setField('idleHangupSeconds', e.target.value)}
+                      />
+                      <span>sec</span>
+                    </span>
+                  </div>
+                  <input
+                    className="input"
+                    value={draft.idleHangupText}
+                    placeholder="It seems you've stepped away, so I'll end the call now. Goodbye!"
+                    maxLength={300}
+                    aria-label="Goodbye line"
+                    onChange={(e) => setField('idleHangupText', e.target.value)}
+                  />
+                  <span className={hangInvalid || hangOrderBad ? 'cf-error' : 'cf-hint'}>
+                    {hangInvalid
+                      ? 'Whole seconds from 0 to 1800.'
+                      : hangOrderBad
+                        ? 'Hang-up should come after the check-in.'
+                        : 'Said just before the agent hangs up.'}
+                  </span>
+                </div>
+              </div>
+            </div>
+          </AdvSection>
+
+          {/* ── Safety and privacy ── */}
+          <AdvSection id="safety" title="Safety and privacy" description="Content guardrails and recording.">
+            <SettingRow
+              label="Disallowed topics"
+              description="The agent declines these, and any reply that mentions one is blocked before it's spoken."
+            >
+              <TagInput
+                label="Disallowed topics"
+                value={draft.disallowedTopics.split('\n').map((t) => t.trim()).filter(Boolean)}
+                onChange={(tags) => setField('disallowedTopics', tags.join('\n'))}
+              />
+            </SettingRow>
+            <ToggleRow
+              label="Record calls"
+              description="Saves audio for playback on each call's page. Transcripts and analysis are kept either way."
+              checked={draft.recordingEnabled}
+              onChange={(v) => setField('recordingEnabled', v)}
+            />
+            <MatureRow checked={draft.matureContent} onChange={(v) => setField('matureContent', v)} />
+          </AdvSection>
+
+          {/* ── Post-call analysis ── */}
+          <AdvSection
+            id="analysis"
+            title="Post-call analysis"
+            description="Extra fields pulled from every call, shown next to the summary and sentiment."
+            action={
+              <Button
+                variant="secondary"
+                size="sm"
+                className="whitespace-nowrap"
+                disabled={draft.analysisFields.length >= MAX_ANALYSIS_FIELDS}
+                onClick={() =>
+                  setField('analysisFields', [
+                    ...draft.analysisFields,
+                    { name: '', description: '', type: 'text', options: '' },
+                  ])
+                }
+              >
+                <Plus size={14} strokeWidth={2} aria-hidden="true" />
+                Add field
+              </Button>
+            }
+          >
+            <AnalysisFields rows={draft.analysisFields} onChange={(rows) => setField('analysisFields', rows)} />
+          </AdvSection>
+
+          {/* ── Webhook ── */}
+          <AdvSection
+            id="webhook"
+            title="Webhook"
+            description="We POST call events to this URL. Failed deliveries are retried twice."
+          >
+            <SettingRow
+              label="Endpoint URL"
+              description="HTTPS only. Leave empty to turn webhooks off."
+              htmlFor="adv-hook"
+            >
+              <div className="flex flex-col gap-1.5">
+                <input
+                  id="adv-hook"
+                  type="url"
+                  className="input font-mono"
+                  value={draft.webhookUrl}
+                  placeholder="https://example.com/webhooks/yumi"
+                  aria-invalid={hookInvalid || undefined}
+                  onChange={(e) => setField('webhookUrl', e.target.value)}
+                />
+                {hookInvalid && <span className="cf-error">Must start with https://</span>}
+              </div>
+            </SettingRow>
+            <SettingRow
+              label="Events"
+              description="call.analyzed includes summary, sentiment, your fields and the transcript."
+            >
+              <div className="flex flex-wrap gap-1.5">
+                {WEBHOOK_EVENTS.map((e) => (
+                  <span key={e} className="adv-chip">
+                    {e}
+                  </span>
+                ))}
+              </div>
+            </SettingRow>
+            {(agent.webhookSecret || draft.webhookUrl.trim()) && (
+              <SettingRow
+                label="Signing secret"
+                description={
+                  !agent.webhookSecret
+                    ? 'Issued when you save.'
+                    : draft.rotateWebhookSecret
+                      ? 'A new secret is issued when you save. The current one stops working then.'
+                      : 'Verify the X-Yumi-Signature header with this secret.'
+                }
+              >
+                {agent.webhookSecret ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <WebhookSecret value={agent.webhookSecret} />
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={draft.rotateWebhookSecret}
+                      onClick={() => setField('rotateWebhookSecret', true)}
+                    >
+                      Rotate
+                    </Button>
+                  </div>
+                ) : (
+                  <span className="cf-hint">No secret yet.</span>
+                )}
+              </SettingRow>
             )}
-            <Collapsible title="Verifying a webhook" description="Payload shape and signature check">
-              <pre className="code-block">
+            <Disclosure title="Verifying a webhook" description="Payload shape and signature check">
+              <pre className="adv-code">
 {`POST <your URL>
 X-Yumi-Event: call.ended
 X-Yumi-Signature: t=1700000000,v1=<hex HMAC-SHA256>
@@ -442,104 +411,412 @@ const mac = crypto.createHmac('sha256', SECRET)
 const ok = crypto.timingSafeEqual(Buffer.from(mac), Buffer.from(v1))
   && Math.abs(Date.now() / 1000 - Number(t)) < 300;`}
               </pre>
-            </Collapsible>
-          </div>
-        </Panel>
-      </Section>
+            </Disclosure>
+          </AdvSection>
 
-      <Section title="Identifiers" description="Use these when calling the API directly.">
-        <Panel>
-          <DataRow label="Agent ID" mono>
-            <CopyableValue value={agent.agentId} />
-          </DataRow>
-          <div style={{ borderTop: '1px solid var(--line-hairline)' }}>
-            <DataRow label="Created" >
-              {new Date(agent.createdAt).toLocaleString()}
-            </DataRow>
-          </div>
-          <div style={{ borderTop: '1px solid var(--line-hairline)' }}>
-            <DataRow label="Last updated">
-              {new Date(agent.updatedAt).toLocaleString()}
-            </DataRow>
-          </div>
-        </Panel>
-      </Section>
-
-      <Section title="Start a session via API" description="Equivalent request for the current configuration.">
-        <Panel>
-          <pre className="code-block">
-{`POST /session/start
-{
-  "agentConfig": { "agentId": "${agent.agentId}" }
-}`}
-          </pre>
-        </Panel>
-      </Section>
-
-      <Collapsible
-        title="Resolved tool assignments"
-        description={`${enabledTools.length} enabled — the exact payload sent on save`}
-      >
-        {enabledTools.length === 0 ? (
-          <p className="text-caption" style={{ color: 'var(--fg-muted)' }}>
-            No tools enabled. The agent will rely entirely on its prompt.
-          </p>
-        ) : (
-          <pre className="code-block max-h-[320px]">
-            {JSON.stringify(
-              enabledTools.map((name) => ({
-                toolName: name,
-                enabled: true,
-                config: toolDrafts[name]?.config ?? {},
-              })),
-              null,
-              2,
-            )}
-          </pre>
-        )}
-      </Collapsible>
-
-      <Section title="Reserved" description="Planned capabilities that will live in this tab.">
-        <div className="flex flex-col gap-3">
-          <ReservedRow
-            icon={BarChart3}
-            title="Evaluations"
-            body="Scored test suites that replay recorded conversations against a new prompt before you ship it."
-          />
+          {/* ── Developer ── */}
+          <AdvSection id="developer" title="Developer" description="For calling the API directly.">
+            <dl className="adv-kv">
+              <div>
+                <dt>Agent ID</dt>
+                <dd className="flex items-center gap-2">
+                  <span className="font-mono">{agent.agentId}</span>
+                  <CopyButton text={agent.agentId} label="Copy agent ID" />
+                </dd>
+              </div>
+              <div>
+                <dt>Created</dt>
+                <dd className="font-mono text-[12px]">{new Date(agent.createdAt).toLocaleString()}</dd>
+              </div>
+              <div>
+                <dt>Last updated</dt>
+                <dd className="font-mono text-[12px]">{new Date(agent.updatedAt).toLocaleString()}</dd>
+              </div>
+            </dl>
+            <SessionRequest agentId={agent.agentId} />
+            <Disclosure
+              title="Resolved tool assignments"
+              description={`${enabledTools.length} enabled. The exact payload sent on save.`}
+            >
+              {enabledTools.length === 0 ? (
+                <p className="cf-hint m-0 pb-3">No tools enabled. The agent relies entirely on its prompt.</p>
+              ) : (
+                <pre className="adv-code max-h-[320px]">
+                  {JSON.stringify(
+                    enabledTools.map(([toolName, d]) => ({ toolName, enabled: true, config: d.config ?? {} })),
+                    null,
+                    2,
+                  )}
+                </pre>
+              )}
+            </Disclosure>
+          </AdvSection>
         </div>
-      </Section>
-    </div>
+      </div>
     </>
   );
 }
 
-function ReservedRow({
-  icon: Icon,
+/**
+ * Which section is in view, for the sticky nav. Scrolls with the shell's
+ * <main> (the page's scroll container), offset by the sticky agent header.
+ */
+function useSectionSpy() {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<SectionId>(SECTIONS[0][0]);
+
+  const headerOffset = () => {
+    const head = document.querySelector<HTMLElement>('.agent-head');
+    return (head?.offsetHeight ?? 110) + 24;
+  };
+
+  useEffect(() => {
+    const scroller = rootRef.current?.closest('main');
+    if (!scroller) return;
+    const onScroll = () => {
+      const line = scroller.getBoundingClientRect().top + headerOffset() + 16;
+      let current: SectionId = SECTIONS[0][0];
+      for (const [id] of SECTIONS) {
+        const el = document.getElementById(`adv-${id}`);
+        if (el && el.getBoundingClientRect().top <= line) current = id;
+      }
+      // At the very bottom the last sections can't reach the line.
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
+        current = SECTIONS[SECTIONS.length - 1][0];
+      }
+      setActive(current);
+    };
+    onScroll();
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+    return () => scroller.removeEventListener('scroll', onScroll);
+  }, []);
+
+  const goTo = (id: SectionId) => {
+    const scroller = rootRef.current?.closest('main');
+    const el = document.getElementById(`adv-${id}`);
+    if (!scroller || !el) return;
+    // The sticky header sits in the flow: when this scroll condenses it, the
+    // header gets shorter AND the content moves up by the same amount, so
+    // subtracting its current (full) height lands the heading just below the
+    // condensed header.
+    const top = el.getBoundingClientRect().top - scroller.getBoundingClientRect().top + scroller.scrollTop;
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    scroller.scrollTo({ top: Math.max(0, top - headerOffset()), behavior: reduce ? 'auto' : 'smooth' });
+    setActive(id);
+  };
+
+  return { active, goTo, rootRef };
+}
+
+function AdvSection({
+  id,
   title,
-  body,
+  description,
+  action,
+  children,
 }: {
-  icon: React.ElementType;
+  id: SectionId;
   title: string;
-  body: string;
+  description: string;
+  action?: React.ReactNode;
+  children: React.ReactNode;
 }) {
   return (
-    <div className="card flex items-start gap-3">
-      <Icon
-        size={16}
-        strokeWidth={1.8}
-        aria-hidden="true"
-        className="mt-px flex-shrink-0"
-        style={{ color: 'var(--fg-muted)' }}
-      />
-      <div className="flex min-w-0 flex-col gap-1">
-        <span className="text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
-          {title}
+    <section id={`adv-${id}`} className="adv-section" aria-labelledby={`adv-${id}-title`}>
+      <div className="flex items-end justify-between gap-4">
+        <div className="flex flex-col gap-1">
+          <h2 id={`adv-${id}-title`} className="adv-section__title">
+            {title}
+          </h2>
+          <p className="adv-section__desc">{description}</p>
+        </div>
+        {action}
+      </div>
+      <div className="adv-section__body">{children}</div>
+    </section>
+  );
+}
+
+/** Label + description on the left, control on the right; stacks when narrow. */
+function SettingRow({
+  label,
+  description,
+  htmlFor,
+  children,
+}: {
+  label: string;
+  description?: string;
+  htmlFor?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="adv-row">
+      <div className="flex flex-col gap-0.5">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="adv-row__label">
+            {label}
+          </label>
+        ) : (
+          <span className="adv-row__label">{label}</span>
+        )}
+        {description && <span className="cf-hint">{description}</span>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  );
+}
+
+function ToggleRow({
+  label,
+  description,
+  checked,
+  onChange,
+}: {
+  label: string;
+  description: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <div className="adv-row adv-row--toggle">
+      <div className="flex flex-col gap-1">
+        <span className="adv-row__label">{label}</span>
+        <span className="cf-hint">{description}</span>
+      </div>
+      <Switch checked={checked} onChange={onChange} label={label} />
+    </div>
+  );
+}
+
+/** The 18+ switch; its rules open by themselves when it's turned on. */
+function MatureRow({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  const [rulesOpen, setRulesOpen] = useState(false);
+  return (
+    <div className="adv-row adv-row--toggle">
+      <div className="flex flex-col gap-1">
+        <span className="adv-row__label flex items-center gap-2">
+          Mature content <span className="adv-badge">18+</span>
         </span>
-        <p className="text-caption leading-body" style={{ color: 'var(--fg-muted)' }}>
-          {body}
-        </p>
+        <span className="cf-hint">Allows flirting, romance and sensual conversation with verified adult callers.</span>
+        <button
+          type="button"
+          className="cf-link self-start"
+          aria-expanded={rulesOpen}
+          onClick={() => setRulesOpen((v) => !v)}
+        >
+          {rulesOpen ? 'Hide rules' : 'What stays blocked'}
+        </button>
+        {rulesOpen && (
+          <ul className="adv-rules">
+            <li>Anything involving minors, non-consent or real people is always blocked.</li>
+            <li>If a caller says they&apos;re under 18, the call switches back to friendly-only.</li>
+            <li>Check that your LLM provider&apos;s terms allow adult content. Models that don&apos;t will still decline.</li>
+          </ul>
+        )}
+      </div>
+      <Switch
+        checked={checked}
+        onChange={(v) => {
+          onChange(v);
+          if (v) setRulesOpen(true);
+        }}
+        label="Mature content (18+)"
+      />
+    </div>
+  );
+}
+
+/** Check-in (ring) and hang-up (dot) on one timeline; the scale grows with the values. */
+function SilenceTimeline({ remind, hang }: { remind: number; hang: number }) {
+  const max = Math.max(60, remind, hang) * 1.1;
+  const pct = (s: number) => `${(s / max) * 100}%`;
+  return (
+    <div className="flex flex-col gap-2" aria-hidden="true">
+      <div className="adv-timeline">
+        {remind > 0 && <span className="adv-timeline__mark" style={{ left: pct(remind) }} />}
+        {hang > 0 && <span className="adv-timeline__mark" data-filled style={{ left: pct(hang) }} />}
+      </div>
+      <div className="flex justify-between font-mono text-[11px]" style={{ color: 'var(--faint)' }}>
+        <span>caller stops</span>
+        <span>{Math.round(max)}s</span>
       </div>
     </div>
+  );
+}
+
+/** Enter or comma adds a tag, Backspace on an empty input removes the last. */
+function TagInput({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string[];
+  onChange: (tags: string[]) => void;
+}) {
+  const [draft, setDraft] = useState('');
+  const commit = () => {
+    const t = draft.trim();
+    if (t && !value.includes(t)) onChange([...value, t]);
+    setDraft('');
+  };
+  return (
+    <div className="adv-tags" onClick={(e) => (e.currentTarget.querySelector('input') as HTMLInputElement | null)?.focus()}>
+      {value.map((t, i) => (
+        <span key={t} className="adv-tag">
+          {t}
+          <button type="button" aria-label={`Remove ${t}`} onClick={() => onChange(value.filter((_, j) => j !== i))}>
+            <X size={12} strokeWidth={2} aria-hidden="true" />
+          </button>
+        </span>
+      ))}
+      <input
+        value={draft}
+        aria-label={label}
+        placeholder={value.length ? 'Add topic…' : 'Type a topic and press Enter'}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ',') && draft.trim()) {
+            e.preventDefault();
+            commit();
+          } else if (e.key === 'Backspace' && !draft && value.length) {
+            onChange(value.slice(0, -1));
+          }
+        }}
+      />
+    </div>
+  );
+}
+
+function AnalysisFields({
+  rows,
+  onChange,
+}: {
+  rows: AnalysisFieldDraft[];
+  onChange: (rows: AnalysisFieldDraft[]) => void;
+}) {
+  const update = (i: number, patch: Partial<AnalysisFieldDraft>) =>
+    onChange(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+
+  if (rows.length === 0) {
+    return (
+      <div className="adv-empty">
+        No custom fields yet. For example, <code className="cf-code">appointment_date</code> with the instruction
+        &ldquo;Date and time the caller booked, if any&rdquo;.
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-2 pt-3">
+      {rows.map((row, i) => (
+        <div key={i} className="flex flex-col gap-1.5">
+          <div className="adv-field">
+            <input
+              className="input cf-input-sm font-mono"
+              aria-label={`Field ${i + 1} name`}
+              value={row.name}
+              placeholder="appointment_date"
+              maxLength={40}
+              onChange={(e) => update(i, { name: e.target.value })}
+            />
+            <Select
+              aria-label={`Field ${i + 1} type`}
+              value={row.type}
+              onChange={(e) => update(i, { type: e.target.value as AnalysisFieldDraft['type'] })}
+            >
+              {(Object.keys(FIELD_TYPE_LABELS) as AnalysisFieldDraft['type'][]).map((t) => (
+                <option key={t} value={t}>
+                  {FIELD_TYPE_LABELS[t]}
+                </option>
+              ))}
+            </Select>
+            <input
+              className="input cf-input-sm"
+              aria-label={`Field ${i + 1} instruction`}
+              value={row.description}
+              placeholder="Date and time the caller booked, if any"
+              maxLength={200}
+              onChange={(e) => update(i, { description: e.target.value })}
+            />
+            <button
+              type="button"
+              className="cf-x"
+              aria-label={`Remove field ${row.name || i + 1}`}
+              onClick={() => onChange(rows.filter((_, j) => j !== i))}
+            >
+              <X size={15} strokeWidth={2} aria-hidden="true" />
+            </button>
+          </div>
+          {row.type === 'choice' && (
+            <input
+              className="input cf-input-sm adv-field__options"
+              aria-label={`Field ${i + 1} options`}
+              value={row.options}
+              placeholder="Options, comma-separated, e.g. Basic, Pro, Enterprise"
+              onChange={(e) => update(i, { options: e.target.value })}
+            />
+          )}
+        </div>
+      ))}
+      {rows.length >= MAX_ANALYSIS_FIELDS && <span className="cf-hint">Up to {MAX_ANALYSIS_FIELDS} fields.</span>}
+    </div>
+  );
+}
+
+/** A row that reveals detail beneath it. */
+function Disclosure({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="adv-disclosure">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        <span className="flex flex-col gap-0.5 text-left">
+          <span className="adv-row__label">{title}</span>
+          <span className="cf-hint">{description}</span>
+        </span>
+        <span className="cf-hint">{open ? 'Hide' : 'Show'}</span>
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
+function SessionRequest({ agentId }: { agentId: string }) {
+  const code = `POST /session/start\n${JSON.stringify({ agentConfig: { agentId } }, null, 2)}`;
+  return (
+    <div className="adv-codecard">
+      <div className="adv-codecard__head">
+        <span>Start a session · equivalent request</span>
+        <CopyButton text={code} label="Copy request" />
+      </div>
+      <pre className="adv-code adv-code--flush">{code}</pre>
+    </div>
+  );
+}
+
+function CopyButton({ text, label }: { text: string; label: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1200);
+    } catch {
+      /* Clipboard blocked: the text stays selectable. */
+    }
+  };
+  return (
+    <button type="button" className="cf-mapbtn" aria-label={copied ? 'Copied' : label} onClick={() => void copy()}>
+      {copied ? 'Copied' : 'Copy'}
+    </button>
   );
 }
 
@@ -561,7 +838,7 @@ function WebhookSecret({ value }: { value: string }) {
 
   return (
     <span className="flex min-w-0 items-center gap-1">
-      <code className="truncate font-mono text-caption" style={{ color: 'var(--fg-ink)' }}>
+      <code className="truncate font-mono text-[12px]" style={{ color: 'var(--tx)' }}>
         {shown ? value : masked}
       </code>
       <Button variant="ghost" size="sm" onClick={() => setShown((s) => !s)} aria-pressed={shown}>
@@ -572,43 +849,5 @@ function WebhookSecret({ value }: { value: string }) {
         {copied ? 'Copied' : 'Copy'}
       </Button>
     </span>
-  );
-}
-
-function CopyableValue({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1600);
-    } catch {
-      // Clipboard blocked (insecure context or denied permission) — leave the
-      // value selectable so it can still be copied manually.
-    }
-  };
-
-  return (
-    <button
-      type="button"
-      onClick={() => void copy()}
-      className="group focus-inset inline-flex max-w-full cursor-pointer items-center gap-2 rounded-xs transition-colors duration-[var(--duration-hover)] hover:text-[var(--fg-ink-hover)]"
-      style={{ color: 'var(--fg-ink)' }}
-      aria-label={copied ? 'Copied' : `Copy ${value}`}
-    >
-      <span className="truncate font-mono">{value}</span>
-      {copied ? (
-        <Check size={14} strokeWidth={2.2} aria-hidden="true" style={{ color: 'var(--status-success)' }} />
-      ) : (
-        <Copy
-          size={14}
-          strokeWidth={2}
-          aria-hidden="true"
-          className="opacity-0 transition-opacity duration-[var(--duration-hover)] group-hover:opacity-100 group-focus-visible:opacity-100"
-          style={{ color: 'var(--fg-muted)' }}
-        />
-      )}
-    </button>
   );
 }
