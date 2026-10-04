@@ -7,6 +7,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/Field';
 import type { AgentDraft } from '../useAgentConfig';
 import {
   fetchCartesiaVoices,
+  fetchGroqModels,
   fetchOpenRouterFreeModels,
   previewVoice,
   type OpenRouterFreeModel,
@@ -534,6 +535,13 @@ function SettingsPanel({
               value={draft.llmModel}
               onChange={(v) => setField('llmModel', v)}
             />
+          ) : stage === 'llm' && provider?.id === 'groq' ? (
+            <GroqModelField
+              provider={provider}
+              hasOwnKey={Boolean(keys?.[provider.keyProvider ?? provider.id]?.configured)}
+              value={draft.llmModel}
+              onChange={(v) => setField('llmModel', v)}
+            />
           ) : stage === 'llm' && (provider?.models.length ?? 0) > 1 ? (
             <LlmModelField
               provider={provider!}
@@ -621,32 +629,68 @@ function LlmModelField({
   hasOwnKey,
   value,
   onChange,
+  available,
 }: {
   provider: ProviderView;
   hasOwnKey: boolean;
   value: string;
   onChange: (value: string) => void;
+  /** Model ids the key can run (Groq); unset = no per-key check. */
+  available?: string[];
 }) {
   const effective = provider.models.find((m) => m.id === value) ?? provider.models[0];
   const premiumWithoutKey = Boolean(effective?.ownKeyOnly) && !hasOwnKey;
+  const isAvailable = (id: string) => !available || available.includes(id);
   return (
     <Field
       label="Model"
       hint={
-        premiumWithoutKey
-          ? `${effective.label.split(' — ')[0]} needs your own ${provider.label} key — free minutes only cover the faster models.`
-          : 'Smaller models answer faster and cost less; larger ones follow complex prompts better.'
+        effective && !isAvailable(effective.id)
+          ? `Your ${provider.label} key can't use ${effective.label.split(' — ')[0]}, so calls would fail. Pick another model.`
+          : premiumWithoutKey
+            ? `${effective.label.split(' — ')[0]} needs your own ${provider.label} key — free minutes only cover the faster models.`
+            : 'Smaller models answer faster and cost less; larger ones follow complex prompts better.'
       }
     >
       <Select value={effective?.id ?? ''} onChange={(e) => onChange(e.target.value)}>
         {provider.models.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.ownKeyOnly && !hasOwnKey ? `${m.label} · needs your key` : m.label}
+          <option key={m.id} value={m.id} disabled={!isAvailable(m.id) && m.id !== effective?.id}>
+            {!isAvailable(m.id)
+              ? `${m.label.split(' — ')[0]} · not available on your key`
+              : m.ownKeyOnly && !hasOwnKey
+                ? `${m.label} · needs your key`
+                : m.label}
           </option>
         ))}
       </Select>
     </Field>
   );
+}
+
+/**
+ * Groq's model access differs per key (Llama needs sales approval now), so the
+ * picker asks which models this account's key can run and greys out the rest.
+ * Until it knows, or if it can't tell, every model stays selectable.
+ */
+function GroqModelField(props: {
+  provider: ProviderView;
+  hasOwnKey: boolean;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const [available, setAvailable] = useState<string[] | undefined>();
+  useEffect(() => {
+    let cancelled = false;
+    fetchGroqModels()
+      .then((res) => {
+        if (!cancelled && res.available) setAvailable(res.available);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [props.hasOwnKey]);
+  return <LlmModelField {...props} available={available} />;
 }
 
 /**

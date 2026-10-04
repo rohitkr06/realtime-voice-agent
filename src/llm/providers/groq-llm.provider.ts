@@ -1,7 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { OpenAiLlmProvider } from './openai-llm.provider';
 
-export const GROQ_DEFAULT_MODEL = 'llama-3.3-70b-versatile';
+/**
+ * GPT-OSS 20B: publicly priced, so open to every Groq account. Llama 3.x is
+ * "contact sales" now and returns model_not_found for ordinary keys.
+ */
+export const GROQ_DEFAULT_MODEL = 'openai/gpt-oss-20b';
 
 /**
  * Groq: OpenAI Chat Completions on LPU hardware, hundreds of tokens/s, which

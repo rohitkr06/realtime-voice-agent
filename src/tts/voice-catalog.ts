@@ -535,12 +535,14 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     streaming: true,
     keyProvider: 'groq',
     // https://console.groq.com/docs/models — every Groq model supports tools.
+    // Which ones a key can run varies (Llama needs sales access now), so the
+    // Voice tab marks the rest via GET voice-catalog/groq/models.
     models: [
-      llmModelEntry(GROQ_DEFAULT_MODEL, 'Llama 3.3 70B — reliable tools, fast'),
-      llmModelEntry('llama-3.1-8b-instant', 'Llama 3.1 8B — fastest, simple agents'),
-      llmModelEntry('openai/gpt-oss-20b', 'GPT-OSS 20B — very fast, light reasoning'),
+      llmModelEntry(GROQ_DEFAULT_MODEL, 'GPT-OSS 20B — very fast, light reasoning'),
       llmModelEntry('openai/gpt-oss-120b', 'GPT-OSS 120B — smarter, light reasoning'),
       llmModelEntry('qwen/qwen3.8-27b', 'Qwen 3.8 27B — preview'),
+      llmModelEntry('llama-3.3-70b-versatile', 'Llama 3.3 70B — needs Groq access'),
+      llmModelEntry('llama-3.1-8b-instant', 'Llama 3.1 8B — needs Groq access'),
     ],
     capabilities: { temperature: true },
     languages: null,

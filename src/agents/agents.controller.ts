@@ -123,6 +123,36 @@ export class AgentsController {
   }
 
   /**
+   * Which Groq models this account's key (else the operator's) can run: access
+   * differs per key (Llama needs sales approval now) and an unavailable model
+   * fails the call with model_not_found. Null `available` = couldn't tell.
+   */
+  @Throttle({ default: { ttl: 60_000, limit: 30 } })
+  @Get('voice-catalog/groq/models')
+  async getGroqModels(
+    @CurrentUser() user: AuthUser,
+  ): Promise<{ available: string[] | null; error?: string }> {
+    const accountKey = this.accountService
+      ? (await this.accountService.getDecryptedKeys(user.userId)).groq
+      : undefined;
+    const key = accountKey ?? this.configService.get<string>('groq.apiKey');
+    if (!key) return { available: null, error: 'Add a Groq API key to check which models it can use.' };
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${key}` },
+        signal: AbortSignal.timeout(8_000),
+      });
+      if (!res.ok) throw new Error(`Groq returned ${res.status}`);
+      const body = (await res.json()) as { data?: { id: string; active?: boolean }[] };
+      return {
+        available: (body.data ?? []).filter((m) => m.active !== false).map((m) => m.id),
+      };
+    } catch (err) {
+      return { available: null, error: `Couldn't check Groq models: ${(err as Error).message}` };
+    }
+  }
+
+  /**
    * Cartesia voices this account can use, listed live with its own key (the
    * server key as a fallback). Never throws for a missing key or a Cartesia
    * outage: the picker falls back to the static catalog plus a pasted id.

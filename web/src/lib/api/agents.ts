@@ -243,6 +243,18 @@ export async function fetchOpenRouterFreeModels(): Promise<z.infer<typeof freeMo
   return freeModelsSchema.parse(await res.json());
 }
 
+const groqModelsSchema = z.object({
+  available: z.array(z.string()).nullable(),
+  error: z.string().optional(),
+});
+
+/** Groq model ids this account's key can run; `available: null` when unknown. */
+export async function fetchGroqModels(): Promise<z.infer<typeof groqModelsSchema>> {
+  const res = await fetch('/api/voice-catalog/groq/models');
+  if (!res.ok) throw new Error('Failed to check Groq models');
+  return groqModelsSchema.parse(await res.json());
+}
+
 /** Speak `text` (or a server sample) with an unsaved voice config. Resolves to a playable blob. */
 export async function previewVoice(
   voice: VoiceConfig,
