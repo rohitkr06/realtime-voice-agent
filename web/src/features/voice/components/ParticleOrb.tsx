@@ -257,6 +257,106 @@ function buildRampColors(): Record<OrbRampKey, THREE.Color> {
   return out;
 }
 
+// ─── CSS fallback orb ────────────────────────────────────────────────────────
+
+/**
+ * Per-state motion for the CSS orb: breath period (s), shimmer spin period
+ * (s, 0 = still) and whether the live voice level drives its scale. Faster
+ * reads as busier, so connecting and thinking visibly work instead of sitting
+ * still — the old static disc made every state look frozen.
+ */
+const FALLBACK_MOTION: Record<VoiceState, { breathe: number; spin: number; audio: boolean }> = {
+  idle:         { breathe: 4.5, spin: 16,  audio: false },
+  connecting:   { breathe: 1.1, spin: 2.2, audio: false },
+  listening:    { breathe: 3.2, spin: 9,   audio: true },
+  thinking:     { breathe: 1.4, spin: 1.8, audio: false },
+  speaking:     { breathe: 2.4, spin: 5,   audio: true },
+  interrupted:  { breathe: 0.8, spin: 4,   audio: true },
+  error:        { breathe: 0,   spin: 0,   audio: false },
+  disconnected: { breathe: 0,   spin: 0,   audio: false },
+};
+
+/**
+ * The orb without WebGL: a lit sphere (gradient), a shimmer band rotating
+ * over it and a breath, all transform/opacity animations the compositor runs
+ * even when the GPU is unavailable. Voice level scales it through one style
+ * write per frame. Stills under prefers-reduced-motion.
+ */
+function FallbackOrb({
+  state,
+  audioRef,
+  audioDataRef,
+}: {
+  state: VoiceState;
+  audioRef: React.RefObject<number>;
+  audioDataRef: React.RefObject<React.RefObject<AudioFrame | null> | undefined>;
+}) {
+  const levelRef = useRef<HTMLDivElement>(null);
+  const motion = FALLBACK_MOTION[state] ?? FALLBACK_MOTION.idle;
+  const reduceMotion =
+    typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const error = state === 'error';
+
+  useEffect(() => {
+    if (!motion.audio || reduceMotion) {
+      if (levelRef.current) levelRef.current.style.transform = '';
+      return;
+    }
+    let raf = 0;
+    let smoothed = 0;
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const frame = audioDataRef.current?.current;
+      const raw = Math.min(Math.max(frame ? frame.level : (audioRef.current ?? 0), 0), 1);
+      smoothed += (raw - smoothed) * (raw > smoothed ? 0.3 : 0.08);
+      if (levelRef.current) levelRef.current.style.transform = `scale(${1 + smoothed * 0.14})`;
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [motion.audio, reduceMotion, audioRef, audioDataRef]);
+
+  const tone = error
+    ? 'radial-gradient(circle at 38% 32%, color-mix(in srgb, var(--status-error) 35%, white) 0%, var(--status-error) 58%, color-mix(in srgb, var(--status-error) 70%, black) 100%)'
+    : 'radial-gradient(circle at 38% 32%, var(--accent-tint-1) 0%, var(--product-accent) 55%, var(--accent-shade-1) 100%)';
+
+  return (
+    <div aria-hidden className="absolute" style={{ inset: '18%' }}>
+      <div ref={levelRef} className="absolute inset-0" style={{ willChange: 'transform' }}>
+        <div
+          className="absolute inset-0"
+          style={{
+            borderRadius: 'var(--radius-pill)',
+            background: tone,
+            opacity: state === 'disconnected' ? 0.45 : 1,
+            animation:
+              motion.breathe && !reduceMotion
+                ? `orbBreathe ${motion.breathe}s ease-in-out infinite`
+                : undefined,
+            transition: 'background 300ms ease, opacity 300ms ease',
+          }}
+        />
+        {/* Shimmer: a soft light band sweeping round the sphere. */}
+        <div
+          className="absolute inset-0 overflow-hidden"
+          style={{ borderRadius: 'var(--radius-pill)' }}
+        >
+          <div
+            className="absolute"
+            style={{
+              inset: '-20%',
+              background:
+                'conic-gradient(from 0deg, transparent 0deg, rgba(255,255,255,0.38) 50deg, transparent 120deg, transparent 220deg, rgba(255,255,255,0.18) 270deg, transparent 320deg)',
+              mixBlendMode: 'soft-light',
+              animation:
+                motion.spin && !reduceMotion ? `orbSpin ${motion.spin}s linear infinite` : undefined,
+            }}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ─── Public handle ───────────────────────────────────────────────────────────
 export interface ParticleOrbHandle {
   /** Drive the visual state imperatively (bypasses React re-render). */
@@ -364,6 +464,16 @@ function ParticleOrb({ size = 320, state = 'idle', audioLevel = 0, audioData, cl
     renderer.setPixelRatio(pr);
     renderer.setClearColor(0x000000, 0);
     const canvas = renderer.domElement;
+    // Chrome drops a context when the GPU hiccups or too many are alive, and
+    // blocks WebGL for the page after repeated losses. The canvas then goes
+    // blank inside the shell — a dead white disc that reads as a frozen call.
+    // Switch to the CSS orb, and keep later mounts off WebGL for this page.
+    const onContextLost = () => {
+      cancelAnimationFrame(rafRef.current);
+      webglSupportCache = false;
+      setFallback(true);
+    };
+    canvas.addEventListener('webglcontextlost', onContextLost);
     canvas.style.display = 'block';
     canvas.style.width   = '100%';
     canvas.style.height  = '100%';
@@ -577,7 +687,13 @@ uniforms.uAudio.value       = compress(smoothedAudio) * react;
       cancelAnimationFrame(rafRef.current);
       window.removeEventListener('mousemove', onMouse);
       ro.disconnect();
+      // Before forceContextLoss, which fires the same event on purpose.
+      canvas.removeEventListener('webglcontextlost', onContextLost);
       renderer.dispose();
+      // dispose() frees buffers but not the context. Every Ready → call swap
+      // mounts a new orb, so contexts piled up until Chrome began dropping
+      // them (often the live one). Release it now.
+      renderer.forceContextLoss();
       geo.dispose();
       mat.dispose();
       if (container.contains(canvas)) container.removeChild(canvas);
@@ -668,23 +784,8 @@ uniforms.uAudio.value       = compress(smoothedAudio) * react;
       />
 
       <div ref={containerRef} className="relative" style={{ width: '100%', height: '100%' }}>
-        {/* No-WebGL / renderer-failure fallback — a plain breathing disc using
-            the same accent ramp, so a browser that can't run the shader still
-            gets a recognizable orb rather than an empty shell. Static under
-            prefers-reduced-motion, same as the WebGL path's own reduced-motion
-            handling. */}
-        {fallback && (
-          <div
-            aria-hidden
-            className="absolute motion-safe:animate-[orbPulse_2.6s_ease-in-out_infinite]"
-            style={{
-              inset: '18%',
-              borderRadius: 'var(--radius-pill)',
-              background:
-                'radial-gradient(circle at 38% 32%, var(--accent-tint-1) 0%, var(--product-accent) 55%, var(--accent-shade-1) 100%)',
-            }}
-          />
-        )}
+        {/* No-WebGL / lost-context fallback. */}
+        {fallback && <FallbackOrb state={state} audioRef={audioRef} audioDataRef={audioDataRef} />}
       </div>
 
       {/* Hairline inner ring, drawn over the field so it reads as the shell's own
