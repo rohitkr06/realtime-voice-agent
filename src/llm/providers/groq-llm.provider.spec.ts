@@ -52,17 +52,24 @@ describe('GroqLlmProvider', () => {
   }
 
   it('calls Groq without OpenAI-only fields or message names, and reads x_groq usage', async () => {
-    const { result, call, body } = run();
+    const { result, call, body } = run('llama-3.3-70b-versatile');
     const res = await result;
 
     expect(call()[0]).toBe('https://api.groq.com/openai/v1/chat/completions');
-    expect(body().model).toBe(GROQ_DEFAULT_MODEL);
+    expect(body().model).toBe('llama-3.3-70b-versatile');
     expect(body()).not.toHaveProperty('service_tier');
     expect(body()).not.toHaveProperty('reasoning_effort');
     // Groq rejects messages[].name with a 400.
     expect(body().messages.every((m: Record<string, unknown>) => !('name' in m))).toBe(true);
     expect(res.usage).toEqual({ promptTokens: 12, completionTokens: 1 });
-    expect(res.model).toBe(GROQ_DEFAULT_MODEL);
+    expect(res.model).toBe('llama-3.3-70b-versatile');
+  });
+
+  it('defaults to a model every Groq account can run', async () => {
+    const { result, body } = run();
+    await result;
+    expect(body().model).toBe(GROQ_DEFAULT_MODEL);
+    expect(GROQ_DEFAULT_MODEL).toBe('openai/gpt-oss-20b');
   });
 
   it('keeps GPT-OSS reasoning low and out of the reply; turns Qwen reasoning off', async () => {
