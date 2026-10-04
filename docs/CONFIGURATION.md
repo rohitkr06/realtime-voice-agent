@@ -46,8 +46,8 @@ while `@Module` decorators are being defined.
 | `OPENROUTER_API_KEY` | — | Operator key; tenants can add their own in Settings. |
 | `OPENROUTER_MODEL` | *(free Nemotron 3 Ultra)* | Any OpenRouter model id. |
 | `OPENROUTER_REASONING_EFFORT` | `none` | `none`/`minimal`/`low`/`medium`/`high`, or `default` to send nothing (for models whose reasoning is mandatory). |
-| `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai` \| `rumik`. Also the second link in the TTS fallback chain. |
-| `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY`, `RUMIK_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). The Rumik key needs the `tts` scope (playground.rumik.ai/api-keys). |
+| `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai` \| `rumik` \| `sarvam`. Also the second link in the TTS fallback chain. |
+| `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY`, `RUMIK_API_KEY`, `SARVAM_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). The Rumik key needs the `tts` scope (playground.rumik.ai/api-keys). |
 
 ### Conversation behaviour
 

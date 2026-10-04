@@ -44,4 +44,8 @@ export class UpdateKeysDto {
   @IsOptional()
   @IsString()
   groq?: string | null;
+
+  @IsOptional()
+  @IsString()
+  sarvam?: string | null;
 }

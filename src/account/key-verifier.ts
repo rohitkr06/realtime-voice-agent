@@ -17,7 +17,7 @@ interface Probe {
   rejects?: (status: number, body: string) => boolean;
 }
 
-/** Cheapest authenticated GET per provider. PyAI and Rumik publish none, so they stay unverified. */
+/** Cheapest authenticated GET per provider. PyAI, Rumik and Sarvam publish none, so they stay unverified. */
 const PROBES: Record<string, (key: string) => Probe> = {
   openai: (key) => ({
     url: 'https://api.openai.com/v1/models',
