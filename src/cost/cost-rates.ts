@@ -53,6 +53,8 @@ export const TTS_RATES: Record<string, TtsRate> = {
   openai: 15, // tts-1
   elevenlabs: 100, // turbo tier, ~$0.10 / 1k chars
   cartesia: 40,
+  // Bulbul v3: ₹30 / 10K chars (docs.sarvam.ai pricing) at ~₹88/USD.
+  sarvam: 34,
   // pyai/Speak deliberately has no entry — docs.pyai.com lists standalone
   // Speak pricing as "included in bundled pricing" with no published
   // per-character rate, so this falls through to DEFAULT_TTS_RATE with

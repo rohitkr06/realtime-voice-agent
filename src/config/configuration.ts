@@ -59,6 +59,9 @@ export default () => ({
   rumik: {
     apiKey: process.env.RUMIK_API_KEY ?? '',
   },
+  sarvam: {
+    apiKey: process.env.SARVAM_API_KEY ?? '',
+  },
   openrouter: {
     apiKey: process.env.OPENROUTER_API_KEY ?? '',
     /** Any OpenRouter model id; empty = the free Nemotron 3 Ultra. */

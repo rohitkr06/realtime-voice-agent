@@ -17,6 +17,7 @@ export const PROVIDER_NAMES = [
   'rumik',
   'openrouter',
   'groq',
+  'sarvam',
 ] as const;
 
 @Injectable()

@@ -144,6 +144,22 @@ const RUMIK_MULBERRY_16_LANGUAGES = [
   'ml', 'mni', 'mr', 'ne', 'or', 'pa', 'sa', 'sat', 'ta', 'te', 'ur',
 ];
 
+/**
+ * Sarvam Bulbul v3 speakers (lowercase ids; the API is case-sensitive).
+ * https://docs.sarvam.ai/api/getting-started/models/bulbul — the docs give no
+ * genders, so none are guessed here.
+ */
+const SARVAM_VOICES: VoiceCatalogEntry[] = [
+  'shubh', 'aditya', 'ritu', 'priya', 'neha', 'rahul', 'pooja', 'rohan',
+  'simran', 'kavya', 'amit', 'dev', 'ishita', 'shreya', 'ratan', 'varun',
+  'manan', 'sumit', 'roopa', 'kabir', 'aayan', 'ashutosh', 'advait', 'anand',
+  'tanya', 'tarun', 'sunny', 'mani', 'gokul', 'vijay', 'shruti', 'suhani',
+  'mohit', 'kavitha', 'rehan', 'soham', 'rupali',
+].map((id) => ({ id, label: `${id[0].toUpperCase()}${id.slice(1)}` }));
+
+/** Bulbul v3's languages (10 Indian + English); Odia is `or` here, `od-IN` there. */
+const SARVAM_LANGUAGES = ['en', 'hi', 'bn', 'ta', 'te', 'gu', 'kn', 'ml', 'mr', 'pa', 'or'];
+
 export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
   {
     id: 'openai',
@@ -337,6 +353,35 @@ export const TTS_CATALOG: TtsProviderCatalogEntry[] = [
         values: ['steady', 'fast'],
         default: 'steady',
         models: ['mulberry-1.6'],
+      },
+    ],
+    allowCustomVoiceId: false,
+  },
+  {
+    id: 'sarvam',
+    label: 'Sarvam',
+    note: 'Bulbul v3: 10 Indian languages + English, code-mixed text',
+    requiresKey: true,
+    latencyMs: 250,
+    pricePerMin: ttsPricePerMin('sarvam'),
+    streaming: true,
+    keyProvider: 'sarvam',
+    defaultModel: 'bulbul:v3',
+    // bulbul:v2 is deprecated; the API rejects it.
+    models: [
+      { id: 'bulbul:v3', label: 'Bulbul v3', languages: SARVAM_LANGUAGES, voices: SARVAM_VOICES },
+    ],
+    speedRange: { min: 0.5, max: 2.0 }, // sent as `pace`
+    options: [
+      {
+        key: 'temperature',
+        label: 'Expressiveness',
+        hint: 'Higher sounds livelier and varies more between takes.',
+        type: 'number',
+        min: 0.01,
+        max: 1,
+        step: 0.05,
+        default: 0.6,
       },
     ],
     allowCustomVoiceId: false,
@@ -578,6 +623,7 @@ const KEY_PROVIDER_META: Omit<KeyProviderEntry, 'stages'>[] = [
   { id: 'elevenlabs', label: 'ElevenLabs', mono: 'EL', consoleUrl: 'https://elevenlabs.io/app/settings/api-keys', keyPlaceholder: 'ElevenLabs API key' },
   { id: 'cartesia', label: 'Cartesia', mono: 'CA', consoleUrl: 'https://play.cartesia.ai/keys', keyPlaceholder: 'Cartesia API key' },
   { id: 'rumik', label: 'Rumik', mono: 'RU', consoleUrl: null, keyPlaceholder: 'Rumik API key' },
+  { id: 'sarvam', label: 'Sarvam', mono: 'SV', consoleUrl: 'https://dashboard.sarvam.ai', keyPlaceholder: 'Sarvam API subscription key' },
 ];
 
 export const KEY_PROVIDERS: KeyProviderEntry[] = KEY_PROVIDER_META.map((p) => ({

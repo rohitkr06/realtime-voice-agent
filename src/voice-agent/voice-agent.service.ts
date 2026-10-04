@@ -87,6 +87,7 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
   rumik: 'rumik.apiKey',
   openrouter: 'openrouter.apiKey',
   groq: 'groq.apiKey',
+  sarvam: 'sarvam.apiKey',
 };
 
 interface ActiveSessionContext {
