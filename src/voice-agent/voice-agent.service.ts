@@ -172,6 +172,12 @@ interface ActiveSessionContext {
   agentSpeechEndsAtMs: number;
   /** Fires the hard call-duration cap. Cleared on teardown. */
   maxDurationTimer: ReturnType<typeof setTimeout> | null;
+  /**
+   * end_call ran. The call ends even if the caller cuts the goodbye off: a
+   * barge-in aborts the turn (by exception or as 'interrupted'), and the
+   * hang-up used to go down with it.
+   */
+  endCallRequested?: boolean;
   /** Set when a stage runs on the operator's keys — see checkFreeAllowance. */
   freeCall: FreeCall | null;
   /** Silence handling: the clocks idle-policy.ts decides from, and its timer. */
@@ -838,6 +844,20 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     if (!context) return;
 
     const { session, sttStream } = context;
+    // Cleared first: the turn abort below lands in the cancelled-turn handler,
+    // which would otherwise start a second stop.
+    context.endCallRequested = false;
+    // The agent chose to hang up (end_call, or the silence hang-up): say so
+    // before the room goes, or the console reads the disconnect as a crash
+    // and shows an error instead of the call summary. The silence path marks
+    // idle.ending before calling here; a duration cap doesn't, and keeps its
+    // own fatal notice.
+    if (endedBy === 'agent' || (endedBy === 'timeout' && context.idle.ending)) {
+      // Awaited: it must leave before disconnect() below closes the room.
+      await this.livekitRtcService
+        .publishLiveEvent(roomName, { kind: 'state', state: 'ended', endedBy })
+        .catch(() => undefined);
+    }
     context.currentTurnAbort?.abort();
     this.clearBargeInConfirm(context);
     if (context.pendingEndSpeechTimer) {
@@ -2152,6 +2172,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         this.logger.log(
           `[${session.callId}] Turn cancelled (${err.message}) — expected, not a pipeline error`,
         );
+        // The caller talked over the goodbye of an end_call turn: the
+        // barge-in cancelled the turn, not the decision to hang up.
+        if (context.endCallRequested) {
+          this.logger.log(`[${session.callId}] end_call requested; goodbye interrupted, stopping now`);
+          void this.stopSession(roomName, 'agent');
+        }
       } else {
         const message = err.message;
         this.setStatus(context, 'error');
@@ -2602,6 +2628,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       return;
     }
 
+    if (orchestration.shouldEndCall) context.endCallRequested = true;
+
     if (fillerPlayback) {
       await fillerPlayback;
     }
@@ -2724,6 +2752,11 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         last.content = `[interrupted] ${last.content}`;
       }
       this.performanceService.commitTurnLatency(session.callId, true);
+      // end_call already ran: nothing is left to play, so hang up now.
+      if (context.endCallRequested) {
+        this.logger.log(`[${session.callId}] end_call requested; goodbye interrupted, stopping now`);
+        await this.stopSession(roomName, 'agent');
+      }
       return;
     }
 
@@ -2776,10 +2809,9 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       },
     });
 
-    if (
-      orchestration.shouldEndCall &&
-      generationId === context.responseGenerationId
-    ) {
+    // No generation check: a newer turn (the caller speaking during the
+    // goodbye) doesn't undo an end_call that already ran.
+    if (orchestration.shouldEndCall) {
       // The TTS promise resolves once audio is *queued*, not heard, and
       // stopSession clears the queue — so hanging up now cut the farewell off
       // mid-word. Wait out the real playback end (capped, so a bad duration

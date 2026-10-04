@@ -518,6 +518,41 @@ describe('VoiceAgentService call pipeline', () => {
 
     await h.advance(3000);
     expect(h.rtc.disconnect).toHaveBeenCalled();
+    // The console is told it was a hang-up, not a crash, before the room goes.
+    expect(h.rtc.publishLiveEvent).toHaveBeenCalledWith(
+      'room-1',
+      expect.objectContaining({ kind: 'state', state: 'ended', endedBy: 'agent' }),
+    );
+    const endedAt = h.rtc.publishLiveEvent.mock.invocationCallOrder.at(-1)!;
+    expect(endedAt).toBeLessThan(h.rtc.disconnect.mock.invocationCallOrder[0]);
+  });
+
+  it('still hangs up after end_call when the caller talks over the goodbye', async () => {
+    const h = harness();
+    await h.start();
+    h.reply(async () => ({
+      text: "Alright, I'll end the call now. Take care!",
+      endCall: true,
+    }));
+    // Sentence 1 plays; sentence 2 is still synthesizing when the caller cuts
+    // in, so the turn ends 'interrupted' (real TTS is slower than queueing).
+    const synth = h.tts.synthesizeSpeech.getMockImplementation()!;
+    h.tts.synthesizeSpeech.mockImplementationOnce(synth).mockImplementationOnce(
+      (_req, _p, _k, signal) =>
+        new Promise((_res, rej) =>
+          signal?.addEventListener('abort', () => rej(abortError()), { once: true }),
+        ),
+    );
+
+    h.say('hello?');
+    await h.advance(500); // goodbye playing, past the barge-in holdoff
+    h.stt({ type: 'speech_start' });
+    h.stt({ type: 'interim', transcript: 'got it' });
+    await h.advance(3000);
+
+    expect(h.rtc.stopPlayback).toHaveBeenCalled(); // the goodbye was cut off…
+    expect(h.rtc.disconnect).toHaveBeenCalled(); // …and the call still ended
+    expect(h.callLogs.finalizeCall).toHaveBeenCalledWith('call-1', 'agent', false, expect.anything());
   });
 
   it('ends the call with the reason when the language model fails, instead of speaking an apology', async () => {
