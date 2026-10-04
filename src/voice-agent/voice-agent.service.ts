@@ -86,6 +86,7 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
   pyai: 'pyai.apiKey',
   rumik: 'rumik.apiKey',
   openrouter: 'openrouter.apiKey',
+  groq: 'groq.apiKey',
 };
 
 interface ActiveSessionContext {

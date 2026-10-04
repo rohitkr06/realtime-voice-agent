@@ -36,6 +36,13 @@ export const LLM_RATES: Record<string, LlmRate> = {
   // OpenRouter (ids as requested; `:free` must outrank its base by prefix length)
   'nvidia/nemotron-3-ultra-550b-a55b:free': { inputPerMillion: 0, outputPerMillion: 0 },
   'nvidia/nemotron-3-ultra-550b-a55b': { inputPerMillion: 0.5, outputPerMillion: 2.2 },
+  // Groq (console.groq.com/docs/models, 2026-10). Llama now reads "contact
+  // sales" there; these are its last published on-demand rates, an estimate.
+  'llama-3.3-70b-versatile': { inputPerMillion: 0.59, outputPerMillion: 0.79 },
+  'llama-3.1-8b-instant': { inputPerMillion: 0.05, outputPerMillion: 0.08 },
+  'openai/gpt-oss-20b': { inputPerMillion: 0.075, outputPerMillion: 0.3 },
+  'openai/gpt-oss-120b': { inputPerMillion: 0.15, outputPerMillion: 0.6 },
+  'qwen/qwen3.8-27b': { inputPerMillion: 0.8, outputPerMillion: 4 },
 };
 
 /** Fallback when a model id matches no entry. Priced conservatively (mini-tier). */

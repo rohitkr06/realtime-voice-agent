@@ -5,6 +5,7 @@ import { OPENAI_LLM_MODEL } from '../llm/providers/openai-llm.provider';
 import { DEFAULT_MODEL as CLAUDE_LLM_MODEL } from '../llm/providers/claude-llm.provider';
 import { OPENROUTER_DEFAULT_MODEL } from '../llm/providers/openrouter-llm.provider';
 import { isOpenRouterModelId } from '../llm/openrouter-models';
+import { GROQ_DEFAULT_MODEL } from '../llm/providers/groq-llm.provider';
 
 /**
  * The single source of truth for which TTS providers, models, voices and
@@ -524,6 +525,26 @@ export const LLM_PROVIDERS: StageProviderEntry[] = [
     capabilities: { temperature: true },
     languages: null,
   },
+  {
+    id: 'groq',
+    label: 'Groq',
+    note: 'Fastest first token; free key available (rate-limited)',
+    requiresKey: true,
+    latencyMs: 200,
+    ...llmPriceFields(GROQ_DEFAULT_MODEL),
+    streaming: true,
+    keyProvider: 'groq',
+    // https://console.groq.com/docs/models — every Groq model supports tools.
+    models: [
+      llmModelEntry(GROQ_DEFAULT_MODEL, 'Llama 3.3 70B — reliable tools, fast'),
+      llmModelEntry('llama-3.1-8b-instant', 'Llama 3.1 8B — fastest, simple agents'),
+      llmModelEntry('openai/gpt-oss-20b', 'GPT-OSS 20B — very fast, light reasoning'),
+      llmModelEntry('openai/gpt-oss-120b', 'GPT-OSS 120B — smarter, light reasoning'),
+      llmModelEntry('qwen/qwen3.8-27b', 'Qwen 3.8 27B — preview'),
+    ],
+    capabilities: { temperature: true },
+    languages: null,
+  },
 ];
 
 export type PipelineStage = 'STT' | 'LLM' | 'TTS';
@@ -549,6 +570,7 @@ const KEY_PROVIDER_META: Omit<KeyProviderEntry, 'stages'>[] = [
   { id: 'openai', label: 'OpenAI', mono: 'OA', consoleUrl: 'https://platform.openai.com/api-keys', keyPlaceholder: 'sk-…' },
   { id: 'claude', label: 'Anthropic', mono: 'AN', consoleUrl: 'https://console.anthropic.com/settings/keys', keyPlaceholder: 'sk-ant-…' },
   { id: 'openrouter', label: 'OpenRouter', mono: 'OR', consoleUrl: 'https://openrouter.ai/keys', keyPlaceholder: 'sk-or-…' },
+  { id: 'groq', label: 'Groq', mono: 'GQ', consoleUrl: 'https://console.groq.com/keys', keyPlaceholder: 'gsk_…' },
   { id: 'deepgram', label: 'Deepgram', mono: 'DG', consoleUrl: 'https://console.deepgram.com', keyPlaceholder: 'Deepgram API key' },
   { id: 'pyai', label: 'PyAI', mono: 'PY', consoleUrl: null, keyPlaceholder: 'PyAI API key' },
   { id: 'elevenlabs', label: 'ElevenLabs', mono: 'EL', consoleUrl: 'https://elevenlabs.io/app/settings/api-keys', keyPlaceholder: 'ElevenLabs API key' },

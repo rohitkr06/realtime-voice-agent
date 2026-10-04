@@ -31,6 +31,10 @@ const PROBES: Record<string, (key: string) => Probe> = {
     url: 'https://openrouter.ai/api/v1/key',
     headers: { Authorization: `Bearer ${key}` },
   }),
+  groq: (key) => ({
+    url: 'https://api.groq.com/openai/v1/models',
+    headers: { Authorization: `Bearer ${key}` },
+  }),
   deepgram: (key) => ({
     url: 'https://api.deepgram.com/v1/projects',
     headers: { Authorization: `Token ${key}` },

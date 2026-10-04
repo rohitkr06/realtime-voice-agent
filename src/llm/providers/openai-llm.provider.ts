@@ -29,6 +29,8 @@ interface OpenAiStreamChunk {
     finish_reason?: string | null;
   }>;
   usage?: { prompt_tokens: number; completion_tokens: number };
+  /** Groq: streamed usage can arrive here instead of `usage`. */
+  x_groq?: { usage?: { prompt_tokens: number; completion_tokens: number } };
 }
 
 interface OpenAiChatMessage {
@@ -54,6 +56,8 @@ export class OpenAiLlmProvider implements LlmProvider {
   protected readonly url: string = 'https://api.openai.com/v1/chat/completions';
   protected readonly apiKeyConfigPath: string = 'openai.apiKey';
   protected readonly logger = new Logger(OpenAiLlmProvider.name);
+  /** Whether tool-result messages carry `name` (Groq rejects the field). */
+  protected readonly sendsMessageNames: boolean = true;
 
   constructor(protected readonly configService: ConfigService) {}
 
@@ -223,10 +227,11 @@ export class OpenAiLlmProvider implements LlmProvider {
         );
       }
       if (chunk.model) model = chunk.model;
-      if (chunk.usage) {
+      const chunkUsage = chunk.usage ?? chunk.x_groq?.usage;
+      if (chunkUsage) {
         usage = {
-          promptTokens: chunk.usage.prompt_tokens,
-          completionTokens: chunk.usage.completion_tokens,
+          promptTokens: chunkUsage.prompt_tokens,
+          completionTokens: chunkUsage.completion_tokens,
         };
       }
 
@@ -322,7 +327,7 @@ export class OpenAiLlmProvider implements LlmProvider {
         role: 'tool',
         content: msg.content,
         tool_call_id: msg.toolCallId ?? 'unknown',
-        name: msg.name,
+        ...(this.sendsMessageNames ? { name: msg.name } : {}),
       };
     }
 

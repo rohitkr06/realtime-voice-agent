@@ -40,4 +40,8 @@ export class UpdateKeysDto {
   @IsOptional()
   @IsString()
   openrouter?: string | null;
+
+  @IsOptional()
+  @IsString()
+  groq?: string | null;
 }
