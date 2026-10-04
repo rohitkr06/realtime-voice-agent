@@ -66,6 +66,9 @@ export default () => ({
     /** reasoning.effort sent with each request; 'default' sends none. */
     reasoningEffort: process.env.OPENROUTER_REASONING_EFFORT ?? 'none',
   },
+  groq: {
+    apiKey: process.env.GROQ_API_KEY ?? '',
+  },
   orchestration: {
     maxToolLoops: Number.parseInt(process.env.ORCHESTRATION_MAX_TOOL_LOOPS ?? '3', 10),
     toolTimeoutMs: Number.parseInt(

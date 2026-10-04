@@ -40,7 +40,8 @@ while `@Module` decorators are being defined.
 | Variable | Default | Notes |
 |---|---|---|
 | `DEFAULT_STT_PROVIDER` | `deepgram` | `deepgram` \| `pyai` |
-| `DEFAULT_LLM_PROVIDER` | `openai` | `openai` \| `claude` \| `openrouter`. Also used by the guardrail classifier and post-call analysis, so with `openrouter` those spend the free daily quota too. |
+| `GROQ_API_KEY` | — | Operator key for Groq (Llama 3.3/3.1, GPT-OSS, Qwen); tenants can add their own in Settings. |
+| `DEFAULT_LLM_PROVIDER` | `openai` | `openai` \| `claude` \| `openrouter` \| `groq`. Also used by the guardrail classifier and post-call analysis, so with `openrouter` those spend the free daily quota too. |
 | `LLM_FALLBACK_PROVIDER` | `openai` | Retried when the agent's LLM fails before its first token. Only used if a key for it exists. Empty disables fallback. |
 | `OPENROUTER_API_KEY` | — | Operator key; tenants can add their own in Settings. |
 | `OPENROUTER_MODEL` | *(free Nemotron 3 Ultra)* | Any OpenRouter model id. |

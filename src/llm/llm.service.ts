@@ -1,9 +1,10 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { Injectable, Logger, NotFoundException, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { LlmRequest, LlmResponse } from '../common/types/llm.types';
 import { ClaudeLlmProvider } from './providers/claude-llm.provider';
 import { OpenAiLlmProvider } from './providers/openai-llm.provider';
 import { OpenRouterLlmProvider } from './providers/openrouter-llm.provider';
+import { GroqLlmProvider } from './providers/groq-llm.provider';
 import { LlmProvider } from './interfaces/llm-provider.interface';
 import { runWithFallback } from '../common/utils/provider-fallback';
 
@@ -24,11 +25,14 @@ export class LlmService {
     private readonly openAiProvider: OpenAiLlmProvider,
     private readonly claudeProvider: ClaudeLlmProvider,
     private readonly openRouterProvider: OpenRouterLlmProvider,
+    // Optional so existing positional test constructions keep working.
+    @Optional() private readonly groqProvider?: GroqLlmProvider,
   ) {
     this.providers = new Map<string, LlmProvider>([
       [openAiProvider.name, openAiProvider],
       [claudeProvider.name, claudeProvider],
       [openRouterProvider.name, openRouterProvider],
+      ...(groqProvider ? [[groqProvider.name, groqProvider] as [string, LlmProvider]] : []),
     ]);
   }
 
