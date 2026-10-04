@@ -44,6 +44,9 @@ interface VoiceRoomProps {
   onEditPrompt: (prompt: string) => Promise<void>;
   /** Captures a snapshot right before End session tears the room down. */
   onEnded: (summary: EndedSummary) => void;
+  /** The agent's reason for ending the call (a fatal notice), kept for the
+   *  error screen: this component unmounts as soon as the room disconnects. */
+  onFatal?: (message: string) => void;
 }
 
 /**
@@ -61,6 +64,7 @@ export function VoiceRoom({
   onSendText,
   onEditPrompt,
   onEnded,
+  onFatal,
 }: VoiceRoomProps) {
   const liveState = useAgentVoiceState();
   const { audioTrack } = useVoiceAssistant();
@@ -73,6 +77,10 @@ export function VoiceRoom({
   // stays 'listening' the whole time it is reconnecting, so without this the
   // orb looks perfectly healthy while nothing is being heard.
   const activeFault = notices.at(-1)?.severity === 'info' ? undefined : notices.at(-1);
+  const fatalMessage = activeFault?.severity === 'fatal' ? activeFault.message : undefined;
+  useEffect(() => {
+    if (fatalMessage) onFatal?.(fatalMessage);
+  }, [fatalMessage, onFatal]);
 
   // A server barge signal briefly overrides the LiveKit-derived state so the
   // caller sees an explicit "Interrupted" flash before it settles to listening.

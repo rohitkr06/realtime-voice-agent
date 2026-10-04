@@ -82,7 +82,7 @@ fallback). Post-call analysis, suggestions, the guardrail classifier, web search
 Twilio still run on operator accounts for every call.
 | `ORCHESTRATION_MAX_TOOL_LOOPS` | `3` | LLM↔tool rounds per turn. |
 | `ORCHESTRATION_TOOL_TIMEOUT_MS` | `12000` | Per built-in tool call. |
-| `ORCHESTRATION_FALLBACK_RESPONSE` | "I'm sorry, I had trouble…" | Spoken when orchestration throws. |
+| `ORCHESTRATION_FALLBACK_RESPONSE` | "I'm sorry, I had trouble…" | Spoken when the model replies with no text and no tool result to read out. When every model fails, nothing is spoken: the call ends with the error shown in the console. |
 
 ### Tools
 

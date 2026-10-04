@@ -52,9 +52,16 @@ export function VoiceExperience() {
   // When LiveKit fires onDisconnected without this being set, the disconnect
   // came from the agent/backend side and should surface as an error.
   const userInitiatedDisconnect = useRef(false);
+  // The agent's fatal notice (e.g. "the language model failed"), shown on the
+  // error screen instead of a generic message once the room is gone.
+  const agentFatalMessage = useRef<string | null>(null);
+  const handleFatal = useCallback((message: string) => {
+    agentFatalMessage.current = message;
+  }, []);
 
   const handleTalk = useCallback(() => {
     userInitiatedDisconnect.current = false;
+    agentFatalMessage.current = null;
     setEnded(null);
     void start(selectedAgentId ? { agentConfig: { agentId: selectedAgentId } } : undefined);
   }, [start, selectedAgentId]);
@@ -75,9 +82,10 @@ export function VoiceExperience() {
     if (userInitiatedDisconnect.current) {
       stop();
     } else {
-      signalAgentError();
+      signalAgentError(agentFatalMessage.current ?? undefined);
     }
     userInitiatedDisconnect.current = false;
+    agentFatalMessage.current = null;
   }, [stop, signalAgentError]);
 
   const handleRoomError = useCallback(
@@ -158,6 +166,7 @@ export function VoiceExperience() {
               onSendText={sendText}
               onEditPrompt={editPrompt}
               onEnded={setEnded}
+              onFatal={handleFatal}
             />
           </LiveKitRoom>
         ) : showEnded && ended ? (

@@ -520,6 +520,36 @@ describe('VoiceAgentService call pipeline', () => {
     expect(h.rtc.disconnect).toHaveBeenCalled();
   });
 
+  it('ends the call with the reason when the language model fails, instead of speaking an apology', async () => {
+    const h = harness();
+    await h.start();
+    h.orchestrator.handleUserTurn.mockImplementationOnce(
+      async () =>
+        ({
+          speakableText: '',
+          toolCallsExecuted: [],
+          finishReason: 'error',
+          failure: 'Groq API error (404): The model `x` does not exist.',
+        }) as never,
+    );
+
+    h.say('hello?');
+    await h.advance(3000);
+
+    expect(h.spoken).toEqual([]); // nothing synthesized, nothing billed
+    expect(h.rtc.publishLiveEvent).toHaveBeenCalledWith(
+      'room-1',
+      expect.objectContaining({
+        kind: 'notice',
+        severity: 'fatal',
+        source: 'llm',
+        message: expect.stringContaining('The model `x` does not exist.'),
+      }),
+    );
+    expect(h.rtc.disconnect).toHaveBeenCalled();
+    expect(h.callLogs.finalizeCall).toHaveBeenCalledWith('call-1', expect.anything(), true, expect.anything());
+  });
+
   it('locks mature mode to minor-safe for the rest of the call once the caller says they are under 18', async () => {
     const h = harness();
     await h.start({ greeting: '', matureContent: true });

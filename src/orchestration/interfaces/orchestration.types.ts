@@ -86,6 +86,12 @@ export interface OrchestrationTurnResult {
   speakableText: string;
   toolCallsExecuted: string[];
   finishReason: 'stop' | 'tool_calls' | 'fallback' | 'error';
+  /**
+   * Set when the turn failed (every LLM in the fallback chain, or the tool
+   * loop, threw), as a readable reason. Unset for a cancelled turn, which is
+   * also finishReason 'error' but not a failure.
+   */
+  failure?: string;
   /** Set when end_call tool was invoked successfully */
   shouldEndCall?: boolean;
   /**
