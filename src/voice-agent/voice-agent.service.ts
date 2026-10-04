@@ -2584,6 +2584,24 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       return;
     }
 
+    // Every model in the chain failed. Retrying turn after turn would fail
+    // the same way, with a canned apology spoken (and billed) each time, so
+    // the call ends with the reason shown instead. Published before stopping:
+    // stopSession tears down the room, and a notice after that goes nowhere.
+    if (orchestration.failure) {
+      this.logger.error(
+        `[${session.callId}] Language model failed, ending the call: ${orchestration.failure}`,
+      );
+      session.error = `LLM failed: ${orchestration.failure}`;
+      this.publishNotice(roomName, {
+        severity: 'fatal',
+        source: 'llm',
+        message: `The language model failed, so the call ended. ${orchestration.failure}`,
+      });
+      void this.stopSession(roomName, 'error');
+      return;
+    }
+
     if (fillerPlayback) {
       await fillerPlayback;
     }

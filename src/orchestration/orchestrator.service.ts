@@ -18,6 +18,7 @@ import {
 import { ToolExecutionContext } from './interfaces/tool-execution-context.interface';
 import { resolveExecutionFiller } from './tools/execution-filler';
 import { reconcileLastTurn } from './reconcile-turn';
+import { readableProviderError } from '../common/utils/readable-provider-error';
 import type { ConversationStateCreateParams } from './interfaces/conversation-state-repository.interface';
 
 export interface ToolLiveEvent {
@@ -491,11 +492,15 @@ export class OrchestratorService {
         latencyMs: Date.now() - startedAt,
       });
 
-      const guarded = await this.guardrailService.check(fallback);
+      // No canned "sorry" line: every model in the chain already failed, so
+      // the next turn would fail the same way and the caller would hear that
+      // line on repeat (paying TTS for it). The voice agent shows the reason
+      // and ends the call instead.
       return {
-        speakableText: guarded.text,
+        speakableText: '',
         toolCallsExecuted: [],
         finishReason: 'error',
+        failure: readableProviderError(message),
       };
     }
   }
