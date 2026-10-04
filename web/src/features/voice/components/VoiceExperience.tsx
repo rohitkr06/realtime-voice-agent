@@ -167,6 +167,7 @@ export function VoiceExperience() {
               onEditPrompt={editPrompt}
               onEnded={setEnded}
               onFatal={handleFatal}
+              onAgentHangUp={handleDisconnect}
             />
           </LiveKitRoom>
         ) : showEnded && ended ? (

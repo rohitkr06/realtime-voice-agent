@@ -300,6 +300,8 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
   const [promptMarkers, setPromptMarkers] = useState<number[]>([]);
   const [notices, setNotices] = useState<LiveNotice[]>([]);
   const [interrupted, setInterrupted] = useState(false);
+  /** The agent hung up on purpose (end_call, silence): a normal end, not a crash. */
+  const [agentEnded, setAgentEnded] = useState(false);
   // When server user packets arrive, briefly prefer them over local SR.
   const serverUserUntil = useRef(0);
   const interruptTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -315,6 +317,7 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
     setPromptMarkers([]);
     setNotices([]);
     setInterrupted(false);
+    setAgentEnded(false);
     serverUserUntil.current = 0;
   }, [callId]);
 
@@ -375,6 +378,8 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
         } else if (raw.state === 'prompt_updated') {
           const ts = typeof raw.ts === 'number' ? raw.ts : Date.now();
           setPromptMarkers((prev) => [...prev, ts]);
+        } else if (raw.state === 'ended') {
+          setAgentEnded(true);
         }
         return;
       }
@@ -453,5 +458,14 @@ export function useLiveTranscript(callId?: string, micEnabled = true) {
     Boolean(room) && micEnabled,
   );
 
-  return { lines, ready: true, toolEvents, latencyEvents, promptMarkers, notices, interrupted };
+  return {
+    lines,
+    ready: true,
+    toolEvents,
+    latencyEvents,
+    promptMarkers,
+    notices,
+    interrupted,
+    agentEnded,
+  };
 }

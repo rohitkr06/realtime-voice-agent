@@ -47,6 +47,9 @@ interface VoiceRoomProps {
   /** The agent's reason for ending the call (a fatal notice), kept for the
    *  error screen: this component unmounts as soon as the room disconnects. */
   onFatal?: (message: string) => void;
+  /** The agent hung up on purpose (end_call, silence). The summary has
+   *  already gone to onEnded; the coming disconnect is not an error. */
+  onAgentHangUp?: () => void;
 }
 
 /**
@@ -65,11 +68,12 @@ export function VoiceRoom({
   onEditPrompt,
   onEnded,
   onFatal,
+  onAgentHangUp,
 }: VoiceRoomProps) {
   const liveState = useAgentVoiceState();
   const { audioTrack } = useVoiceAssistant();
   const { localParticipant, microphoneTrack, isMicrophoneEnabled } = useLocalParticipant();
-  const { lines, ready, toolEvents, latencyEvents, promptMarkers, notices, interrupted } =
+  const { lines, ready, toolEvents, latencyEvents, promptMarkers, notices, interrupted, agentEnded } =
     useLiveTranscript(callId, isMicrophoneEnabled);
 
   // The newest notice, unless it has already been cleared by a recovery
@@ -109,20 +113,34 @@ export function VoiceRoom({
 
   const agentName = agent?.name?.trim() || 'Agent';
 
-  const handleEnd = () => {
+  const summary = (): EndedSummary => {
     const totals = latencyEvents
       .map((e) => e.totalResponseLatencyMs)
       .filter((v): v is number => v != null);
-    onEnded({
+    return {
       callId,
       turnCount: latencyEvents.length,
       elapsedSec,
       medianLatencyMs: median(totals),
       costUsd: latencyEvents.at(-1)?.runningCostUsd ?? null,
       lines,
-    });
+    };
+  };
+
+  const handleEnd = () => {
+    onEnded(summary());
     onDisconnect();
   };
+
+  // The agent hung up: show the same "Session ended" summary as End session,
+  // rather than letting the disconnect read as a crash.
+  useEffect(() => {
+    if (!agentEnded) return;
+    onEnded(summary());
+    onAgentHangUp?.();
+    // Once per call: the snapshot is taken when the hang-up arrives.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [agentEnded]);
 
   // Keyboard: M mutes, Esc ends the session — mirrors the hints shown before
   // connecting. Ignored while a text field owns focus (the text-turn input).
