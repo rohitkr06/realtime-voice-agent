@@ -5,7 +5,7 @@ import { Search, Settings2, X, Wrench, Plus, Globe, Pencil, Trash2 } from 'lucid
 import { Switch } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
 import { EmptyState } from '@/components/ui/Section';
-import type { CatalogueTool, CustomToolDefinition } from '@/lib/api/agents';
+import type { CatalogueTool } from '@/lib/api/agents';
 import type { ToolDraft, CustomToolEntry } from '../useAgentConfig';
 import { categoryMeta } from '../tool-categories';
 import { CustomToolBuilder } from './CustomToolBuilder';
@@ -30,9 +30,6 @@ export function ToolsTab({
   onCustomSave,
   onCustomToggle,
   onCustomRemove,
-  onCustomTest,
-  testing,
-  testResults,
 }: {
   catalogue: CatalogueTool[];
   toolDrafts: Record<string, ToolDraft>;
@@ -43,9 +40,6 @@ export function ToolsTab({
   onCustomSave: (entry: CustomToolEntry) => void;
   onCustomToggle: (toolName: string, enabled: boolean) => void;
   onCustomRemove: (toolName: string) => void | Promise<void>;
-  onCustomTest: (key: string, def: CustomToolDefinition, args: Record<string, unknown>) => void;
-  testing: string | null;
-  testResults: Record<string, string>;
 }) {
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -53,6 +47,7 @@ export function ToolsTab({
 
   const [builderOpen, setBuilderOpen] = useState(false);
   const [editingTool, setEditingTool] = useState<CustomToolEntry | undefined>();
+  const [builderSeq, setBuilderSeq] = useState(0);
 
   const reservedNames = useMemo(
     () => [...catalogue.map((t) => t.name), ...customTools.map((c) => c.toolName)],
@@ -126,11 +121,13 @@ export function ToolsTab({
         onToggle={onCustomToggle}
         onEdit={(entry) => {
           setEditingTool(entry);
+          setBuilderSeq((n) => n + 1);
           setBuilderOpen(true);
         }}
         onRemove={onCustomRemove}
         onNew={() => {
           setEditingTool(undefined);
+          setBuilderSeq((n) => n + 1);
           setBuilderOpen(true);
         }}
       />
@@ -256,15 +253,16 @@ export function ToolsTab({
         </div>
       )}
 
+      {/* Keyed per open: the builder seeds its state from `initial` once, so
+          without a fresh instance a "New function" after an edit would open
+          pre-filled with the last tool. */}
       <CustomToolBuilder
+        key={builderSeq}
         open={builderOpen}
         initial={editingTool}
         existingNames={reservedNames}
         onClose={() => setBuilderOpen(false)}
         onSave={onCustomSave}
-        onTest={onCustomTest}
-        testing={testing}
-        testResults={testResults}
       />
     </div>
   );

@@ -78,7 +78,6 @@ export default function AgentDetailPage() {
     upsertCustomTool,
     setCustomToolEnabled,
     removeCustomTool,
-    testCustomDefinition,
     save,
     discard,
     testTool,
@@ -349,9 +348,6 @@ export default function AgentDetailPage() {
                 onCustomSave={upsertCustomTool}
                 onCustomToggle={setCustomToolEnabled}
                 onCustomRemove={removeCustomTool}
-                onCustomTest={testCustomDefinition}
-                testing={testing}
-                testResults={testResults}
               />
             )}
             {tab === 'knowledge' && <KnowledgeTab />}
