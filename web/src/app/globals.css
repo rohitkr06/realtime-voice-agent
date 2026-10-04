@@ -3824,6 +3824,19 @@ button {
   }
 }
 
+/* The CSS fallback orb's breath (ParticleOrb FallbackOrb). Transform only:
+   it stays smooth without a GPU, and nothing fades so it can't vanish if
+   frames stall. */
+@keyframes orbBreathe {
+  0%,
+  100% {
+    transform: scale(0.96);
+  }
+  50% {
+    transform: scale(1.04);
+  }
+}
+
 @keyframes dotPulse {
   0%,
   100% {
