@@ -132,6 +132,14 @@ export default function AgentDetailPage() {
     () => ({ tools: enabledCount, variables: agentVariables(draft).rows.length }),
     [enabledCount, draft],
   );
+  /** Enabled tools by display name, for the Overview's Behavior row. */
+  const enabledToolNames = useMemo(
+    () => [
+      ...catalogue.filter((t) => toolDrafts[t.name]?.enabled).map((t) => t.displayName),
+      ...customTools.filter((c) => c.enabled).map((c) => c.toolName),
+    ],
+    [catalogue, toolDrafts, customTools],
+  );
 
   // Sticky header condenses once the page's scroll container (the shell's
   // <main>) has scrolled past COMPACT_AT, and only restores at the very top.
@@ -324,7 +332,7 @@ export default function AgentDetailPage() {
                 agent={agent}
                 draft={draft}
                 setField={setField}
-                enabledCount={enabledCount}
+                toolNames={enabledToolNames}
                 onGoToTab={goToTab}
               />
             )}
