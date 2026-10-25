@@ -29,8 +29,21 @@ export interface KnowledgeSourceRecord {
   text?: string;
   charCount: number;
   chunkCount: number;
+  /** Uploaded file size in bytes (`file` only), shown as "PDF · 214 KB". */
+  byteSize?: number;
   createdAt: number;
   updatedAt: number;
+}
+
+/** What the knowledge-base list shows per base, from its sources. */
+export interface KnowledgeSourceSummary {
+  sourceCount: number;
+  /** Passages across ready sources. */
+  chunkCount: number;
+  /** Sources still being processed: the page polls while any are. */
+  processingCount: number;
+  /** Latest change to any source; unset when the base has none. */
+  lastSourceUpdatedAt?: number;
 }
 
 export interface KnowledgeChunkRecord {

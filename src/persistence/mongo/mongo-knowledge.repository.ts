@@ -10,7 +10,10 @@ import type {
   KnowledgeSourceRecord,
   KnowledgeSourceStatus,
 } from '../../knowledge/knowledge.types';
-import { cosineScore } from '../../knowledge/knowledge-context';
+import {
+  cosineScore,
+  summarizeSources,
+} from '../../knowledge/knowledge-context';
 import { EMBEDDING_DIMENSIONS } from '../../knowledge/embeddings';
 import {
   KnowledgeBaseDocument,
@@ -180,6 +183,26 @@ export class MongoKnowledgeRepository
     return true;
   }
 
+  /**
+   * ponytail: reads the owner's source rows (four small fields) and counts in
+   * process; an aggregation if an owner ever has thousands of sources.
+   */
+  async summarizeSources(ownerId: string) {
+    const rows = await this.sourceModel
+      .find({ ownerId })
+      .select('kbId status chunkCount updatedAt')
+      .lean()
+      .exec();
+    return summarizeSources(
+      rows.map((r) => ({
+        kbId: r.kbId,
+        status: r.status as KnowledgeSourceStatus,
+        chunkCount: r.chunkCount ?? 0,
+        updatedAt: r.updatedAt,
+      })),
+    );
+  }
+
   async listProcessing() {
     const docs = await this.sourceModel
       .find({ status: 'processing' })
@@ -316,6 +339,7 @@ function toSource(doc: KnowledgeSourceEntity): KnowledgeSourceRecord {
     text: doc.text,
     charCount: doc.charCount ?? 0,
     chunkCount: doc.chunkCount ?? 0,
+    byteSize: doc.byteSize,
     createdAt: doc.createdAt,
     updatedAt: doc.updatedAt,
   };

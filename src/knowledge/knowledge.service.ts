@@ -35,6 +35,7 @@ import type {
   KnowledgeHit,
   KnowledgeSourceKind,
   KnowledgeSourceRecord,
+  KnowledgeSourceSummary,
 } from './knowledge.types';
 import { parseKindFor, type ParseKind } from './parse';
 
@@ -69,8 +70,25 @@ export class KnowledgeService implements OnApplicationBootstrap {
 
   // ── Bases ─────────────────────────────────────────────────────────────────
 
-  listBases(ownerId: string): Promise<KnowledgeBaseRecord[]> {
-    return this.repo.listBases(ownerId);
+  /** The owner's bases with their source counts (the list view). */
+  async listBases(
+    ownerId: string,
+  ): Promise<(KnowledgeBaseRecord & KnowledgeSourceSummary)[]> {
+    const [bases, summaries] = await Promise.all([
+      this.repo.listBases(ownerId),
+      this.repo.summarizeSources(ownerId),
+    ]);
+    return bases.map((b) => ({
+      ...b,
+      sourceCount: 0,
+      chunkCount: 0,
+      processingCount: 0,
+      ...summaries.get(b.kbId),
+    }));
+  }
+
+  getBase(ownerId: string, kbId: string): Promise<KnowledgeBaseRecord> {
+    return this.requireBase(ownerId, kbId);
   }
 
   async createBase(
@@ -194,11 +212,46 @@ export class KnowledgeService implements OnApplicationBootstrap {
       file.originalname,
       {
         origin: file.originalname,
+        byteSize: file.size,
       },
     );
     const data = new Uint8Array(file.buffer);
     this.ingest(source, () => parseAndChunk({ kind, data }));
     return source;
+  }
+
+  /**
+   * Fetch a web page source again (Re-fetch, or Retry after a failure). Its
+   * passages are replaced once the new fetch is processed.
+   */
+  async refetch(
+    ownerId: string,
+    kbId: string,
+    sourceId: string,
+  ): Promise<KnowledgeSourceRecord> {
+    const source = await this.repo.findSource(sourceId, ownerId);
+    if (!source || source.kbId !== kbId) {
+      throw new NotFoundException('Source not found');
+    }
+    if (source.kind !== 'url' || !source.origin) {
+      throw new BadRequestException('Only web pages can be fetched again');
+    }
+    if (source.status === 'processing') return source;
+    const url = this.checkUrl(source.origin);
+    await this.repo.updateSource(sourceId, ownerId, {
+      status: 'processing',
+      error: undefined,
+    });
+    // Without the old text: ingest keeps full text only for small pages, and a
+    // set `text` would make it keep a page that has since grown.
+    const processing = {
+      ...source,
+      status: 'processing' as const,
+      error: undefined,
+      text: undefined,
+    };
+    this.ingest(processing, () => this.fetchAndParse(url));
+    return processing;
   }
 
   async deleteSource(
@@ -236,7 +289,8 @@ export class KnowledgeService implements OnApplicationBootstrap {
    * TLS — measured 2 s cold vs ~0.5 s warm, which alone blew the budget.
    */
   private warmUp(accountOpenAiKey: string | undefined): void {
-    const key = accountOpenAiKey ?? this.configService.get<string>('openai.apiKey');
+    const key =
+      accountOpenAiKey ?? this.configService.get<string>('openai.apiKey');
     if (key) void embedTexts(['warm-up'], key).catch(() => undefined);
   }
 

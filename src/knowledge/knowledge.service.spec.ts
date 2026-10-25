@@ -112,6 +112,33 @@ describe('KnowledgeService', () => {
     );
   });
 
+  it('lists bases with their source, passage and processing counts', async () => {
+    const empty = await service.createBase('alice', 'Empty');
+    const kb = await service.createBase('alice', 'Support');
+    const source = await service.addText('alice', kb.kbId, 'Pricing', 'Pro costs 999.');
+    await waitFor(async () => (await repo.findSource(source.sourceId, 'alice'))?.status === 'ready');
+
+    const list = await service.listBases('alice');
+    expect(list.find((b) => b.kbId === kb.kbId)).toMatchObject({
+      sourceCount: 1,
+      chunkCount: 1,
+      processingCount: 0,
+    });
+    expect(list.find((b) => b.kbId === empty.kbId)).toMatchObject({ sourceCount: 0, chunkCount: 0 });
+    expect(await service.listBases('mallory')).toEqual([]);
+  });
+
+  it('re-fetches web pages only', async () => {
+    const kb = await service.createBase('alice', 'Support');
+    const text = await service.addText('alice', kb.kbId, 'Pricing', 'Pro costs 999.');
+    await expect(service.refetch('alice', kb.kbId, text.sourceId)).rejects.toThrow(
+      'Only web pages can be fetched again',
+    );
+    await expect(service.refetch('mallory', kb.kbId, text.sourceId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
   it('records why an ingest failed', async () => {
     global.fetch = jest.fn(
       async () => new Response('bad key', { status: 401 }),

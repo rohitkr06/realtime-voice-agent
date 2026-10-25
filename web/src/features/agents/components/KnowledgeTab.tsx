@@ -8,7 +8,6 @@ import { Field, Input, Switch } from '@/components/ui/Field';
 import { Button } from '@/components/ui/Button';
 import type { AgentDraft } from '../useAgentConfig';
 import { createKnowledgeBase, fetchKnowledgeBases, type KnowledgeBase } from '@/lib/api/knowledge';
-import { SourcesPanel } from '@/features/knowledge/components/KnowledgeSources';
 
 /**
  * Which of the account's knowledge bases this agent answers from (saved with
@@ -24,7 +23,6 @@ export function KnowledgeTab({
 }) {
   const [bases, setBases] = useState<KnowledgeBase[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [open, setOpen] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [newName, setNewName] = useState('');
 
@@ -54,7 +52,6 @@ export function KnowledgeTab({
       setCreating(false);
       setBases((prev) => [kb, ...(prev ?? [])]);
       toggle(kb.kbId, true);
-      setOpen(kb.kbId);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -137,15 +134,10 @@ export function KnowledgeTab({
                   <span className="min-w-0 flex-1 truncate text-nav font-medium" style={{ color: 'var(--fg-ink)' }}>
                     {kb.name}
                   </span>
-                  <Button variant="ghost" size="sm" onClick={() => setOpen(open === kb.kbId ? null : kb.kbId)}>
-                    {open === kb.kbId ? 'Close' : 'Sources'}
-                  </Button>
+                  <Link href={`/knowledge/${encodeURIComponent(kb.kbId)}`} className="btn btn--ghost btn--sm">
+                    Sources
+                  </Link>
                 </div>
-                {open === kb.kbId && (
-                  <div className="px-4 pb-4" style={{ borderTop: '1px solid var(--line-hairline)' }}>
-                    <SourcesPanel kbId={kb.kbId} />
-                  </div>
-                )}
               </Panel>
             ))}
           </div>

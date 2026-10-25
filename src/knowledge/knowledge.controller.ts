@@ -48,6 +48,11 @@ export class KnowledgeController {
     return this.knowledge.createBase(user.userId, dto.name);
   }
 
+  @Get(':kbId')
+  get(@CurrentUser() user: RequestUser, @Param('kbId') kbId: string) {
+    return this.knowledge.getBase(user.userId, kbId);
+  }
+
   @Patch(':kbId')
   rename(
     @CurrentUser() user: RequestUser,
@@ -107,6 +112,17 @@ export class KnowledgeController {
   ) {
     if (!file) throw new BadRequestException('Attach a file as "file"');
     return toView(await this.knowledge.addFile(user.userId, kbId, file));
+  }
+
+  /** Web pages only: fetch the page again (Re-fetch / Retry). */
+  @Throttle({ default: { ttl: 60_000, limit: 20 } })
+  @Post(':kbId/sources/:sourceId/refetch')
+  async refetch(
+    @CurrentUser() user: RequestUser,
+    @Param('kbId') kbId: string,
+    @Param('sourceId') sourceId: string,
+  ) {
+    return toView(await this.knowledge.refetch(user.userId, kbId, sourceId));
   }
 
   @Delete(':kbId/sources/:sourceId')

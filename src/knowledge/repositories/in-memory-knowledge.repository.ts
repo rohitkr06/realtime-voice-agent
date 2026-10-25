@@ -6,7 +6,7 @@ import type {
   KnowledgeHit,
   KnowledgeSourceRecord,
 } from '../knowledge.types';
-import { cosineScore } from '../knowledge-context';
+import { cosineScore, summarizeSources } from '../knowledge-context';
 
 /** Memory mode (local dev): brute-force cosine over every chunk. */
 @Injectable()
@@ -84,6 +84,12 @@ export class InMemoryKnowledgeRepository implements KnowledgeRepository {
   async findSource(sourceId: string, ownerId: string) {
     const source = this.sources.get(sourceId);
     return source?.ownerId === ownerId ? { ...source } : null;
+  }
+
+  async summarizeSources(ownerId: string) {
+    return summarizeSources(
+      [...this.sources.values()].filter((s) => s.ownerId === ownerId),
+    );
   }
 
   async deleteSource(sourceId: string, ownerId: string) {
