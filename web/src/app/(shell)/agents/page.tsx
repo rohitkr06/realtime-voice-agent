@@ -248,9 +248,11 @@ export default function AgentsPage() {
       <CreateAgentModal
         open={showForm}
         onClose={() => setShowForm(false)}
-        onCreated={() => {
+        onCreated={(agent) => {
           setShowForm(false);
-          void reload();
+          // Straight into the editor on the Voice tab: an agent on the server
+          // defaults isn't set up yet, and models and voice are what to pick next.
+          router.push(`/agents/${encodeURIComponent(agent.agentId)}/voice`);
         }}
       />
 
@@ -556,7 +558,7 @@ function CreateAgentModal({
 }: {
   open: boolean;
   onClose: () => void;
-  onCreated: () => void;
+  onCreated: (agent: Agent) => void;
 }) {
   const [name, setName] = useState('');
   const [creating, setCreating] = useState(false);
@@ -569,16 +571,16 @@ function CreateAgentModal({
     setCreating(true);
     setError(null);
     try {
-      await createAgent({
+      const agent = await createAgent({
         name: name.trim(),
         systemPrompt:
           'You are a helpful voice assistant. Keep answers short and natural for speech.',
       });
       setName('');
-      onCreated();
+      // Leaves `creating` on: the page is navigating away to the editor.
+      onCreated(agent);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Create failed');
-    } finally {
       setCreating(false);
     }
   };
@@ -595,7 +597,7 @@ function CreateAgentModal({
       />
       <div className="modal relative">
         <DialogHead id="create-agent-title" title="New agent" onClose={onClose} />
-        <p className="modal__hint">Give it a name. You can configure everything else next.</p>
+        <p className="modal__hint">Give it a name. Next you'll pick its voice and models.</p>
 
         <form onSubmit={(e) => void onSubmit(e)} className="flex flex-col gap-4">
           <Field label="Display name" htmlFor="new-agent-name">
@@ -616,7 +618,7 @@ function CreateAgentModal({
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" loading={creating}>
-              Create agent
+              Create and set up
               {!creating && <ArrowRight size={16} strokeWidth={2.2} aria-hidden="true" />}
             </Button>
           </div>
