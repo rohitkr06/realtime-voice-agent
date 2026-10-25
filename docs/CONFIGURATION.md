@@ -90,7 +90,8 @@ Twilio still run on operator accounts for every call.
 |---|---|---|
 | `WEB_SEARCH_PROVIDER` | `tavily` | `tavily` \| `brave` |
 | `TAVILY_API_KEY` / `BRAVE_SEARCH_API_KEY` | — | |
-| `CUSTOM_TOOL_ALLOWED_HOSTS` | — | Comma-separated host allowlist for custom HTTP tools. When empty, a private/reserved-range denylist applies instead. **Set this for untrusted tenants**: the denylist doesn't stop DNS rebinding. |
+| `KNOWLEDGE_RETRIEVAL_BUDGET_MS` | `600` | Most a turn waits for knowledge-base retrieval (embedding + search) before answering without it. Lower it on a server close to OpenAI (US); the embedding call alone is ~550 ms from India. |
+| `CUSTOM_TOOL_ALLOWED_HOSTS` | — | Comma-separated host allowlist for custom HTTP tools (also knowledge-base web pages). When empty, a private/reserved-range denylist applies instead. **Set this for untrusted tenants**: the denylist doesn't stop DNS rebinding. |
 
 ### Scripts only
 

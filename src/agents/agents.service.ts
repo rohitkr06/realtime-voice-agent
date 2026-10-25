@@ -408,6 +408,7 @@ export class AgentsService {
       analysisFields: agent.analysisFields,
       responsiveness: agent.responsiveness,
       recordingEnabled: agent.recordingEnabled,
+      knowledgeBaseIds: agent.knowledgeBaseIds?.length ? agent.knowledgeBaseIds : undefined,
       webhookUrl: agent.webhookUrl || undefined,
       webhookSecret: agent.webhookSecret,
       enabledTools,

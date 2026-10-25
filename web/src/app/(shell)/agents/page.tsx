@@ -114,6 +114,7 @@ export default function AgentsPage() {
         analysisFields: agent.analysisFields,
         responsiveness: agent.responsiveness,
         recordingEnabled: agent.recordingEnabled,
+        knowledgeBaseIds: agent.knowledgeBaseIds,
         // The copy gets its own signing secret from the server.
         webhookUrl: agent.webhookUrl,
       });

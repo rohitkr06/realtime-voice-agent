@@ -62,6 +62,7 @@ const FIELD_TABS: Record<keyof AgentDraft, AgentTabId[]> = {
   analysisFields: ['advanced'],
   responsiveness: ['advanced'],
   recordingEnabled: ['advanced'],
+  knowledgeBaseIds: ['knowledge'],
   webhookUrl: ['advanced'],
   rotateWebhookSecret: ['advanced'],
 };

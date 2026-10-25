@@ -50,6 +50,7 @@ export class PromptBuilderService {
     userUtterance: string,
     contentMode?: ContentMode,
     replyLength?: ReplyLength,
+    knowledgeContext?: string,
   ): {
     messages: LlmMessage[];
     tools: LlmToolDefinition[];
@@ -58,7 +59,14 @@ export class PromptBuilderService {
       state.enabledTools,
       state.toolConfigs,
     );
-    const systemPrompt = this.buildSystemPrompt(state, tools, contentMode, replyLength);
+    // Last, after the rules, so the reference block can't be read as part of
+    // the agent's own instructions. Per turn: rebuilt every call to build().
+    const systemPrompt = [
+      this.buildSystemPrompt(state, tools, contentMode, replyLength),
+      knowledgeContext,
+    ]
+      .filter(Boolean)
+      .join('\n\n');
 
     // The window is applied here — the only place the LLM's context is
     // assembled. state.llmMessages keeps the full history for the record.

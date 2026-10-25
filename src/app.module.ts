@@ -14,6 +14,7 @@ import { SttModule } from './stt/stt.module';
 import { LlmModule } from './llm/llm.module';
 import { TtsModule } from './tts/tts.module';
 import { AgentsModule } from './agents/agents.module';
+import { KnowledgeModule } from './knowledge/knowledge.module';
 import { TwilioModule } from './twilio/twilio.module';
 import { SuggestionsModule } from './suggestions/suggestions.module';
 import { AuthModule } from './auth/auth.module';
@@ -49,6 +50,7 @@ import { HealthController } from './health.controller';
     TtsModule,
     CallLogsModule,
     AgentsModule,
+    KnowledgeModule,
     VoiceAgentModule,
     LivekitModule,
     SessionModule,

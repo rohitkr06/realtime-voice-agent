@@ -22,6 +22,12 @@ import { CallLogsService } from '../call-logs/call-logs.service';
 import { PostCallAnalysisService } from '../call-logs/post-call-analysis.service';
 import { FreeTierService } from '../call-logs/free-tier.service';
 import { WebhookService, type WebhookEventType } from '../webhooks/webhook.service';
+import { KnowledgeService } from '../knowledge/knowledge.service';
+import {
+  knowledgeBlock,
+  shouldRetrieve,
+  type CallKnowledge,
+} from '../knowledge/knowledge-context';
 import { freeCallMaxMs, MIN_FREE_CALL_MS } from '../call-logs/free-tier';
 import {
   DEFAULT_IDLE_HANGUP_SECONDS,
@@ -93,6 +99,8 @@ const PROVIDER_CONFIG_PATH: Record<string, string> = {
 interface ActiveSessionContext {
   session: VoiceAgentSession;
   ownerId: string;
+  /** How this call uses the agent's knowledge bases; decided at call start. */
+  knowledge: CallKnowledge;
   /** Caller's decrypted BYOK provider keys, keyed by provider name. Never logged or persisted. */
   providerKeys: Record<string, string>;
   sttStream: SttStreamHandle | null;
@@ -310,6 +318,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     @Optional() private readonly accountService?: AccountService,
     @Optional() private readonly freeTier?: FreeTierService,
     @Optional() private readonly webhooks?: WebhookService,
+    @Optional() private readonly knowledge?: KnowledgeService,
   ) {}
 
   /**
@@ -558,9 +567,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       },
     });
 
+    const knowledge = await this.prepareKnowledge(ownerId, callId, config, providerKeys.openai);
+
     const context: ActiveSessionContext = {
       session,
       ownerId,
+      knowledge,
       providerKeys,
       sttStream: null,
       isProcessingTurn: false,
@@ -2257,6 +2269,11 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // PromptBuilderService (call.maxHistoryMessages).
     session.conversationHistory.push({ role: 'user', content: utterance });
 
+    // Reference passages for this turn (bounded by the retrieval budget). A
+    // newer turn or a barge-in during the search makes this one stale.
+    const knowledgeContext = await this.knowledgeForTurn(context, utterance, turnSignal);
+    if (generationId !== context.responseGenerationId) return;
+
     this.performanceService.recordMilestone(session.callId, 'llm_start');
 
     const orchStart = Date.now();
@@ -2507,6 +2524,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
         contentMode,
         turnId: generationId,
         reconcilePrevious,
+        knowledgeContext,
       },
       {
         onLlmFallback: (failed, next) => {
@@ -2824,6 +2842,67 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       if (remainingMs > 0) await this.delay(remainingMs + 250);
       await this.stopSession(roomName, 'agent');
     }
+  }
+
+  /** The call's knowledge mode. Never throws: a call without knowledge beats no call. */
+  private async prepareKnowledge(
+    ownerId: string,
+    callId: string,
+    config: AgentConfig,
+    accountOpenAiKey: string | undefined,
+  ): Promise<CallKnowledge> {
+    if (!this.knowledge || !config.knowledgeBaseIds?.length) return { mode: 'none' };
+    try {
+      const knowledge = await this.knowledge.prepareForCall(
+        ownerId,
+        config.knowledgeBaseIds,
+        accountOpenAiKey,
+      );
+      this.logger.log(`[${callId}] Knowledge: ${knowledge.mode}`);
+      return knowledge;
+    } catch (err) {
+      this.logger.warn(`[${callId}] Knowledge unavailable for this call: ${(err as Error).message}`);
+      return { mode: 'none' };
+    }
+  }
+
+  /**
+   * This turn's reference material: the whole (small) base, or the passages
+   * closest to what the caller said. Retrieved passages are shown in the
+   * console's live transcript as a `knowledge_search` step.
+   */
+  private async knowledgeForTurn(
+    context: ActiveSessionContext,
+    utterance: string,
+    signal: AbortSignal,
+  ): Promise<string | undefined> {
+    const { knowledge } = context;
+    if (knowledge.mode === 'inline') return knowledge.block;
+    if (knowledge.mode !== 'retrieve' || !this.knowledge || !shouldRetrieve(utterance)) return undefined;
+
+    const started = Date.now();
+    const hits = await this.knowledge.retrieve(knowledge, utterance, context.providerKeys.openai, signal);
+    if (signal.aborted) return undefined;
+    const { roomName, callId } = context.session;
+    const latencyMs = Date.now() - started;
+    this.logger.log(`[${callId}] Knowledge: ${hits.length} passage(s) in ${latencyMs}ms`);
+    if (hits.length === 0) return undefined;
+    void this.livekitRtcService.publishLiveEvent(roomName, {
+      kind: 'tool',
+      id: `knowledge-${started}`,
+      name: 'knowledge_search',
+      status: 'ok',
+      latencyMs,
+      args: { query: utterance },
+      output: {
+        passages: hits.map((h) => ({
+          source: h.title,
+          score: Math.round(h.score * 100) / 100,
+          excerpt: h.text.slice(0, 240),
+        })),
+      },
+    });
+    return knowledgeBlock(hits);
   }
 
   private delay(ms: number): Promise<void> {
