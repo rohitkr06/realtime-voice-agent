@@ -358,7 +358,7 @@ export default function AgentDetailPage() {
                 onCustomRemove={removeCustomTool}
               />
             )}
-            {tab === 'knowledge' && <KnowledgeTab />}
+            {tab === 'knowledge' && <KnowledgeTab draft={draft} setField={setField} />}
             {tab === 'variables' && (
               <VariablesTab draft={draft} setField={setField} />
             )}

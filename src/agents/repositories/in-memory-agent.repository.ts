@@ -56,6 +56,7 @@ export class InMemoryAgentRepository implements AgentRepository {
       analysisFields: input.analysisFields,
       responsiveness: input.responsiveness,
       recordingEnabled: input.recordingEnabled,
+      knowledgeBaseIds: input.knowledgeBaseIds,
       webhookUrl: input.webhookUrl,
       webhookSecret: input.webhookSecret,
       phoneNumber: input.phoneNumber,

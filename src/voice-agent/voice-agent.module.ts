@@ -15,6 +15,7 @@ import { RecordingModule } from '../recording/recording.module';
 import { isMongoPersistence } from '../persistence/persistence.config';
 import { AccountModule } from '../account/account.module';
 import { WebhooksModule } from '../webhooks/webhooks.module';
+import { KnowledgeModule } from '../knowledge/knowledge.module';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { WebhooksModule } from '../webhooks/webhooks.module';
     AgentsModule,
     RecordingModule,
     WebhooksModule,
+    KnowledgeModule,
     // BYOK account keys only exist in Mongo-backed accounts mode (see AccountModule).
     ...(isMongoPersistence() ? [AccountModule] : []),
   ],

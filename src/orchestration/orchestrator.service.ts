@@ -209,6 +209,7 @@ export class OrchestratorService {
         input.userUtterance,
         input.contentMode,
         input.replyLength,
+        input.knowledgeContext,
       );
 
       this.logger.log(

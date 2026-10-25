@@ -251,6 +251,14 @@ export class CreateAgentDto {
   @IsBoolean()
   recordingEnabled?: boolean;
 
+  /** The owner's knowledge bases this agent answers from; another owner's ids simply match nothing. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  knowledgeBaseIds?: string[];
+
   /**
    * Where call events are POSTed. HTTPS only ('' turns webhooks off); the
    * private-address / allowed-host check runs again on every delivery.
@@ -421,6 +429,14 @@ export class UpdateAgentDto {
   @IsOptional()
   @IsBoolean()
   recordingEnabled?: boolean;
+
+  /** The owner's knowledge bases this agent answers from; another owner's ids simply match nothing. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(64, { each: true })
+  knowledgeBaseIds?: string[];
 
   /**
    * Where call events are POSTed. HTTPS only ('' turns webhooks off); the

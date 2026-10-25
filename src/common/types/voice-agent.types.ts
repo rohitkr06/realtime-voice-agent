@@ -84,6 +84,8 @@ export interface AgentConfig {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** Knowledge bases the agent answers from (src/knowledge). */
+  knowledgeBaseIds?: string[];
   /** Call events go here, signed with webhookSecret (webhook.service.ts). */
   webhookUrl?: string;
   /** Never logged: redactAgentConfig strips it. */

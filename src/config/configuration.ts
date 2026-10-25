@@ -85,6 +85,13 @@ export default () => ({
   webSearch: {
     provider: process.env.WEB_SEARCH_PROVIDER ?? 'tavily',
   },
+  knowledge: {
+    /** Most a turn waits for knowledge retrieval before answering without it. */
+    retrievalBudgetMs: Number.parseInt(
+      process.env.KNOWLEDGE_RETRIEVAL_BUDGET_MS ?? '600',
+      10,
+    ),
+  },
   customTools: {
     /**
      * Optional comma-separated allowlist of hostnames custom HTTP tools may call.

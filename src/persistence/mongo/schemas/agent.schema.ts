@@ -121,6 +121,10 @@ export class AgentEntity {
   @Prop()
   recordingEnabled?: boolean;
 
+  /** Owner's knowledge bases (knowledge_bases.kbId) this agent answers from. */
+  @Prop({ type: [String], default: undefined })
+  knowledgeBaseIds?: string[];
+
   /** HTTPS endpoint for call events; unset/'' = off. */
   @Prop()
   webhookUrl?: string;

@@ -80,6 +80,12 @@ export interface OrchestrationTurnInput {
   turnId?: number;
   /** Fix-up for the previous turn if it was cut short — see reconcile-turn.ts. */
   reconcilePrevious?: TurnReconciliation;
+  /**
+   * Reference material for this turn only (knowledge-context.ts knowledgeBlock).
+   * Goes into this turn's system prompt, never into state.llmMessages, so
+   * passages don't pile up in the history window.
+   */
+  knowledgeContext?: string;
 }
 
 export interface OrchestrationTurnResult {

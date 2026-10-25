@@ -25,6 +25,17 @@ import {
   ConversationEntity,
   ConversationSchema,
 } from './mongo/schemas/conversation.schema';
+import { KNOWLEDGE_REPOSITORY } from '../knowledge/interfaces/knowledge-repository.interface';
+import { InMemoryKnowledgeRepository } from '../knowledge/repositories/in-memory-knowledge.repository';
+import { MongoKnowledgeRepository } from './mongo/mongo-knowledge.repository';
+import {
+  KnowledgeBaseEntity,
+  KnowledgeBaseSchema,
+  KnowledgeChunkEntity,
+  KnowledgeChunkSchema,
+  KnowledgeSourceEntity,
+  KnowledgeSourceSchema,
+} from './mongo/schemas/knowledge.schema';
 
 /**
  * Configuration-driven persistence.
@@ -67,12 +78,17 @@ export class PersistenceModule {
             { name: ConversationEntity.name, schema: ConversationSchema },
             { name: AgentEntity.name, schema: AgentSchema },
             { name: AgentToolEntity.name, schema: AgentToolSchema },
+            { name: KnowledgeBaseEntity.name, schema: KnowledgeBaseSchema },
+            { name: KnowledgeSourceEntity.name, schema: KnowledgeSourceSchema },
+            { name: KnowledgeChunkEntity.name, schema: KnowledgeChunkSchema },
           ]),
         ],
         providers: [
           MongoCallLogsRepository,
           MongoConversationStateRepository,
           MongoAgentRepository,
+          MongoKnowledgeRepository,
+          { provide: KNOWLEDGE_REPOSITORY, useExisting: MongoKnowledgeRepository },
           {
             provide: CALL_LOGS_REPOSITORY,
             useExisting: MongoCallLogsRepository,
@@ -90,6 +106,7 @@ export class PersistenceModule {
           CALL_LOGS_REPOSITORY,
           CONVERSATION_STATE_REPOSITORY,
           AGENT_REPOSITORY,
+          KNOWLEDGE_REPOSITORY,
         ],
       };
     }
@@ -100,6 +117,8 @@ export class PersistenceModule {
         InMemoryCallLogsRepository,
         InMemoryConversationStateRepository,
         InMemoryAgentRepository,
+        InMemoryKnowledgeRepository,
+        { provide: KNOWLEDGE_REPOSITORY, useExisting: InMemoryKnowledgeRepository },
         {
           provide: CALL_LOGS_REPOSITORY,
           useExisting: InMemoryCallLogsRepository,
@@ -117,6 +136,7 @@ export class PersistenceModule {
         CALL_LOGS_REPOSITORY,
         CONVERSATION_STATE_REPOSITORY,
         AGENT_REPOSITORY,
+        KNOWLEDGE_REPOSITORY,
       ],
     };
   }

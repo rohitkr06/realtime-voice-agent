@@ -69,6 +69,7 @@ export const agentSchema = z.object({
   analysisFields: z.array(analysisFieldSchema).optional(),
   responsiveness: z.enum(['patient', 'normal', 'snappy']).optional(),
   recordingEnabled: z.boolean().optional(),
+  knowledgeBaseIds: z.array(z.string()).optional(),
   webhookUrl: z.string().optional(),
   /** Signs webhook bodies; issued by the server once a URL is set. */
   webhookSecret: z.string().optional(),
@@ -340,6 +341,8 @@ export async function updateAgent(
     analysisFields?: AnalysisField[];
     responsiveness?: 'patient' | 'normal' | 'snappy';
     recordingEnabled?: boolean;
+    /** Replaces the whole list; [] detaches every knowledge base. */
+    knowledgeBaseIds?: string[];
     /** '' turns webhooks off. */
     webhookUrl?: string;
     /** Issue a new signing secret (the old one stops verifying). */

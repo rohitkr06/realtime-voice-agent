@@ -54,6 +54,8 @@ export interface AgentRecord {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** Knowledge bases this agent answers from (owner's, see src/knowledge). Replaced whole on update. */
+  knowledgeBaseIds?: string[];
   /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
   webhookUrl?: string;
   /** Signs webhook bodies (webhook-signing.ts). Server-generated, shown to the owner only. */
@@ -118,6 +120,8 @@ export interface CreateAgentInput {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** Knowledge bases this agent answers from (owner's, see src/knowledge). Replaced whole on update. */
+  knowledgeBaseIds?: string[];
   /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
   webhookUrl?: string;
   /** Server-set by AgentsService; not part of any client DTO. */
@@ -167,6 +171,8 @@ export interface UpdateAgentInput {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** Knowledge bases this agent answers from (owner's, see src/knowledge). Replaced whole on update. */
+  knowledgeBaseIds?: string[];
   /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
   webhookUrl?: string;
   /** Issue a new webhookSecret (the old one stops verifying). Not stored. */
@@ -223,6 +229,8 @@ export interface ResolvedAgentSessionConfig {
   responsiveness?: Responsiveness;
   /** false = calls aren't recorded. Unset = recorded. */
   recordingEnabled?: boolean;
+  /** Knowledge bases this agent answers from (owner's, see src/knowledge). Replaced whole on update. */
+  knowledgeBaseIds?: string[];
   /** HTTPS endpoint for call.started/ended/analyzed events; '' = off. See webhook.service.ts. */
   webhookUrl?: string;
   webhookSecret?: string;

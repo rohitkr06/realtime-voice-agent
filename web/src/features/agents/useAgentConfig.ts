@@ -80,6 +80,8 @@ export interface AgentDraft {
   responsiveness: 'patient' | 'normal' | 'snappy';
   /** Record calls (on unless the owner turned it off). */
   recordingEnabled: boolean;
+  /** Knowledge bases the agent answers from. */
+  knowledgeBaseIds: string[];
   /** '' = no webhook. */
   webhookUrl: string;
   /** Transient: ask the server for a new signing secret on the next save. */
@@ -140,6 +142,7 @@ const EMPTY_DRAFT: AgentDraft = {
   analysisFields: [],
   responsiveness: 'normal',
   recordingEnabled: true,
+  knowledgeBaseIds: [],
   webhookUrl: '',
   rotateWebhookSecret: false,
 };
@@ -191,6 +194,7 @@ function draftFromAgent(agent: Agent): AgentDraft {
     })),
     responsiveness: agent.responsiveness ?? 'normal',
     recordingEnabled: agent.recordingEnabled !== false,
+    knowledgeBaseIds: agent.knowledgeBaseIds ?? [],
     webhookUrl: agent.webhookUrl ?? '',
     rotateWebhookSecret: false,
   };
@@ -403,6 +407,7 @@ export function useAgentConfig(agentId: string) {
         analysisFields: toAnalysisFields(draft.analysisFields),
         responsiveness: draft.responsiveness,
         recordingEnabled: draft.recordingEnabled,
+        knowledgeBaseIds: draft.knowledgeBaseIds,
         webhookUrl: draft.webhookUrl.trim(),
         ...(draft.rotateWebhookSecret ? { rotateWebhookSecret: true } : {}),
       });

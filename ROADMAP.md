@@ -88,7 +88,18 @@ In rough order of customer demand:
 2. **Call transfer** (SIP REFER cold transfer, then warm transfer with a summary).
 3. **Voicemail / IVR detection:** regex-first, LLM on unknown, duration shortcut (Dograh's design, AUDIT P2-16).
 4. **DTMF** send and receive.
-5. **Knowledge base / RAG:** document upload, chunk + embed, retrieval as a tool with a latency budget.
+5. **Knowledge base / RAG:** ✅ 2026-10-25 (phase 1, `src/knowledge`). Account-level knowledge
+   bases agents link to; sources are text, FAQ pairs, one web page, or a file (.pdf/.docx/.txt/
+   .md/.csv/.html, 20 MB), parsed and chunked on a worker thread, embedded with OpenAI
+   `text-embedding-3-small` (512-d) and searched with Atlas Vector Search (owner + base filter
+   inside the query; in-process scoring on non-Atlas Mongo). A base under ~6K tokens goes into the
+   prompt whole; a larger one is searched each turn within `KNOWLEDGE_RETRIEVAL_BUDGET_MS`
+   (default 600), skipping filler turns. Passages are framed as data, not instructions, and shown
+   in the console transcript. A restart re-ingests text, FAQs and pages. *Still open:* search as a
+   tool, hybrid keyword + vector search and a reranker, website crawl and re-sync, originals in S3
+   (so files survive a restart mid-ingest), scanned PDFs (docling-serve), multilingual embeddings
+   (Hinglish recall is weaker: a refund question ranked the delivery passage first in testing),
+   embedding-cost metering, an eval set. Production needs an M10+ Atlas cluster, not M0.
 6. **Structured post-call extraction** + success criteria. **Eval / simulation harness** (scripted caller → scored transcript).
 7. **Agent versioning** (draft / publish / rollback).
 8. **Indian-language STT:** ✅ 2026-09-27. Deepgram `nova-3` is selectable per agent, and
