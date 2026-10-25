@@ -7,6 +7,7 @@ import { motion } from 'motion/react';
 import {
   LayoutDashboard,
   Bot,
+  BookOpen,
   PhoneCall,
   BarChart3,
   ChevronRight,
@@ -83,6 +84,7 @@ function useElapsed(since: number | null): string | null {
 const NAV = [
   { href: '/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
   { href: '/agents', icon: Bot, label: 'Agents' },
+  { href: '/knowledge', icon: BookOpen, label: 'Knowledge Base' },
   { href: '/phone-numbers', icon: Phone, label: 'Phone Numbers' },
   { href: '/calls', icon: PhoneCall, label: 'Calls' },
   { href: '/analytics', icon: BarChart3, label: 'Analytics' },

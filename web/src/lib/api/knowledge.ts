@@ -52,6 +52,9 @@ export const fetchKnowledgeBases = () =>
 export const createKnowledgeBase = (name: string) =>
   call('/api/knowledge-bases', json('POST', { name }), (v) => baseSchema.parse(v));
 
+export const renameKnowledgeBase = (kbId: string, name: string) =>
+  call(kbPath(kbId), json('PATCH', { name }), (v) => baseSchema.parse(v));
+
 export const deleteKnowledgeBase = (kbId: string) =>
   call(kbPath(kbId), { method: 'DELETE' }, () => undefined);
 
