@@ -59,6 +59,10 @@ export class KnowledgeSourceEntity {
   @Prop({ default: 0 })
   chunkCount!: number;
 
+  /** Uploaded file size, `file` sources only. */
+  @Prop()
+  byteSize?: number;
+
   @Prop({ required: true })
   createdAt!: number;
 

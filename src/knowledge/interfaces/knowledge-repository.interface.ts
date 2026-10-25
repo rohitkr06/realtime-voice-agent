@@ -3,6 +3,7 @@ import type {
   KnowledgeChunkRecord,
   KnowledgeHit,
   KnowledgeSourceRecord,
+  KnowledgeSourceSummary,
 } from '../knowledge.types';
 
 export const KNOWLEDGE_REPOSITORY = Symbol('KNOWLEDGE_REPOSITORY');
@@ -45,6 +46,10 @@ export interface KnowledgeRepository {
   deleteSource(sourceId: string, ownerId: string): Promise<boolean>;
   /** Sources left 'processing' by a restart (every owner). */
   listProcessing(): Promise<KnowledgeSourceRecord[]>;
+  /** Per-base counts for the owner's knowledge-base list, keyed by kbId. */
+  summarizeSources(
+    ownerId: string,
+  ): Promise<Map<string, KnowledgeSourceSummary>>;
 
   /** Replaces the source's chunks. */
   replaceChunks(

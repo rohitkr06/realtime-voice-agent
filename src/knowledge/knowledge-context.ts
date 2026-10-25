@@ -1,5 +1,9 @@
 import { hasContentWord } from '../voice-agent/barge-in.util';
-import type { KnowledgeHit, KnowledgeSourceRecord } from './knowledge.types';
+import type {
+  KnowledgeHit,
+  KnowledgeSourceRecord,
+  KnowledgeSourceSummary,
+} from './knowledge.types';
 
 /**
  * A knowledge base this small (~6K tokens) goes into the prompt whole: no
@@ -92,6 +96,32 @@ export function usableHits(
   return hits
     .filter((h) => h.score >= minScore)
     .sort((a, b) => b.score - a.score);
+}
+
+/** Per-base counts for the list view, from the owner's sources. */
+export function summarizeSources(
+  sources: Pick<
+    KnowledgeSourceRecord,
+    'kbId' | 'status' | 'chunkCount' | 'updatedAt'
+  >[],
+): Map<string, KnowledgeSourceSummary> {
+  const byBase = new Map<string, KnowledgeSourceSummary>();
+  for (const s of sources) {
+    const sum = byBase.get(s.kbId) ?? {
+      sourceCount: 0,
+      chunkCount: 0,
+      processingCount: 0,
+    };
+    sum.sourceCount += 1;
+    if (s.status === 'ready') sum.chunkCount += s.chunkCount;
+    if (s.status === 'processing') sum.processingCount += 1;
+    sum.lastSourceUpdatedAt = Math.max(
+      sum.lastSourceUpdatedAt ?? 0,
+      s.updatedAt,
+    );
+    byBase.set(s.kbId, sum);
+  }
+  return byBase;
 }
 
 /** Cosine similarity mapped to 0..1 the way Atlas scores it. In-memory search only. */

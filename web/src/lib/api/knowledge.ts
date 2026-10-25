@@ -8,6 +8,15 @@ const baseSchema = z.object({
 });
 export type KnowledgeBase = z.infer<typeof baseSchema>;
 
+/** A base as the list returns it, with counts from its sources. */
+const summarySchema = baseSchema.extend({
+  sourceCount: z.number(),
+  chunkCount: z.number(),
+  processingCount: z.number(),
+  lastSourceUpdatedAt: z.number().nullish(),
+});
+export type KnowledgeBaseSummary = z.infer<typeof summarySchema>;
+
 const sourceSchema = z.object({
   sourceId: z.string(),
   kbId: z.string(),
@@ -18,6 +27,7 @@ const sourceSchema = z.object({
   origin: z.string().nullish(),
   charCount: z.number(),
   chunkCount: z.number(),
+  byteSize: z.number().nullish(),
   createdAt: z.number(),
   updatedAt: z.number(),
 });
@@ -47,7 +57,10 @@ const json = (method: string, body: unknown): RequestInit => ({
 const kbPath = (kbId: string) => `/api/knowledge-bases/${encodeURIComponent(kbId)}`;
 
 export const fetchKnowledgeBases = () =>
-  call('/api/knowledge-bases', undefined, (v) => z.array(baseSchema).parse(v));
+  call('/api/knowledge-bases', undefined, (v) => z.array(summarySchema).parse(v));
+
+export const fetchKnowledgeBase = (kbId: string) =>
+  call(kbPath(kbId), undefined, (v) => baseSchema.parse(v));
 
 export const createKnowledgeBase = (name: string) =>
   call('/api/knowledge-bases', json('POST', { name }), (v) => baseSchema.parse(v));
@@ -69,6 +82,12 @@ export function uploadSource(kbId: string, file: File) {
   form.append('file', file);
   return call(`${kbPath(kbId)}/sources/upload`, { method: 'POST', body: form }, (v) => sourceSchema.parse(v));
 }
+
+/** Web pages only: fetch the page again. */
+export const refetchSource = (kbId: string, sourceId: string) =>
+  call(`${kbPath(kbId)}/sources/${encodeURIComponent(sourceId)}/refetch`, { method: 'POST' }, (v) =>
+    sourceSchema.parse(v),
+  );
 
 export const deleteSource = (kbId: string, sourceId: string) =>
   call(`${kbPath(kbId)}/sources/${encodeURIComponent(sourceId)}`, { method: 'DELETE' }, () => undefined);
