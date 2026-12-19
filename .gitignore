@@ -20,3 +20,6 @@ coverage/
 
 # Local call recordings written by RecordingService in dev
 recordings/
+
+# raw per-run metrics (summaries live in REPORTS/*.md, baseline in REPORTS/baseline.json)
+REPORTS/metrics/
