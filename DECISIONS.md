@@ -56,3 +56,10 @@ PR.
 Options: a local scheduled task (this PC must be on, Claude app open, Windows-native test run)
 or a cloud routine (runs without the PC, Linux, needs GitHub access). Reports go to `REPORTS/`
 always, plus the owner's chosen channel (Gmail connector or push notification).
+
+### D-009 · 2026-12-19 · `eslint` added to `web/` devDependencies
+CI's frontend job runs `npx next lint --dir src`. `web/` had an `eslint.config.mjs` but no `eslint`
+package, so the job failed on every `master` merge from #68 on (`ESLint must be installed`).
+Dropping the lint step would weaken a check, so we added `eslint@^9` instead. The config still
+has no rules and `eslint-config-next` isn't added: that's a lint-policy change for its own task,
+not part of fixing CI.

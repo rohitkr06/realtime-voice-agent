@@ -14,7 +14,7 @@ before the hourly loop starts. Master is green, but one suite is flaky (B1).
 | Latency (scripted, injected 180 ms) | p50 189 ms · p95 191 ms: the pipeline adds ~9 ms |
 | Error log lines in e2e | 0 |
 | Lint | 1,073 errors, 108 warnings (backlog; gate blocks increases) |
-| Web | not measured by the gate; has no tests (B13) |
+| Web | not measured by the gate; has no tests (B13). CI's frontend job had been red on `master` since at least #68: `next lint` found no `eslint` in `web/`. PR #73 adds it as a devDependency (D-009) |
 
 Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/metrics.mjs --gate`.
 
