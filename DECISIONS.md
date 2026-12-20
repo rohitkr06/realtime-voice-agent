@@ -41,21 +41,27 @@ brief. The Tester gets the task's acceptance criteria and the diff, never the Bu
 reasoning. The Reviewer gets the diff + acceptance criteria and can reject. The orchestrating run
 only routes between them and enforces the gate.
 
-### D-006 · 2026-12-19 · Merging (pending owner approval)
-Work happens on `auto/<id>-<slug>` branches, pushed, with a PR to `master` (repo history merges
-PRs). Merge only via `gh pr merge --merge` after the local gate passes, GitHub CI is green and the
-Reviewer approved. Never push to `master`, never force-push, never rebase published branches.
+### D-006 · 2026-12-19, decided 2026-12-20 · The owner merges every PR
+Work happens on `auto/<id>-<slug>` branches, pushed, with a PR to `master`. The loop opens the PR
+once the local gate passes and the Reviewer approved, emails the owner, and never merges itself.
+Never push to `master`, never force-push, never rebase published branches. Because PRs wait for
+review, the loop stops starting tasks while 2 of its PRs are open, and picks tasks that don't touch
+an open PR's files.
 
-### D-007 · 2026-12-19 · The loop works in its own git worktree
+### D-007 · 2026-12-19 · The loop works in its own git worktree (superseded by D-008: cloud runs)
 `..\LiveKit-POC-auto`, not the owner's checkout, which has uncommitted work and untracked
 design hand-off folders. Each cycle is one PR carrying code, tests and the updated memory files;
 a cycle with no code still opens a memory-only PR, so nothing ever lands on `master` without a
 PR.
 
-### D-008 · 2026-12-19 · Scheduling and reporting (pending owner answers)
-Options: a local scheduled task (this PC must be on, Claude app open, Windows-native test run)
-or a cloud routine (runs without the PC, Linux, needs GitHub access). Reports go to `REPORTS/`
-always, plus the owner's chosen channel (Gmail connector or push notification).
+### D-008 · 2026-12-19, decided 2026-12-20 · Cloud schedule, email reports
+A cloud scheduled task, weekdays 10:00–20:00 Asia/Kolkata every 2 hours, so the owner's laptop
+can stay off while they're at the office. Every 2 hours rather than hourly because the owner
+reviews each PR; hourly would pile PRs up. Runs are Linux, so D-007's worktree no longer applies
+(each run has its own checkout) and the latency baseline is re-recorded there (`metrics.mjs` now
+stores the platform and refuses to compare across platforms). Reports: always in `REPORTS/`,
+emailed only when something needs the owner, plus a daily summary from the 20:00 run. The email
+address lives in the scheduled task's prompt, not the repo.
 
 ### D-009 · 2026-12-19 · `eslint` added to `web/` devDependencies
 CI's frontend job runs `npx next lint --dir src`. `web/` had an `eslint.config.mjs` but no `eslint`
@@ -63,3 +69,11 @@ package, so the job failed on every `master` merge from #68 on (`ESLint must be 
 Dropping the lint step would weaken a check, so we added `eslint@^9` instead. The config still
 has no rules and `eslint-config-next` isn't added: that's a lint-policy change for its own task,
 not part of fixing CI.
+
+### D-010 · 2026-12-20 · Owner's product decisions
+- Guardrail classifier timeout (B6): **fail-closed**, speak the refusal line.
+- Web test runner (B13): **approved**, Vitest as a `web/` devDependency.
+- Barge-in default (B15): **stays off**. Revisit with the owner once noise and echo tests exist.
+- Retention (B16): **keep everything** for now. No TTL, no deletion. Revisit before real customers.
+- Paid API calls: **the minimum**, one daily smoke check (B17). Tell the owner at once when a
+  provider is out of credit.

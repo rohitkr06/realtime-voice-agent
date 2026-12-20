@@ -50,10 +50,21 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** repository/unit test that a saved state contains no header secret; e2e
   conversation still passes with a custom tool configured.
 
-### B6 · Guardrail LLM classifier has no timeout [L5] · needs-decision
+### B17 · Daily real-provider smoke check · todo
+Fakes can't catch a provider changing its API or a key running out. Owner approved the minimum
+real calls (D-010).
+- **AC:** `scripts/provider-smoke.mjs` makes one short request per configured provider (STT: a
+  ~1 s committed WAV fixture; LLM: one tiny completion, a few output tokens; TTS: one short
+  sentence) using only the keys in the environment. Providers with no key are reported as
+  "skipped: no key", not failed, and make no call. Out-of-credit / over-quota answers (for
+  example OpenAI 429 `insufficient_quota`) are reported distinctly as `OUT OF CREDIT: <provider>`.
+  Prints a one-line result per provider; never prints a key. Not part of `jest` or the gate.
+- **Test plan:** a unit test for the result classifier (ok / no key / out of credit / other
+  error) with canned responses; one manual run without keys shows every provider skipped.
+
+### B6 · Guardrail LLM classifier has no timeout [L5] · todo
 - **AC:** the classifier call has its own timeout (proposed 1500 ms) and uses the call's BYOK key
-  when present. **Decision needed:** on timeout, speak the reply (fail-open, the rule tier already
-  ran) or the refusal line (fail-closed)? Default if no answer: fail-closed, the safer option.
+  when present. On timeout it fails closed: the refusal line is spoken (owner decision, D-010).
 - **Test plan:** `guardrail.service.spec.ts`: slow classifier → timeout path; BYOK key passed.
 
 ## Next
@@ -88,16 +99,27 @@ formatting-only commits (prettier), never mixed with behaviour changes.
   `LIVEKIT_SIP_PHONE_NUMBER_MAP` either removed from config/docs/.env.example or wired up.
   Removal only if nothing reads them.
 
+### B13 · Web dashboard test runner · todo
+Owner approved Vitest (D-010).
+- **AC:** Vitest as a `web/` devDependency, `npm test` in `web/`, one real test of existing
+  logic (e.g. a store or a formatter), and a `npx vitest run` step in CI's frontend job.
+
+### B14 · Voice console timeout when the agent never joins [R3 frontend] · blocked (B13)
+
+### B18 · Barge-in under noise and echo: tests first [T1] · todo
+Barge-in stays off by default (D-010) until these exist. Then ask the owner again about B15.
+- **AC:** scenarios in `voice-agent.service.spec.ts` with `BARGE_IN_ENABLED` on: background
+  noise interims and the agent's own echo transcribed back must not interrupt; a real caller
+  sentence must. No default changes.
+
+## Decided, not scheduled
+
+- **B15 · Barge-in on by default [T1]:** stays off (D-010). Revisit after B18.
+- **B16 · Retention / TTL on `call_events`, `calls`, recordings [S3]:** keep everything for now
+  (D-010). Revisit before real customers.
+
 ## Blocked / needs your decision
 
-- **B13 · Web dashboard has no tests at all.** Adding a runner (Vitest or Playwright) is a new
-  dependency: needs your OK. Until then web changes are gated only by `tsc`, `next lint` and
-  `next build`, so the Planner avoids web feature work. **needs-decision**
-- **B14 · Voice console timeout when the agent never joins [R3 frontend]** (web). Blocked on B13.
-- **B15 · Barge-in on by default [T1].** Product decision (your deployment already sets it).
-  **needs-decision**
-- **B16 · Retention / TTL on `call_events`, `calls`, recordings [S3].** Deletes data: needs
-  your approval and a retention period. **needs-decision**
 - **Architectural (proposal only, never autonomous):** recordings to S3 via LiveKit Egress [S2],
   agent runtime out of the API process [S1], semantic turn detection [L3], pooled Cartesia
   socket [L2].

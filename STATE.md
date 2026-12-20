@@ -1,7 +1,7 @@
 # State
 
-**Updated:** 2026-12-19 (first-time setup) · **Status:** 🟡 setup done, waiting for owner approval
-before the hourly loop starts. Master is green, but one suite is flaky (B1).
+**Updated:** 2026-12-20 (loop configured) · **Status:** 🟡 loop approved, first cloud run pending.
+Master is green, but one suite is flaky (B1).
 
 ## Health on `master` (3653d18)
 
@@ -24,7 +24,9 @@ First-time setup: see [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md)
 
 ## In progress
 
-Nothing. The loop has not started.
+Nothing yet. Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00
+Asia/Kolkata every 2 hours, owner merges PRs. The first cloud run re-records the latency
+baseline on Linux (the current one is from Windows).
 
 ## Known issues
 
@@ -34,16 +36,20 @@ keyless fallback, X3 tool secrets persisted, L5 guardrail classifier timeout (ne
 
 ## Escalated / needs owner
 
-- Approval of this setup (loop not started).
-- Decisions listed in BACKLOG "Blocked / needs your decision" and B6.
+- Add the provider API keys to the cloud environment, so the daily real-provider check (B17) can
+  run. Until then it reports "no keys" and makes no calls.
 
 ## Reporting
 
-Channel: **not set yet** (waiting for owner). Reports are saved in `REPORTS/` regardless.
+Email to the owner via the Gmail connector (the address is in the scheduled task's prompt, kept
+out of the repo), only when something needs the owner
+(see LOOP.md "Reporting"), plus a daily summary from the 20:00 run. Every report is also saved in
+`REPORTS/`.
 
 ## Budget
 
-Real STT/LLM/TTS calls per run: **0** (all tests use mocks) until the owner sets a number.
+Real STT/LLM/TTS calls: the minimum, which is one daily smoke check (B17), one short request per
+provider. Out-of-credit or over-quota answers are emailed to the owner at once.
 
 ## Running totals (today)
 
