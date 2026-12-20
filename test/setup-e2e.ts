@@ -22,6 +22,14 @@ for (const key of [
   'PYAI_API_KEY',
   'RUMIK_API_KEY',
   'OPENROUTER_API_KEY',
+  'GROQ_API_KEY',
+  'SARVAM_API_KEY',
+  'GEMINI_API_KEY',
+  'TAVILY_API_KEY',
+  'BRAVE_SEARCH_API_KEY',
+  'TWILIO_AUTH_TOKEN',
+  'LIVEKIT_API_SECRET',
+  'MONGODB_URI',
 ]) {
   process.env[key] = '';
 }

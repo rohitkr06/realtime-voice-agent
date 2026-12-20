@@ -1,7 +1,7 @@
 # Architecture
 
-This document describes how the system works today, verified against the code on branch
-`fix/caption-sync-and-voice-speed`. Where the design has a known flaw, it links to
+This document describes how the system works today, re-verified against `master` (3653d18) on
+2026-12-19. Where the design has a known flaw, it links to
 [KNOWN_ISSUES.md](KNOWN_ISSUES.md) instead of glossing over it.
 
 ## 1. Components
@@ -35,6 +35,33 @@ This document describes how the system works today, verified against the code on
   not over HTTP.
 - **Persistence**: repository interfaces with a MongoDB implementation and an in-memory one, picked
   once at boot by `PERSISTENCE_PROVIDER`. Auth, BYOK keys and suggestions exist **only** in Mongo mode.
+
+Backend modules (`src/`), by role:
+
+| Module | Role |
+|---|---|
+| `session`, `voice-agent` | HTTP entry for calls; the per-call pipeline (turn loop, barge-in, captions, idle policy, TTS fallback) |
+| `orchestration` | One LLM turn: conversation state, prompt builder, tool registry + execution (built-in and custom HTTP tools), response planner, guardrails |
+| `stt`, `llm`, `tts` | Provider adapters over raw `fetch`/`ws`. `tts/voice-catalog.ts` is the single source of truth for TTS providers and voices |
+| `livekit` | Room tokens + webhooks (`livekit.service`), the agent's RTC participant and playback queue (`livekit-rtc.service`) |
+| `knowledge` | Knowledge bases: ingest (parse → chunk on a worker thread → OpenAI embeddings), per-turn retrieval or whole-base injection |
+| `call-logs` | Call records + events, transcripts, analytics, post-call analysis (summary, sentiment, custom fields), free-tier metering |
+| `webhooks` | Outbound `call.started/ended/analyzed`, HMAC-signed, SSRF-checked |
+| `recording`, `performance`, `cost` | Call audio mix, latency milestones (p50/p95), cost estimates |
+| `agents`, `auth`, `account`, `twilio`, `suggestions` | Agent CRUD + tool config, JWT auth, BYOK keys, phone numbers, prompt suggestions |
+| `persistence` | Mongo schemas + repositories, selected at boot |
+
+### External services
+
+| Service | Used for | How |
+|---|---|---|
+| LiveKit (Cloud or self-hosted) | WebRTC rooms, SIP bridge, webhooks | `livekit-server-sdk` + `@livekit/rtc-node` |
+| Deepgram (nova-2/3), PyAI | Streaming STT | WebSocket |
+| OpenAI, Anthropic, Groq, OpenRouter | LLM (streaming, tools); OpenAI also embeddings | `fetch` + SSE |
+| OpenAI, Cartesia, ElevenLabs, Sarvam, Rumik, PyAI | TTS | `fetch` / WebSocket |
+| Tavily / Brave | `web_search` tool | `fetch` |
+| Twilio | Phone numbers, Elastic SIP trunk | `twilio` SDK |
+| MongoDB (Atlas for vector search) | Persistence, knowledge vectors | `mongoose` |
 
 ## 2. Call lifecycle
 
@@ -204,3 +231,16 @@ LLM context: `state.llmMessages` holds the full history. `PromptBuilderService` 
 
 Streaming bodies (LLM SSE, HTTP TTS) abort after 15 s without data (`readWithIdleTimeout`), so a
 stalled provider fails the turn over to the fallback response or fallback TTS instead of hanging.
+
+## 7. Tests and quality gates
+
+| Layer | Where | What it covers |
+|---|---|---|
+| Unit | `src/**/*.spec.ts` (Jest) | Pure logic and services with fakes |
+| Pipeline integration | `src/voice-agent/voice-agent.service.spec.ts` | The real `VoiceAgentService` with faked STT/TTS/LiveKit/orchestrator on Jest fake timers: turn-taking, barge-in, captions, end_call, idle, free tier, knowledge |
+| E2E smoke | `test/app.e2e-spec.ts` | Whole `AppModule` boots; SSRF, validation, rate limit, health |
+| E2E conversation | `test/conversation.e2e-spec.ts` | Scripted caller turns through HTTP → real pipeline → real OpenAI adapters with `fetch` faked (other hosts blocked); tool call, guardrail, transcript, per-turn latency |
+
+`node scripts/metrics.mjs` runs all of it plus `tsc` and ESLint and prints one summary;
+`--gate` compares against `REPORTS/baseline.json` (see DECISIONS.md D-003/D-004). The web app has
+no tests yet (BACKLOG B13).

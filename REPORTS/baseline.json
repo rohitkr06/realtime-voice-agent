@@ -1,0 +1,43 @@
+{
+  "at": "2026-12-19T07:31:17.007Z",
+  "commit": "3653d18",
+  "typecheck": {
+    "ok": true
+  },
+  "lint": {
+    "errors": 1073,
+    "warnings": 108
+  },
+  "unit": {
+    "ok": true,
+    "passed": 375,
+    "failed": 0,
+    "suitesFailed": 0,
+    "total": 375,
+    "secs": 16,
+    "failures": []
+  },
+  "coverage": {
+    "lines": 47,
+    "statements": 45.7,
+    "branches": 40.5,
+    "functions": 41.95
+  },
+  "e2e": {
+    "ok": true,
+    "passed": 10,
+    "failed": 0,
+    "total": 10,
+    "conversationOk": true,
+    "errorLogLines": 0
+  },
+  "latency": {
+    "p50Ms": 189,
+    "p95Ms": 191,
+    "turns": 8,
+    "injected": {
+      "llmTtftMs": 120,
+      "ttsTtfbMs": 60
+    }
+  }
+}
