@@ -40,6 +40,9 @@ const readJson = (p) =>
 const m = {
   at: new Date().toISOString(),
   commit: run('git rev-parse --short HEAD').out.trim().split('\n')[0],
+  // Latency and timing differ by machine, so a baseline only gates runs on
+  // the same platform. The first baseline predates this field (Windows).
+  platform: process.platform,
 };
 
 const tsc = run('npx tsc --noEmit -p tsconfig.json');
@@ -131,6 +134,11 @@ if (args.has('--gate')) {
     process.exit(1);
   }
   const fails = [];
+  const basePlatform = base.platform ?? 'win32';
+  if (basePlatform !== m.platform)
+    fails.push(
+      `baseline was recorded on ${basePlatform}, this is ${m.platform}: re-record it with --baseline on fresh origin/master`,
+    );
   if (!m.typecheck.ok) fails.push('typecheck');
   if (!m.unit.ok || m.unit.failed || m.unit.suitesFailed)
     fails.push('unit tests');
