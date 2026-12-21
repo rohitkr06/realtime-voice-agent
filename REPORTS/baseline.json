@@ -1,11 +1,12 @@
 {
-  "at": "2026-12-19T07:31:17.007Z",
-  "commit": "3653d18",
+  "at": "2026-12-21T04:35:27.676Z",
+  "commit": "a7d14e7",
+  "platform": "linux",
   "typecheck": {
     "ok": true
   },
   "lint": {
-    "errors": 1073,
+    "errors": 1069,
     "warnings": 108
   },
   "unit": {
@@ -14,13 +15,13 @@
     "failed": 0,
     "suitesFailed": 0,
     "total": 375,
-    "secs": 16,
+    "secs": 7,
     "failures": []
   },
   "coverage": {
-    "lines": 47,
-    "statements": 45.7,
-    "branches": 40.5,
+    "lines": 46.98,
+    "statements": 45.69,
+    "branches": 40.48,
     "functions": 41.95
   },
   "e2e": {
@@ -32,8 +33,8 @@
     "errorLogLines": 0
   },
   "latency": {
-    "p50Ms": 189,
-    "p95Ms": 191,
+    "p50Ms": 182,
+    "p95Ms": 184,
     "turns": 8,
     "injected": {
       "llmTtftMs": 120,
