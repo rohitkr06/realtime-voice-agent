@@ -20,11 +20,11 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 ## Last run
 
-First-time setup: see [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
+2026-12-21 10h: Linux baseline re-recorded, see [REPORTS/2026-12-21-10.md](REPORTS/2026-12-21-10.md). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
 
 ## In progress
 
-Nothing yet. Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00
+PR auto/20261221-10-rebaseline-linux re-records the baseline on Linux (awaiting merge). Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00
 Asia/Kolkata every 2 hours, owner merges PRs. The first cloud run re-records the latency
 baseline on Linux (the current one is from Windows).
 
