@@ -22,7 +22,7 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** run the full suite with coverage 5×; confirm `voice-agent.service.spec.ts` still
   drives the real service.
 
-### B2 · Stale `in_progress` call records after a crash [R4] · todo
+### B2 · Stale `in_progress` call records after a crash [R4] · done
 - **AC:** on boot, calls still `in_progress` and older than `MAX_CALL_DURATION_MS` (+ margin) are
   finalized as `error` with a reason, in both repositories (Mongo + in-memory). Live calls of the
   current process are never touched. KNOWN_ISSUES R4 and ROADMAP #15 updated.

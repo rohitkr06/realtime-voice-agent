@@ -183,13 +183,18 @@ concurrency `acquire` after `initCall` and made a failed room join run the full 
 teardown (the slot and call record used to leak). *Still open:* the voice console has no timeout if
 the agent never joins for other reasons (LiveKit outage mid-bring-up).
 
-**R4 · Deploys and crashes leave calls `in_progress` forever** — P1 [PARTLY FIXED 2026-09-23]
+**R4 · Deploys and crashes leave calls `in_progress` forever** — P1 [FIXED 2026-12-23]
 **Fix (deploys):** `VoiceAgentService.beforeApplicationShutdown` publishes a notice to each caller
 and ends every live call through `stopSession`, so records are finalized with an error reason before
 Mongo disconnects. *Still open (crashes):* after a hard crash, call records stay `in_progress`. The
 orphan sweeper archives *conversations* but not *call records*
 ([conversation-cleanup.service.ts:40](src/orchestration/conversation-cleanup.service.ts#L40)).
-Needs a boot-time sweep for `in_progress` calls older than `MAX_CALL_DURATION_MS`.
+**Fix (crashes, 2026-12-23):** `CallLogsService.sweepStaleCalls` runs at boot (fire-and-forget, errors
+caught and logged) and calls `CallLogsRepository.finalizeStaleInProgress` (Mongo + in-memory) to close
+`in_progress` records created more than `MAX_CALL_DURATION_MS` + 5 min ago as `error` / `endedBy: error`,
+with a reason in the call's errors. Calls this process is running are excluded, and the sweep is skipped
+when `MAX_CALL_DURATION_MS=0`. A per-agent cap can only shorten the global one, so the global cap is a
+safe bound. Not periodic: a crash is only repaired at the next boot.
 
 **R5 · No LLM or STT fallback** — P1 [LLM FIXED 2026-09-25; STT OPEN]
 **Fix (LLM):** `LlmService.generateWithFallback` retries on `LLM_FALLBACK_PROVIDER` when the agent's
