@@ -209,21 +209,28 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     }
     // Mongoose rejects an array (aggregation-pipeline) update unless updatePipeline is set.
     const res = await this.callModel
-      .updateMany(filter, [
-        {
-          $set: {
-            status: 'error',
-            endedBy: 'error',
-            endedAt: '$updatedAt',
-            durationMs: {
-              $max: [0, { $subtract: ['$updatedAt', '$createdAt'] }],
-            },
-            callErrors: {
-              $concatArrays: [{ $ifNull: ['$callErrors', []] }, [opts.reason]],
+      .updateMany(
+        filter,
+        [
+          {
+            $set: {
+              status: 'error',
+              endedBy: 'error',
+              endedAt: '$updatedAt',
+              durationMs: {
+                $max: [0, { $subtract: ['$updatedAt', '$createdAt'] }],
+              },
+              callErrors: {
+                $concatArrays: [
+                  { $ifNull: ['$callErrors', []] },
+                  [opts.reason],
+                ],
+              },
             },
           },
-        },
-      ], { updatePipeline: true })
+        ],
+        { updatePipeline: true },
+      )
       .exec();
     return res.modifiedCount ?? 0;
   }
