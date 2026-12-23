@@ -3,6 +3,7 @@ import { MongoCallLogsRepository } from './mongo-call-logs.repository';
 type UpdateManyArgs = [
   Record<string, unknown>,
   Array<{ $set: Record<string, unknown> }>,
+  { updatePipeline?: boolean },
 ];
 
 describe('MongoCallLogsRepository.finalizeStaleInProgress', () => {
@@ -106,5 +107,15 @@ describe('MongoCallLogsRepository.finalizeStaleInProgress', () => {
         reason: 'r',
       }),
     ).rejects.toThrow('mongo down');
+  });
+
+  it('passes updatePipeline: true (Mongoose rejects array updates without it)', async () => {
+    const { repo, args } = build();
+    await repo.finalizeStaleInProgress({
+      createdBefore: 1000,
+      excludeCallIds: [],
+      reason: 'crashed',
+    });
+    expect(args()[2]).toEqual({ updatePipeline: true });
   });
 });

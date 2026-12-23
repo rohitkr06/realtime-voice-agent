@@ -207,6 +207,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     if (opts.excludeCallIds.length) {
       filter.callId = { $nin: opts.excludeCallIds };
     }
+    // Mongoose rejects an array (aggregation-pipeline) update unless updatePipeline is set.
     const res = await this.callModel
       .updateMany(filter, [
         {
@@ -222,7 +223,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
             },
           },
         },
-      ])
+      ], { updatePipeline: true })
       .exec();
     return res.modifiedCount ?? 0;
   }
