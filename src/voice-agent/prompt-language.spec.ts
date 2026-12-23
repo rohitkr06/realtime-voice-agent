@@ -17,4 +17,29 @@ describe('withReplyLanguage', () => {
     const once = withReplyLanguage('Be brief.', 'hi');
     expect(withReplyLanguage(once, 'hi')).toBe(once);
   });
+
+  it('names the language from the catalog for Hindi (Devanagari instruction text survives)', () => {
+    const out = withReplyLanguage('Be brief.', 'hi');
+    expect(out.startsWith('Be brief.')).toBe(true);
+    expect(out.endsWith(hi)).toBe(true);
+    const hinglish = replyLanguageInstruction('hinglish');
+    expect(withReplyLanguage('x', 'hinglish')).toContain(hinglish);
+    expect(withReplyLanguage(withReplyLanguage('x', 'hinglish'), 'hinglish').split(hinglish)).toHaveLength(2);
+  });
+
+  it('still appends to an empty prompt', () => {
+    expect(withReplyLanguage('', 'hi')).toContain(hi);
+  });
+
+  it('appends when the prompt only mentions the language in other words', () => {
+    const out = withReplyLanguage('Customers often speak Hindi; be polite.', 'hi');
+    expect(out).toContain(hi);
+  });
+
+  it('only de-dupes the same language (another language is added, not replaced)', () => {
+    const once = withReplyLanguage('Be brief.', 'hi');
+    const twice = withReplyLanguage(once, 'es');
+    expect(twice).toContain(hi);
+    expect(twice).toContain(replyLanguageInstruction('es'));
+  });
 });
