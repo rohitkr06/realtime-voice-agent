@@ -24,7 +24,11 @@ describe('withReplyLanguage', () => {
     expect(out.endsWith(hi)).toBe(true);
     const hinglish = replyLanguageInstruction('hinglish');
     expect(withReplyLanguage('x', 'hinglish')).toContain(hinglish);
-    expect(withReplyLanguage(withReplyLanguage('x', 'hinglish'), 'hinglish').split(hinglish)).toHaveLength(2);
+    expect(
+      withReplyLanguage(withReplyLanguage('x', 'hinglish'), 'hinglish').split(
+        hinglish,
+      ),
+    ).toHaveLength(2);
   });
 
   it('still appends to an empty prompt', () => {
@@ -32,7 +36,10 @@ describe('withReplyLanguage', () => {
   });
 
   it('appends when the prompt only mentions the language in other words', () => {
-    const out = withReplyLanguage('Customers often speak Hindi; be polite.', 'hi');
+    const out = withReplyLanguage(
+      'Customers often speak Hindi; be polite.',
+      'hi',
+    );
     expect(out).toContain(hi);
   });
 
