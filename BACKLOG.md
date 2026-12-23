@@ -11,7 +11,7 @@ Status: `todo` · `in-progress` · `blocked (reason)` · `needs-decision` · `do
 
 ## Now
 
-### B1 · The pipeline test suite fails to load about 1 run in 3: broken · in review (PR from auto/20261221-14-jest-livekit-stub)
+### B1 · The pipeline test suite fails to load about 1 run in 3: broken · done 2026-12-21
 `voice-agent.service.spec.ts` sometimes dies with "Cannot find native binding" from
 `@livekit/rtc-ffi-bindings` when Jest runs suites in parallel workers (1 of 9 full runs on
 2026-12-19; passes alone and in the other runs). The spec fakes LiveKit completely, but
