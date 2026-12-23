@@ -45,18 +45,17 @@ import { SttService } from '../stt/stt.service';
 import { TtsService } from '../tts/tts.service';
 import { TtsRequest, TtsResult, TtsWordTimestamp } from '../common/types/tts.types';
 import {
-  DEFAULT_LANGUAGE,
   DEFAULT_TTS_PROVIDER,
   KEY_PROVIDERS,
   deepgramModelFor,
   LLM_PROVIDERS,
   llmModelFor,
   reconcileVoiceConfig,
-  replyLanguageInstruction,
   sttLanguageFor,
   voiceLanguage,
 } from '../tts/voice-catalog';
 import { isFreeOpenRouterModel } from '../llm/openrouter-models';
+import { withReplyLanguage } from './prompt-language';
 import { SentenceCaptionScheduler } from './caption-scheduler';
 import { toSpeakableText } from '../tts/speakable-text';
 import { buildFallbackChain, runWithFallback } from './tts-fallback';
@@ -366,11 +365,11 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     // The third leg of the language fan-out: STT gets a language code and TTS
     // gets a model that can speak it, but neither makes the LLM *reply* in it.
     // Baked in once here so every downstream prompt build inherits it.
-    if (config.language && config.language !== DEFAULT_LANGUAGE) {
-      config.systemPrompt = [
-        config.systemPrompt ?? DEFAULT_AGENT_CONFIG.systemPrompt,
-        `\n${replyLanguageInstruction(config.language)}`,
-      ].join('\n');
+    if (config.language) {
+      config.systemPrompt = withReplyLanguage(
+        config.systemPrompt ?? DEFAULT_AGENT_CONFIG.systemPrompt ?? '',
+        config.language,
+      );
     }
     // Resolved once so the stream, cost and call record agree on the model:
     // the agent's choice if it transcribes the language, else nova-3 for the
@@ -836,12 +835,16 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     if (!context) throw new NotFoundException(`No active session for room: ${roomName}`);
 
     const { session } = context;
-    session.agentConfig = { ...session.agentConfig, systemPrompt: prompt };
+    // startSession baked the language instruction into the prompt; the edit
+    // replaces the whole prompt, so re-apply it (idempotently) or the agent
+    // silently goes back to the caller's language.
+    const effective = withReplyLanguage(prompt, session.agentConfig?.language);
+    session.agentConfig = { ...session.agentConfig, systemPrompt: effective };
     const history = session.conversationHistory;
     if (history[0]?.role === 'system') {
-      history[0] = { role: 'system', content: prompt };
+      history[0] = { role: 'system', content: effective };
     } else {
-      history.unshift({ role: 'system', content: prompt });
+      history.unshift({ role: 'system', content: effective });
     }
 
     void this.livekitRtcService.publishLiveEvent(roomName, { kind: 'state', state: 'prompt_updated' });

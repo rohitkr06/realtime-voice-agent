@@ -321,10 +321,14 @@ once its audio starts. It runs through the same per-call chain as turns, so it l
 caller's first turn. The Claude provider anchors a history that opens on an assistant message with a
 neutral user turn.
 
-**Q3 · A live prompt edit drops the language instruction** — P2 [OPEN]
+**Q3 · A live prompt edit drops the language instruction** — P2 [FIXED 2026-12-23]
 `startSession` appends "Always reply in <language>" to the prompt
 ([voice-agent.service.ts:272-275](src/voice-agent/voice-agent.service.ts#L272-L275)).
 `updateSystemPrompt` replaces the whole prompt ([:610](src/voice-agent/voice-agent.service.ts#L610)).
+**Fix:** both paths now go through `withReplyLanguage` ([prompt-language.ts](src/voice-agent/prompt-language.ts)),
+which appends the instruction idempotently, so a live edit keeps it and editing twice (or
+round-tripping the effective prompt) never stacks it. Pinned by a scenario in
+`voice-agent.service.spec.ts`.
 
 **Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [PARTLY FIXED 2026-10-03]
 **Fix (custom extraction):** agents define up to 10 `analysisFields` (text, yes/no, number or

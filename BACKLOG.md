@@ -29,7 +29,7 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** unit test on the sweep (old call closed, recent call kept, other statuses kept);
   repository method tested against the in-memory implementation.
 
-### B3 · A live prompt edit drops the language instruction [Q3] · todo
+### B3 · A live prompt edit drops the language instruction [Q3] · FIXED 2026-12-23
 `updateSystemPrompt` replaces the prompt that `startSession` had appended "Always reply in
 <language>" to.
 - **AC:** after `PATCH /session/:room/prompt`, the next turn's system prompt still carries the
