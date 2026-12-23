@@ -122,6 +122,27 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     record.updatedAt = Date.now();
   }
 
+  finalizeStaleInProgress(opts: {
+    createdBefore: number;
+    excludeCallIds: string[];
+    reason: string;
+  }): Promise<number> {
+    const exclude = new Set(opts.excludeCallIds);
+    let closed = 0;
+    for (const record of this.byCallId.values()) {
+      if (record.status !== 'in_progress') continue;
+      if (record.createdAt >= opts.createdBefore) continue;
+      if (exclude.has(record.callId)) continue;
+      record.status = 'error';
+      record.endedBy = 'error';
+      record.endedAt = record.updatedAt;
+      record.durationMs = Math.max(0, record.updatedAt - record.createdAt);
+      record.errors.push(opts.reason);
+      closed++;
+    }
+    return Promise.resolve(closed);
+  }
+
   async listEventsForCalls(
     callIds: string[],
     steps: string[],

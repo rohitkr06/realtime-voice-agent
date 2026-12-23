@@ -58,7 +58,7 @@ while `@Module` decorators are being defined.
 | `BARGE_IN_START_HOLDOFF_MS` | `400` | Can't interrupt within this long after the agent starts speaking. |
 | `BARGE_IN_BACKOFF_MS` | `700` | Agent stays silent this long after being interrupted. |
 | `NOISE_GATE_ENABLED` | `true` | Adaptive RMS gate before STT. |
-| `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. |
+| `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. Also the bound for the boot-time sweep: `in_progress` call records older than this + 5 min are closed as `error` (no sweep when `0`). |
 | `MAX_HISTORY_MESSAGES` | `40` | Sliding window on the LLM context, not counting the system prompt. Applied in `PromptBuilderService`, and always starts on a user message. `0` disables it. |
 | `MAX_SESSIONS_PER_OWNER` | `10` | Concurrent calls per account (in-process counter). |
 
