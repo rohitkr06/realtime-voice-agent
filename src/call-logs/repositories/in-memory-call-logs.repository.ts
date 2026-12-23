@@ -122,7 +122,7 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     record.updatedAt = Date.now();
   }
 
-  async finalizeStaleInProgress(opts: {
+  finalizeStaleInProgress(opts: {
     createdBefore: number;
     excludeCallIds: string[];
     reason: string;
@@ -140,7 +140,7 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
       record.errors.push(opts.reason);
       closed++;
     }
-    return closed;
+    return Promise.resolve(closed);
   }
 
   async listEventsForCalls(

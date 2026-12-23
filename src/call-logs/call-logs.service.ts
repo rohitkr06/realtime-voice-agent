@@ -77,7 +77,9 @@ export class CallLogsService implements OnApplicationBootstrap {
           'Call record was still in_progress past the maximum call duration (process crash or restart); finalized by the boot-time sweep',
       });
       if (closed > 0) {
-        this.logger.warn(`Finalized ${closed} stale in_progress call record(s) as error`);
+        this.logger.warn(
+          `Finalized ${closed} stale in_progress call record(s) as error`,
+        );
       }
       return closed;
     } catch (err) {

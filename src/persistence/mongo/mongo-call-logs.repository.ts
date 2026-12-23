@@ -214,7 +214,9 @@ export class MongoCallLogsRepository implements CallLogsRepository {
             status: 'error',
             endedBy: 'error',
             endedAt: '$updatedAt',
-            durationMs: { $max: [0, { $subtract: ['$updatedAt', '$createdAt'] }] },
+            durationMs: {
+              $max: [0, { $subtract: ['$updatedAt', '$createdAt'] }],
+            },
             callErrors: {
               $concatArrays: [{ $ifNull: ['$callErrors', []] }, [opts.reason]],
             },

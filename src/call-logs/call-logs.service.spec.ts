@@ -1,4 +1,4 @@
-import { CallLogsService } from './call-logs.service';
+import { CallLogsService, STALE_CALL_MARGIN_MS } from './call-logs.service';
 import { InMemoryCallLogsRepository } from './repositories/in-memory-call-logs.repository';
 
 describe('CallLogsService.appendLog', () => {
@@ -66,14 +66,27 @@ describe('CallLogsService.sweepStaleCalls (R4)', () => {
   const HOUR = 3_600_000;
   const NOW = 10 * HOUR;
   const config = (ms: number) =>
-    ({ get: (k: string) => (k === 'call.maxDurationMs' ? ms : undefined) }) as never;
+    ({
+      get: (k: string) => (k === 'call.maxDurationMs' ? ms : undefined),
+    }) as never;
 
-  async function seed(repo: InMemoryCallLogsRepository, id: string, createdAt: number, status?: 'completed' | 'error') {
+  async function seed(
+    repo: InMemoryCallLogsRepository,
+    id: string,
+    createdAt: number,
+    status?: 'completed' | 'error',
+  ) {
     const service = new CallLogsService(repo);
     await service.initCall(id, `room-${id}`, 'owner-1');
-    const rec = (await repo.findByCallId(id))!;
     // Rewrite age directly: initCall stamps Date.now().
-    const stored = (repo as unknown as { byCallId: Map<string, typeof rec> }).byCallId.get(id)!;
+    const stored = (
+      repo as unknown as {
+        byCallId: Map<
+          string,
+          { createdAt: number; updatedAt: number; status: string }
+        >;
+      }
+    ).byCallId.get(id)!;
     stored.createdAt = createdAt;
     stored.updatedAt = createdAt + 1000;
     if (status) stored.status = status;
@@ -120,7 +133,9 @@ describe('CallLogsService.sweepStaleCalls (R4)', () => {
     const repo = new InMemoryCallLogsRepository();
     const service = new CallLogsService(repo, config(HOUR));
     await service.initCall('live', 'room-live', 'owner-1');
-    (repo as unknown as { byCallId: Map<string, { createdAt: number }> }).byCallId.get('live')!.createdAt = NOW - 3 * HOUR;
+    (
+      repo as unknown as { byCallId: Map<string, { createdAt: number }> }
+    ).byCallId.get('live')!.createdAt = NOW - 3 * HOUR;
 
     expect(await service.sweepStaleCalls(NOW)).toBe(0);
     expect((await repo.findByCallId('live'))!.status).toBe('in_progress');
@@ -137,7 +152,9 @@ describe('CallLogsService.sweepStaleCalls (R4)', () => {
 
   it('swallows repository errors instead of rejecting', async () => {
     const repo = new InMemoryCallLogsRepository();
-    jest.spyOn(repo, 'finalizeStaleInProgress').mockRejectedValue(new Error('mongo down'));
+    jest
+      .spyOn(repo, 'finalizeStaleInProgress')
+      .mockRejectedValue(new Error('mongo down'));
     const service = new CallLogsService(repo, config(HOUR));
 
     await expect(service.sweepStaleCalls(NOW)).resolves.toBe(0);
@@ -150,18 +167,185 @@ describe('InMemoryCallLogsRepository.finalizeStaleInProgress', () => {
     const repo = new InMemoryCallLogsRepository();
     const mk = (callId: string, createdAt: number) =>
       repo.create({
-        callId, ownerId: 'o', roomName: `r-${callId}`, status: 'in_progress',
-        createdAt, updatedAt: createdAt, latencyMetrics: {}, errors: [], logs: [],
+        callId,
+        ownerId: 'o',
+        roomName: `r-${callId}`,
+        status: 'in_progress',
+        createdAt,
+        updatedAt: createdAt,
+        latencyMetrics: {},
+        errors: [],
+        logs: [],
       } as never);
     await mk('a', 100);
     await mk('b', 100);
     await mk('c', 900);
 
-    const n = await repo.finalizeStaleInProgress({ createdBefore: 500, excludeCallIds: ['b'], reason: 'why' });
+    const n = await repo.finalizeStaleInProgress({
+      createdBefore: 500,
+      excludeCallIds: ['b'],
+      reason: 'why',
+    });
 
     expect(n).toBe(1);
     expect((await repo.findByCallId('a'))!.status).toBe('error');
     expect((await repo.findByCallId('b'))!.status).toBe('in_progress');
     expect((await repo.findByCallId('c'))!.status).toBe('in_progress');
+  });
+});
+
+describe('CallLogsService.sweepStaleCalls edge cases (R4)', () => {
+  const HOUR = 3_600_000;
+  const MARGIN = STALE_CALL_MARGIN_MS;
+  const NOW = 10 * HOUR;
+  const config = (ms: unknown) =>
+    ({
+      get: (k: string) => (k === 'call.maxDurationMs' ? ms : undefined),
+    }) as never;
+
+  function put(
+    repo: InMemoryCallLogsRepository,
+    callId: string,
+    createdAt: number,
+    updatedAt = createdAt,
+  ) {
+    return repo.create({
+      callId,
+      ownerId: 'o',
+      roomName: `r-${callId}`,
+      status: 'in_progress',
+      createdAt,
+      updatedAt,
+      latencyMetrics: {},
+      errors: [],
+      logs: [],
+    } as never);
+  }
+
+  it('passes cutoff = now - cap - margin and the active call ids to the repo', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    const spy = jest.spyOn(repo, 'finalizeStaleInProgress');
+    const service = new CallLogsService(repo, config(HOUR));
+    await service.initCall('live', 'room-live', 'owner-1');
+
+    await service.sweepStaleCalls(NOW);
+
+    expect(spy).toHaveBeenCalledWith(
+      expect.objectContaining({
+        createdBefore: NOW - HOUR - MARGIN,
+        excludeCallIds: ['live'],
+      }),
+    );
+  });
+
+  it('boundary: a call exactly at the cutoff is kept, one ms older is closed', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    const cutoff = NOW - HOUR - MARGIN;
+    await put(repo, 'at', cutoff);
+    await put(repo, 'older', cutoff - 1);
+    await put(repo, 'newer', cutoff + 1);
+    const service = new CallLogsService(repo, config(HOUR));
+
+    expect(await service.sweepStaleCalls(NOW)).toBe(1);
+
+    expect((await repo.findByCallId('at'))!.status).toBe('in_progress');
+    expect((await repo.findByCallId('older'))!.status).toBe('error');
+    expect((await repo.findByCallId('newer'))!.status).toBe('in_progress');
+  });
+
+  it('closes every stale call, keeps the live and recent ones', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    await put(repo, 's1', NOW - 5 * HOUR);
+    await put(repo, 's2', NOW - 4 * HOUR);
+    await put(repo, 's3', NOW - 3 * HOUR);
+    await put(repo, 'fresh', NOW - 1000);
+    const service = new CallLogsService(repo, config(HOUR));
+    await service.initCall('live', 'room-live', 'owner-1');
+
+    expect(await service.sweepStaleCalls(NOW)).toBe(3);
+
+    for (const id of ['s1', 's2', 's3']) {
+      const rec = (await repo.findByCallId(id))!;
+      expect(rec.status).toBe('error');
+      expect(rec.errors).toHaveLength(1);
+    }
+    expect((await repo.findByCallId('fresh'))!.status).toBe('in_progress');
+    expect((await repo.findByCallId('live'))!.status).toBe('in_progress');
+  });
+
+  it('is idempotent: a second sweep closes nothing and adds no second reason', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    await put(repo, 'old', NOW - 3 * HOUR);
+    const service = new CallLogsService(repo, config(HOUR));
+
+    expect(await service.sweepStaleCalls(NOW)).toBe(1);
+    expect(await service.sweepStaleCalls(NOW)).toBe(0);
+    expect((await repo.findByCallId('old'))!.errors).toHaveLength(1);
+  });
+
+  it('MAX_CALL_DURATION_MS=0 never reaches the repository', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    const spy = jest.spyOn(repo, 'finalizeStaleInProgress');
+    const service = new CallLogsService(repo, config(0));
+
+    expect(await service.sweepStaleCalls(NOW)).toBe(0);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it.each([-1, NaN])('treats an invalid cap (%p) as disabled', async (bad) => {
+    const repo = new InMemoryCallLogsRepository();
+    const spy = jest.spyOn(repo, 'finalizeStaleInProgress');
+    const service = new CallLogsService(repo, config(bad));
+
+    expect(await service.sweepStaleCalls(NOW)).toBe(0);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('falls back to the 1h default when no config is available', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    await put(repo, 'old', NOW - 3 * HOUR);
+    await put(repo, 'recent', NOW - HOUR);
+    const service = new CallLogsService(repo);
+
+    expect(await service.sweepStaleCalls(NOW)).toBe(1);
+    expect((await repo.findByCallId('recent'))!.status).toBe('in_progress');
+  });
+
+  it('clamps durationMs to 0 when updatedAt precedes createdAt', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    await put(repo, 'skew', NOW - 3 * HOUR, NOW - 4 * HOUR);
+    const service = new CallLogsService(repo, config(HOUR));
+
+    await service.sweepStaleCalls(NOW);
+
+    expect((await repo.findByCallId('skew'))!.durationMs).toBe(0);
+  });
+
+  it('onApplicationBootstrap returns synchronously and a failing repo causes no unhandled rejection', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    const spy = jest
+      .spyOn(repo, 'finalizeStaleInProgress')
+      .mockRejectedValue(new Error('mongo down'));
+    const unhandled = jest.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const service = new CallLogsService(repo, config(HOUR));
+      expect(service.onApplicationBootstrap()).toBeUndefined();
+      await new Promise((r) => setImmediate(r));
+      expect(spy).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
+  it('swallows a synchronous throw from the repository', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    jest.spyOn(repo, 'finalizeStaleInProgress').mockImplementation(() => {
+      throw new Error('sync boom');
+    });
+    const service = new CallLogsService(repo, config(HOUR));
+
+    await expect(service.sweepStaleCalls(NOW)).resolves.toBe(0);
   });
 });
