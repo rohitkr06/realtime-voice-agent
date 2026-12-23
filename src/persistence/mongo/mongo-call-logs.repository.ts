@@ -192,6 +192,39 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     await this.callModel.updateOne({ callId }, { $set }).exec();
   }
 
+  async finalizeStaleInProgress(opts: {
+    createdBefore: number;
+    excludeCallIds: string[];
+    reason: string;
+  }): Promise<number> {
+    // Pipeline update so endedAt/durationMs derive from each row's own
+    // updatedAt in one round trip. The status filter makes a concurrent
+    // normal finalize win: a row already closed no longer matches.
+    const filter: Record<string, unknown> = {
+      status: 'in_progress',
+      createdAt: { $lt: opts.createdBefore },
+    };
+    if (opts.excludeCallIds.length) {
+      filter.callId = { $nin: opts.excludeCallIds };
+    }
+    const res = await this.callModel
+      .updateMany(filter, [
+        {
+          $set: {
+            status: 'error',
+            endedBy: 'error',
+            endedAt: '$updatedAt',
+            durationMs: { $max: [0, { $subtract: ['$updatedAt', '$createdAt'] }] },
+            callErrors: {
+              $concatArrays: [{ $ifNull: ['$callErrors', []] }, [opts.reason]],
+            },
+          },
+        },
+      ])
+      .exec();
+    return res.modifiedCount ?? 0;
+  }
+
   async listSummaries(opts: {
     limit: number;
     offset: number;

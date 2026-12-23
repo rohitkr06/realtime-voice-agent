@@ -3,7 +3,10 @@ import {
   Logger,
   NotFoundException,
   Inject,
+  Optional,
+  OnApplicationBootstrap,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { LatencyMetrics } from '../common/types/performance.types';
 import { CallCost } from '../common/types/cost.types';
 import {
@@ -21,8 +24,16 @@ import {
 } from './interfaces/call-logs-repository.interface';
 import { createCallRecord, createLogEntry } from './call-record.factory';
 
+/**
+ * Slack past MAX_CALL_DURATION_MS before a call counts as orphaned: the cap
+ * fires on a timer, then the call still needs a moment to wind down and
+ * finalize. Erring long only delays cleanup; erring short would close a live
+ * call that belongs to another replica.
+ */
+export const STALE_CALL_MARGIN_MS = 5 * 60 * 1000;
+
 @Injectable()
-export class CallLogsService {
+export class CallLogsService implements OnApplicationBootstrap {
   private readonly logger = new Logger(CallLogsService.name);
   /**
    * The two fields appendLog needs, for calls this process is running. In
@@ -39,7 +50,41 @@ export class CallLogsService {
   constructor(
     @Inject(CALL_LOGS_REPOSITORY)
     private readonly repository: CallLogsRepository,
+    @Optional() private readonly configService?: ConfigService,
   ) {}
+
+  onApplicationBootstrap(): void {
+    // Not awaited: boot must not wait on (or fail because of) a slow sweep.
+    void this.sweepStaleCalls();
+  }
+
+  /**
+   * Closes `in_progress` calls left behind by a crash (R4). Anything older than
+   * the call cap plus a margin cannot still be running, so it is finalized as
+   * `error`. Calls this process is running are excluded explicitly. Never
+   * rejects: it runs fire-and-forget at boot, and a DB blip must not crash it.
+   * Skipped when the duration cap is disabled (0), since age then proves nothing.
+   */
+  async sweepStaleCalls(now = Date.now()): Promise<number> {
+    try {
+      const maxMs =
+        this.configService?.get<number>('call.maxDurationMs') ?? 3_600_000;
+      if (!(maxMs > 0)) return 0;
+      const closed = await this.repository.finalizeStaleInProgress({
+        createdBefore: now - maxMs - STALE_CALL_MARGIN_MS,
+        excludeCallIds: [...this.activeCalls.keys()],
+        reason:
+          'Call record was still in_progress past the maximum call duration (process crash or restart); finalized by the boot-time sweep',
+      });
+      if (closed > 0) {
+        this.logger.warn(`Finalized ${closed} stale in_progress call record(s) as error`);
+      }
+      return closed;
+    } catch (err) {
+      this.logger.error(`Stale call sweep failed: ${(err as Error).message}`);
+      return 0;
+    }
+  }
 
   async initCall(
     callId: string,
