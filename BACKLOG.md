@@ -37,7 +37,7 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** scenario in `voice-agent.service.spec.ts` (start in Hindi, edit prompt, check the
   next turn's input).
 
-### B4 · A fallback chain can land on a provider with no key and speak silence [R6] · todo
+### B4 · A fallback chain can land on a provider with no key and speak silence [R6] · FIXED 2026-12-25
 - **AC:** the TTS fallback chain (and the LLM fallback) skips providers with no key available to
   this call (platform or BYOK). If none is left, it fails the same way as today's "no provider".
 - **Test plan:** `tts-fallback.spec.ts` cases (keyless provider skipped; all keyless → error);
