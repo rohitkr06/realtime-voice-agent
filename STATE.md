@@ -24,6 +24,8 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 ## In progress
 
+PR auto/20261223-12-prompt-language fixes B3/Q3 (awaiting merge). PR #77 (B2) also open.
+
 PR auto/20261221-10-rebaseline-linux re-records the baseline on Linux (awaiting merge). Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00
 Asia/Kolkata every 2 hours, owner merges PRs. The first cloud run re-records the latency
 baseline on Linux (the current one is from Windows).

@@ -13,6 +13,7 @@
  */
 import { ConfigService } from '@nestjs/config';
 import { VoiceAgentService } from './voice-agent.service';
+import { replyLanguageInstruction } from '../tts/voice-catalog';
 import { TurnDetectionService } from './turn-detection.service';
 import { SessionConcurrencyService } from './session-concurrency.service';
 import { AudioGateService } from './audio-gate.service';
@@ -642,6 +643,26 @@ describe('VoiceAgentService call pipeline', () => {
       model: 'nova-2',
       language: 'en',
     });
+  });
+
+  it('keeps the language instruction in the next turn after a live prompt edit, without stacking it on a second edit', async () => {
+    const h = harness();
+    await h.start({ greeting: '', language: 'hi', systemPrompt: 'Be brief.' });
+    const instruction = replyLanguageInstruction('hi');
+    const count = (text: string) => text.split(instruction).length - 1;
+
+    await h.service.updateSystemPrompt('room-1', 'Be friendly.', 'owner-1');
+    h.say('hello');
+    await h.advance(1000);
+    expect(h.turns[0].systemPrompt).toContain('Be friendly.');
+    expect(count(h.turns[0].systemPrompt as string)).toBe(1);
+
+    await h.service.updateSystemPrompt('room-1', 'Be formal.', 'owner-1');
+    h.say('and again');
+    await h.advance(1000);
+    expect(h.turns[1].systemPrompt).toContain('Be formal.');
+    expect(h.turns[1].systemPrompt).not.toContain('Be friendly.');
+    expect(count(h.turns[1].systemPrompt as string)).toBe(1);
   });
 
   it('speaks a price as one sentence when its decimal point streams in as its own token', async () => {
