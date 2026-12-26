@@ -988,3 +988,54 @@ describe('VoiceAgentService silence handling', () => {
     expect(ended(off)).toBe(false);
   });
 });
+
+describe('VoiceAgentService TTS fallback keys (R6)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: 1_000_000 });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  /** openai TTS is down; every backup that is tried answers with audio. */
+  function openAiDown(h: ReturnType<typeof harness>) {
+    h.tts.getAvailableProviders = () => ['openai', 'cartesia', 'sarvam'];
+    const tried: string[] = [];
+    h.tts.synthesizeSpeech.mockImplementation(
+      async (
+        req: { text: string },
+        provider: string,
+        _key: string,
+        _signal: AbortSignal | undefined,
+        onChunk?: (b: Buffer) => void,
+      ) => {
+        tried.push(provider);
+        if (provider === 'openai') throw new Error('503');
+        const audio = Buffer.alloc(ONE_SECOND_OF_AUDIO);
+        onChunk?.(audio);
+        return { audio, format: 'pcm', sampleRate: 24000, durationMs: 1000 };
+      },
+    );
+    return tried;
+  }
+
+  it('skips a backup TTS provider that has no key, and uses the next one that has', async () => {
+    const h = harness({ 'sarvam.apiKey': 'sv' });
+    const tried = openAiDown(h);
+    await h.start({ greeting: 'Hello there.' });
+    h.listenerReady();
+    await h.advance(3000);
+    // cartesia has no operator key and no BYOK key: never tried (it would speak silence).
+    expect(tried).toEqual(['openai', 'sarvam']);
+  });
+
+  it('does not fall back at all when no backup has a key', async () => {
+    const h = harness();
+    const tried = openAiDown(h);
+    await h.start({ greeting: 'Hello there.' });
+    h.listenerReady();
+    await h.advance(3000);
+    expect(tried).toEqual(['openai']);
+  });
+});

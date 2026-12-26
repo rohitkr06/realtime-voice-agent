@@ -199,12 +199,13 @@ and publishes a console notice. Added alongside the OpenRouter provider, because
 TTS has a fallback chain ([tts-fallback.ts](src/voice-agent/tts-fallback.ts)). An LLM outage
 speaks the fallback sentence every turn. An STT outage ends the call after 5 reconnects.
 
-**R6 · A missing provider key produces fake output instead of an error** — P2 [OPEN]
+**R6 · A missing provider key produces fake output instead of an error** — P2 [FIXED 2026-12-25 for fallback chains]
 Adapters return a canned transcript, a canned reply or silent audio when they have no key
 ([deepgram-stt.provider.ts:20-25](src/stt/providers/deepgram-stt.provider.ts#L20-L25),
 [openai-llm.provider.ts:55-64](src/llm/providers/openai-llm.provider.ts#L55-L64)).
 `assertProvidersConfigured` blocks the obvious case, but the fallback chain can still land on a
 keyless provider and speak silence.
+*Fixed 2026-12-25 (B4):* `canFallBackTo` now refuses any provider with neither a BYOK nor an operator key, so the TTS chain skips it (the LLM fallback already checked). The adapters' keyless canned output itself remains, but is no longer reachable through a fallback.
 
 ## Scalability
 

@@ -455,6 +455,12 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     return { maxCallMs };
   }
 
+  /** Providers with no operator key path (unknown/self-hosted) are left to downstream resolution. */
+  private hasOperatorKey(provider: string): boolean {
+    const configPath = PROVIDER_CONFIG_PATH[provider];
+    return !configPath || Boolean(this.configService.get<string>(configPath));
+  }
+
   /**
    * Whether a fallback may switch this call to `provider`. Its own key: yes.
    * Otherwise only a free call may move to another operator-funded provider —
@@ -464,6 +470,9 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
    */
   private canFallBackTo(context: ActiveSessionContext, provider: string): boolean {
     if (context.providerKeys[provider]) return true;
+    // No key at all (BYOK or operator): the adapter would return silence or a
+    // canned reply instead of failing (KNOWN_ISSUES R6), so never fall back to it.
+    if (!this.hasOperatorKey(provider)) return false;
     if (!this.accountService || !this.freeTier) return true;
     if (!context.freeCall) return false;
     return !this.freeTier.limits().byokOnlyProviders.includes(provider);
@@ -1508,11 +1517,7 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
     const fallback = this.configService.get<string>('providers.llmFallback');
     if (!fallback || fallback === context.session.agentConfig.llmProvider) return [];
     if (!this.canFallBackTo(context, fallback)) return [];
-    const userKey = context.providerKeys[fallback];
-    const configPath = PROVIDER_CONFIG_PATH[fallback];
-    const hasOperatorKey = Boolean(configPath && this.configService.get<string>(configPath));
-    if (!userKey && !hasOperatorKey) return [];
-    return [{ provider: fallback, apiKey: userKey }];
+    return [{ provider: fallback, apiKey: context.providerKeys[fallback] }];
   }
 
   /** Catalog-resolved voice params for a provider other than the configured one. */
