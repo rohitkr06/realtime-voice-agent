@@ -9,7 +9,10 @@ function classify(cases: unknown[]): string[] {
   const code = `import(${JSON.stringify('file://' + classifier)}).then(m => console.log(JSON.stringify(${JSON.stringify(
     cases,
   )}.map(c => m.classifyProviderResponse(c)))))`;
-  return JSON.parse(execFileSync(process.execPath, ['-e', code], { encoding: 'utf8' }));
+  const raw = execFileSync(process.execPath, ['-e', code], {
+    encoding: 'utf8',
+  });
+  return JSON.parse(raw) as string[];
 }
 
 describe('classifyProviderResponse (scripts/provider-classify.mjs)', () => {
@@ -18,7 +21,10 @@ describe('classifyProviderResponse (scripts/provider-classify.mjs)', () => {
       { status: 200, body: '' },
       { hasKey: false },
       { status: 429, body: '{"error":{"code":"insufficient_quota"}}' }, // OpenAI
-      { status: 400, body: '{"error":{"message":"Your credit balance is too low"}}' }, // Anthropic
+      {
+        status: 400,
+        body: '{"error":{"message":"Your credit balance is too low"}}',
+      }, // Anthropic
       { status: 401, body: '{"detail":{"status":"quota_exceeded"}}' }, // ElevenLabs
       { status: 402, body: 'INSUFFICIENT_CREDITS' }, // Deepgram
       { status: 402, body: '' }, // OpenRouter / Cartesia
@@ -28,8 +34,17 @@ describe('classifyProviderResponse (scripts/provider-classify.mjs)', () => {
       { body: '' }, // network failure
     ]);
     expect(out).toEqual([
-      'ok', 'no-key', 'out-of-credit', 'out-of-credit', 'out-of-credit', 'out-of-credit',
-      'out-of-credit', 'error', 'error', 'error', 'error',
+      'ok',
+      'no-key',
+      'out-of-credit',
+      'out-of-credit',
+      'out-of-credit',
+      'out-of-credit',
+      'out-of-credit',
+      'error',
+      'error',
+      'error',
+      'error',
     ]);
   });
 });

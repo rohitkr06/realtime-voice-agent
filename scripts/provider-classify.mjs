@@ -18,13 +18,21 @@ const OUT_OF_CREDIT_PATTERNS = [
  * @param {{ status?: number, body?: string, hasKey?: boolean }} r
  * @returns {'ok' | 'no-key' | 'out-of-credit' | 'error'}
  */
-export function classifyProviderResponse({ status, body = '', hasKey = true } = {}) {
+export function classifyProviderResponse({
+  status,
+  body = '',
+  hasKey = true,
+} = {}) {
   if (!hasKey) return 'no-key';
   if (typeof status !== 'number') return 'error'; // network failure, timeout
   if (status >= 200 && status < 300) return 'ok';
   if (status === 402) return 'out-of-credit';
   // Only 4xx carry quota signals; a 5xx page that happens to mention billing is an outage.
-  if (status >= 400 && status < 500 && OUT_OF_CREDIT_PATTERNS.some((p) => p.test(body))) {
+  if (
+    status >= 400 &&
+    status < 500 &&
+    OUT_OF_CREDIT_PATTERNS.some((p) => p.test(body))
+  ) {
     return 'out-of-credit';
   }
   return 'error';

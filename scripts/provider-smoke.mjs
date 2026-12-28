@@ -32,42 +32,105 @@ function tinyWav() {
 const json = (obj) => JSON.stringify(obj);
 const chat = (url, key, model, extra = {}) => ({
   url,
-  headers: { authorization: `Bearer ${key}`, 'content-type': 'application/json' },
-  body: json({ model, messages: [{ role: 'user', content: 'Say hi.' }], max_tokens: 16, ...extra }),
+  headers: {
+    authorization: `Bearer ${key}`,
+    'content-type': 'application/json',
+  },
+  body: json({
+    model,
+    messages: [{ role: 'user', content: 'Say hi.' }],
+    max_tokens: 16,
+    ...extra,
+  }),
 });
 
 // Models/endpoints mirror src/{stt,llm,tts}/providers/* and src/tts/voice-catalog.ts.
 const PROVIDERS = [
-  ['deepgram', 'DEEPGRAM_API_KEY', (k) => ({
-    url: 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true',
-    headers: { authorization: `Token ${k}`, 'content-type': 'audio/wav' },
-    body: tinyWav(),
-  })],
-  ['openai', 'OPENAI_API_KEY', (k) => chat('https://api.openai.com/v1/chat/completions', k, 'gpt-4.1-nano')],
-  ['anthropic', 'ANTHROPIC_API_KEY', (k) => ({
-    url: 'https://api.anthropic.com/v1/messages',
-    headers: { 'x-api-key': k, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: json({ model: 'claude-haiku-4-5-20251001', max_tokens: 16, messages: [{ role: 'user', content: 'Say hi.' }] }),
-  })],
-  ['groq', 'GROQ_API_KEY', (k) => chat('https://api.groq.com/openai/v1/chat/completions', k, 'openai/gpt-oss-20b')],
-  ['openrouter', 'OPENROUTER_API_KEY', (k) =>
-    chat('https://openrouter.ai/api/v1/chat/completions', k, process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free')],
-  ['elevenlabs', 'ELEVENLABS_API_KEY', (k) => ({
-    url: 'https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM/stream?output_format=pcm_16000',
-    headers: { 'xi-api-key': k, 'content-type': 'application/json' },
-    body: json({ text: 'Hello there.', model_id: 'eleven_turbo_v2' }),
-  })],
-  ['cartesia', 'CARTESIA_API_KEY', (k) => ({
-    url: 'https://api.cartesia.ai/tts/bytes',
-    headers: { 'x-api-key': k, 'cartesia-version': '2026-08-14', 'content-type': 'application/json' },
-    body: json({
-      model_id: 'sonic-3.6',
-      transcript: 'Hello there.',
-      voice: { mode: 'id', id: 'a0e99841-438c-4a64-b679-ae501e7d6091' },
-      output_format: { container: 'raw', encoding: 'pcm_s16le', sample_rate: 16000 },
-      language: 'en',
+  [
+    'deepgram',
+    'DEEPGRAM_API_KEY',
+    (k) => ({
+      url: 'https://api.deepgram.com/v1/listen?model=nova-3&smart_format=true',
+      headers: { authorization: `Token ${k}`, 'content-type': 'audio/wav' },
+      body: tinyWav(),
     }),
-  })],
+  ],
+  [
+    'openai',
+    'OPENAI_API_KEY',
+    (k) =>
+      chat('https://api.openai.com/v1/chat/completions', k, 'gpt-4.1-nano'),
+  ],
+  [
+    'anthropic',
+    'ANTHROPIC_API_KEY',
+    (k) => ({
+      url: 'https://api.anthropic.com/v1/messages',
+      headers: {
+        'x-api-key': k,
+        'anthropic-version': '2023-06-01',
+        'content-type': 'application/json',
+      },
+      body: json({
+        model: 'claude-haiku-4-5-20251001',
+        max_tokens: 16,
+        messages: [{ role: 'user', content: 'Say hi.' }],
+      }),
+    }),
+  ],
+  [
+    'groq',
+    'GROQ_API_KEY',
+    (k) =>
+      chat(
+        'https://api.groq.com/openai/v1/chat/completions',
+        k,
+        'openai/gpt-oss-20b',
+      ),
+  ],
+  [
+    'openrouter',
+    'OPENROUTER_API_KEY',
+    (k) =>
+      chat(
+        'https://openrouter.ai/api/v1/chat/completions',
+        k,
+        process.env.OPENROUTER_MODEL ||
+          'nvidia/nemotron-3-ultra-550b-a55b:free',
+      ),
+  ],
+  [
+    'elevenlabs',
+    'ELEVENLABS_API_KEY',
+    (k) => ({
+      url: 'https://api.elevenlabs.io/v1/text-to-speech/21m00Tcm4TlvDq8ikWAM/stream?output_format=pcm_16000',
+      headers: { 'xi-api-key': k, 'content-type': 'application/json' },
+      body: json({ text: 'Hello there.', model_id: 'eleven_turbo_v2' }),
+    }),
+  ],
+  [
+    'cartesia',
+    'CARTESIA_API_KEY',
+    (k) => ({
+      url: 'https://api.cartesia.ai/tts/bytes',
+      headers: {
+        'x-api-key': k,
+        'cartesia-version': '2026-08-14',
+        'content-type': 'application/json',
+      },
+      body: json({
+        model_id: 'sonic-3.6',
+        transcript: 'Hello there.',
+        voice: { mode: 'id', id: 'a0e99841-438c-4a64-b679-ae501e7d6091' },
+        output_format: {
+          container: 'raw',
+          encoding: 'pcm_s16le',
+          sample_rate: 16000,
+        },
+        language: 'en',
+      }),
+    }),
+  ],
 ];
 
 async function check([name, envVar, build]) {
@@ -75,13 +138,26 @@ async function check([name, envVar, build]) {
   if (!key) return { name, verdict: 'no-key' };
   try {
     const { url, headers, body } = build(key);
-    const res = await fetch(url, { method: 'POST', headers, body, signal: AbortSignal.timeout(TIMEOUT_MS) });
+    const res = await fetch(url, {
+      method: 'POST',
+      headers,
+      body,
+      signal: AbortSignal.timeout(TIMEOUT_MS),
+    });
     const text = res.ok ? '' : (await res.text()).slice(0, 2000);
     if (res.ok) await res.arrayBuffer(); // drain
-    return { name, verdict: classifyProviderResponse({ status: res.status, body: text }), status: res.status };
+    return {
+      name,
+      verdict: classifyProviderResponse({ status: res.status, body: text }),
+      status: res.status,
+    };
   } catch (err) {
     // Message only: fetch errors never include request headers.
-    return { name, verdict: 'error', detail: err?.name === 'TimeoutError' ? 'timeout' : 'network error' };
+    return {
+      name,
+      verdict: 'error',
+      detail: err?.name === 'TimeoutError' ? 'timeout' : 'network error',
+    };
   }
 }
 
@@ -91,7 +167,14 @@ for (const p of PROVIDERS) {
   results.push(r);
   if (r.verdict === 'no-key') console.log(`${r.name}: skipped: no key`);
   else if (r.verdict === 'ok') console.log(`${r.name}: ok (${r.status})`);
-  else if (r.verdict === 'out-of-credit') console.log(`OUT OF CREDIT: ${r.name}`);
+  else if (r.verdict === 'out-of-credit')
+    console.log(`OUT OF CREDIT: ${r.name}`);
   else console.log(`${r.name}: ERROR ${r.status ?? r.detail}`);
 }
-process.exit(results.some((r) => r.verdict === 'out-of-credit') ? 2 : results.some((r) => r.verdict === 'error') ? 1 : 0);
+process.exit(
+  results.some((r) => r.verdict === 'out-of-credit')
+    ? 2
+    : results.some((r) => r.verdict === 'error')
+      ? 1
+      : 0,
+);
