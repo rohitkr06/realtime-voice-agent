@@ -50,7 +50,7 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** repository/unit test that a saved state contains no header secret; e2e
   conversation still passes with a custom tool configured.
 
-### B17 · Daily real-provider smoke check · todo
+### B17 · Daily real-provider smoke check · built 2026-12-28 (PR from auto/20261228-18-next; needs keys in the cloud env to make real calls)
 Fakes can't catch a provider changing its API or a key running out. Owner approved the minimum
 real calls (D-010).
 - **AC:** `scripts/provider-smoke.mjs` makes one short request per configured provider (STT: a

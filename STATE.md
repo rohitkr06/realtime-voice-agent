@@ -20,11 +20,11 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 ## Last run
 
-2026-12-28 10h: B5 custom-tool secrets, see [REPORTS/2026-12-28-10.md](REPORTS/2026-12-28-10.md). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
+2026-12-28 18h: B17 provider smoke script, see [REPORTS/2026-12-28-18.md](REPORTS/2026-12-28-18.md). Before that, 10h: B5 (merged, #80). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
 
 ## In progress
 
-PR auto/20261228-10-toolconfigs-secrets fixes B5/X3 (awaiting review). PR #77 (B2) also open (waiting since 2026-12-23). B3, B4 merged.
+PR auto/20261228-18-next adds B17 (awaiting review). PR #77 (B2) open (waiting since 2026-12-23). B3, B4 merged.
 
 PR auto/20261221-10-rebaseline-linux re-records the baseline on Linux (awaiting merge). Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00
 Asia/Kolkata every 2 hours, owner merges PRs. The first cloud run re-records the latency
