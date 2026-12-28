@@ -256,9 +256,16 @@ which revokes every token the user holds (the guard compares, with a 30 s per-pr
 **Open:** no refresh tokens; no password change exists yet (it should call `AuthService.logout`).
 BYOK ciphertext has no AAD binding it to a user (docs/AUDIT.md P2-3, P2-4).
 
-**X3 · Conversation state stores custom-tool secrets unmasked** — P2 [OPEN]
-`toolConfigs` is persisted on `conversations`
-([mongo-conversation-state.repository.ts:94](src/persistence/mongo/mongo-conversation-state.repository.ts#L94)).
+**X3 · Conversation state stores custom-tool secrets unmasked** — P2 [FIXED 2026-12-28]
+**Fix:** `toolConfigs` is no longer a field of `ConversationEntity` and the Mongo repository neither
+writes it (create / merge / save) nor reads it from stored docs
+([mongo-conversation-state.repository.ts](src/persistence/mongo/mongo-conversation-state.repository.ts)).
+Nothing needed it back: `voice-agent.service` passes `agentConfig.toolConfigs` every turn and
+`ConversationStateService.getOrCreate` sets it on the live state (now also on the first load, where
+the repository returns a state without it). The in-memory repository still holds it in memory.
+*Existing data:* `conversations` docs written before this fix may still carry `toolConfigs`; they are
+ignored on read but not scrubbed. `db.conversations.updateMany({}, {$unset: {toolConfigs: ""}})`
+removes them. Original issue: `toolConfigs` was persisted on `conversations`.
 
 **X4 · Legacy `POST /voice-agent/start` accepts any room name and a raw config** — P2 [FIXED 2026-09-23]
 **Fix:** `VoiceAgentController` (both `POST /voice-agent/start` and `GET /voice-agent/session/:room`)
