@@ -15,9 +15,7 @@ import {
 } from './schemas/conversation.schema';
 
 @Injectable()
-export class MongoConversationStateRepository
-  implements ConversationStateRepository
-{
+export class MongoConversationStateRepository implements ConversationStateRepository {
   constructor(
     @InjectModel(ConversationEntity.name)
     private readonly conversationModel: Model<ConversationDocument>,
@@ -71,10 +69,7 @@ export class MongoConversationStateRepository
     // ends, so filtering archived out would hide every finished call's
     // transcript. `getOrCreate` still excludes archived so a new call never
     // resumes an ended one — that separation is intentional.
-    const doc = await this.conversationModel
-      .findOne({ callId })
-      .lean()
-      .exec();
+    const doc = await this.conversationModel.findOne({ callId }).lean().exec();
     return doc ? this.toState(doc) : null;
   }
 
@@ -150,7 +145,10 @@ export class MongoConversationStateRepository
   async pruneArchivedMessages(archivedBeforeMs: number): Promise<number> {
     const result = await this.conversationModel
       .updateMany(
-        { archivedAt: { $lt: archivedBeforeMs }, llmMessages: { $not: { $size: 0 } } },
+        {
+          archivedAt: { $lt: archivedBeforeMs },
+          llmMessages: { $not: { $size: 0 } },
+        },
         { $set: { llmMessages: [], updatedAt: Date.now() } },
       )
       .exec();
@@ -189,24 +187,24 @@ export class MongoConversationStateRepository
   // still carry unmasked headers from before they stopped being persisted.
   private toState(
     doc: {
-    callId: string;
-    roomName: string;
-    agentId?: string;
-    participantId?: string;
-    dynamicVariables?: Record<string, string>;
-    transcriptHistory?: ConversationState['transcriptHistory'];
-    llmMessages?: ConversationState['llmMessages'];
-    toolCallHistory?: ConversationState['toolCallHistory'];
-    lastUserUtterance?: string;
-    lastAgentResponse?: string;
-    currentStep: string;
-    retryCount: number;
-    enabledTools?: string[];
-    systemPrompt?: string;
-    llmProvider?: string;
-    disallowedTopics?: string[];
-    startedAt: number;
-    updatedAt: number;
+      callId: string;
+      roomName: string;
+      agentId?: string;
+      participantId?: string;
+      dynamicVariables?: Record<string, string>;
+      transcriptHistory?: ConversationState['transcriptHistory'];
+      llmMessages?: ConversationState['llmMessages'];
+      toolCallHistory?: ConversationState['toolCallHistory'];
+      lastUserUtterance?: string;
+      lastAgentResponse?: string;
+      currentStep: string;
+      retryCount: number;
+      enabledTools?: string[];
+      systemPrompt?: string;
+      llmProvider?: string;
+      disallowedTopics?: string[];
+      startedAt: number;
+      updatedAt: number;
     },
     toolConfigs?: Record<string, Record<string, unknown>>,
   ): ConversationState {
