@@ -43,6 +43,9 @@ export class ConversationStateService {
       return cached;
     }
     const state = await this.repository.getOrCreate(params);
+    // Persistent repositories don't store toolConfigs (secrets), so a state
+    // loaded from storage may lack it; the caller's copy is authoritative.
+    if (params.toolConfigs !== undefined) state.toolConfigs = params.toolConfigs;
     this.live.set(params.callId, state);
     return state;
   }

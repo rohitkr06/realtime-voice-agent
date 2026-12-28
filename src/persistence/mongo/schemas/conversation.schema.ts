@@ -37,8 +37,10 @@ export class ConversationEntity {
   @Prop({ type: [String] })
   enabledTools?: string[];
 
-  @Prop({ type: Object })
-  toolConfigs?: Record<string, Record<string, unknown>>;
+  // No `toolConfigs` here on purpose: it carries custom-tool headers
+  // (API keys, bearer tokens) unmasked, and must not be written to Mongo.
+  // The live state is refreshed from the agent config on every turn
+  // (ConversationStateService.getOrCreate), so nothing reads it back.
 
   @Prop()
   systemPrompt?: string;

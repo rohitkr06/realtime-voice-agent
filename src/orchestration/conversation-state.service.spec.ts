@@ -65,6 +65,26 @@ describe('ConversationStateService', () => {
     expect(second.dynamicVariables).toEqual({ a: '1', b: '2' });
   });
 
+  it('gives a state loaded without toolConfigs the ones from params', async () => {
+    // Persistent repositories don't store toolConfigs (secrets).
+    const { service } = setup();
+    const toolConfigs = { crm: { headers: { Authorization: 'Bearer x' } } };
+    const first = await service.getOrCreate({
+      callId: 'c',
+      roomName: 'r',
+      toolConfigs,
+    });
+    expect(first.toolConfigs).toEqual(toolConfigs);
+
+    const next = { crm: { headers: { Authorization: 'Bearer y' } } };
+    const second = await service.getOrCreate({
+      callId: 'c',
+      roomName: 'r',
+      toolConfigs: next,
+    });
+    expect(second.toolConfigs).toEqual(next);
+  });
+
   it('returns from save before the write, and writes in order', async () => {
     const { service, log, finishWrite } = setup();
     const state = await service.getOrCreate({ callId: 'c', roomName: 'r' });

@@ -36,7 +36,9 @@ export class MongoConversationStateRepository
       await this.conversationModel
         .updateOne({ callId: params.callId }, { $set: merged })
         .exec();
-      return this.toState({ ...existing, ...merged });
+      // toolConfigs is never stored (see ConversationEntity); hand the caller's
+      // copy back on the returned state.
+      return this.toState({ ...existing, ...merged }, params.toolConfigs);
     }
 
     const now = Date.now();
@@ -52,7 +54,6 @@ export class MongoConversationStateRepository
       currentStep: 'listening' as OrchestrationStep,
       retryCount: 0,
       enabledTools: params.enabledTools,
-      toolConfigs: params.toolConfigs,
       systemPrompt: params.systemPrompt,
       llmProvider: params.llmProvider,
       disallowedTopics: params.disallowedTopics,
@@ -61,7 +62,7 @@ export class MongoConversationStateRepository
     };
 
     await this.conversationModel.create(doc);
-    return this.toState(doc);
+    return this.toState(doc, params.toolConfigs);
   }
 
   async findByCallId(callId: string): Promise<ConversationState | null> {
@@ -91,7 +92,6 @@ export class MongoConversationStateRepository
             retryCount: state.retryCount,
             dynamicVariables: state.dynamicVariables,
             enabledTools: state.enabledTools,
-            toolConfigs: state.toolConfigs,
             systemPrompt: state.systemPrompt,
             llmProvider: state.llmProvider,
             disallowedTopics: state.disallowedTopics,
@@ -170,9 +170,6 @@ export class MongoConversationStateRepository
     if (params.enabledTools !== undefined) {
       patch.enabledTools = params.enabledTools;
     }
-    if (params.toolConfigs !== undefined) {
-      patch.toolConfigs = params.toolConfigs;
-    }
     if (params.systemPrompt) patch.systemPrompt = params.systemPrompt;
     if (params.llmProvider) patch.llmProvider = params.llmProvider;
     if (params.disallowedTopics !== undefined) {
@@ -188,7 +185,10 @@ export class MongoConversationStateRepository
     return patch;
   }
 
-  private toState(doc: {
+  // toolConfigs is a separate argument, never read off the doc: older docs may
+  // still carry unmasked headers from before they stopped being persisted.
+  private toState(
+    doc: {
     callId: string;
     roomName: string;
     agentId?: string;
@@ -202,13 +202,14 @@ export class MongoConversationStateRepository
     currentStep: string;
     retryCount: number;
     enabledTools?: string[];
-    toolConfigs?: Record<string, Record<string, unknown>>;
     systemPrompt?: string;
     llmProvider?: string;
     disallowedTopics?: string[];
     startedAt: number;
     updatedAt: number;
-  }): ConversationState {
+    },
+    toolConfigs?: Record<string, Record<string, unknown>>,
+  ): ConversationState {
     return {
       callId: doc.callId,
       roomName: doc.roomName,
@@ -223,7 +224,7 @@ export class MongoConversationStateRepository
       currentStep: doc.currentStep as OrchestrationStep,
       retryCount: doc.retryCount,
       enabledTools: doc.enabledTools,
-      toolConfigs: doc.toolConfigs,
+      toolConfigs,
       systemPrompt: doc.systemPrompt,
       llmProvider: doc.llmProvider,
       disallowedTopics: doc.disallowedTopics,
