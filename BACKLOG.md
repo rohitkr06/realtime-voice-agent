@@ -43,7 +43,7 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** `tts-fallback.spec.ts` cases (keyless provider skipped; all keyless → error);
   `llm.service.spec.ts` same for the LLM fallback.
 
-### B5 · Custom-tool secrets persisted unmasked on `conversations` [X3] · todo
+### B5 · Custom-tool secrets persisted unmasked on `conversations` [X3] · FIXED 2026-12-28 (PR from auto/20261228-10-toolconfigs-secrets)
 - **AC:** first confirm whether anything reads `toolConfigs` back from persisted state (a live
   call keeps state in memory). If nothing does, stop persisting it; if something does, persist it
   with header values masked and re-resolve them from `agent_tools` on load. Both repositories.
