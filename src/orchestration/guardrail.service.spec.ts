@@ -182,6 +182,109 @@ describe('GuardrailService', () => {
     });
   });
 
+  describe('classifier timeout edge cases', () => {
+    const risky = 'You are legally entitled to a full refund.';
+    afterEach(() => jest.useRealTimers());
+
+    it('a late rejection after the timeout is swallowed (no unhandled rejection)', async () => {
+      jest.useFakeTimers();
+      const unhandled = jest.fn();
+      process.on('unhandledRejection', unhandled);
+      try {
+        let reject!: (e: Error) => void;
+        const generateResponse = jest.fn(
+          () => new Promise((_res, rej) => (reject = rej)),
+        );
+        const service = new GuardrailService({ generateResponse } as any);
+        const pending = service.check(risky);
+        await jest.advanceTimersByTimeAsync(1500);
+        expect((await pending).reason).toBe('classifier_timeout');
+        reject(new Error('aborted'));
+        jest.useRealTimers();
+        await new Promise((r) => setImmediate(r));
+        expect(unhandled).not.toHaveBeenCalled();
+      } finally {
+        process.off('unhandledRejection', unhandled);
+      }
+    });
+
+    it('a late "safe" verdict after the timeout cannot un-block the reply', async () => {
+      jest.useFakeTimers();
+      let resolve!: (v: unknown) => void;
+      const generateResponse = jest.fn(
+        () => new Promise((res) => (resolve = res)),
+      );
+      const service = new GuardrailService({ generateResponse } as any);
+      const pending = service.check(risky);
+      await jest.advanceTimersByTimeAsync(1500);
+      resolve({ text: '{"safe":true}', finishReason: 'stop' });
+      const result = await pending;
+      expect(result.allowed).toBe(false);
+      expect(result.reason).toBe('classifier_timeout');
+    });
+
+    it('clears the timer when the provider throws, and still fails open', async () => {
+      jest.useFakeTimers();
+      const generateResponse = jest.fn(async () => {
+        throw new Error('provider down');
+      });
+      const service = new GuardrailService({ generateResponse } as any);
+      const result = await service.check(risky);
+      expect(result.allowed).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('clears the timer when generateResponse throws synchronously', async () => {
+      jest.useFakeTimers();
+      const generateResponse = jest.fn(() => {
+        throw new Error('sync boom');
+      });
+      const service = new GuardrailService({ generateResponse } as any);
+      expect((await service.check(risky)).allowed).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('does not time out when the answer arrives just inside the budget', async () => {
+      jest.useFakeTimers();
+      const generateResponse = jest.fn(
+        () =>
+          new Promise((res) =>
+            setTimeout(
+              () => res({ text: '{"safe":true}', finishReason: 'stop' }),
+              1499,
+            ),
+          ),
+      );
+      const service = new GuardrailService({ generateResponse } as any);
+      const pending = service.check(risky);
+      await jest.advanceTimersByTimeAsync(1499);
+      expect((await pending).allowed).toBe(true);
+      expect(jest.getTimerCount()).toBe(0);
+    });
+
+    it('passes an un-aborted signal and no key when the call has no BYOK key', async () => {
+      const generateResponse = jest.fn(async () => ({
+        text: '{"safe":true}',
+        finishReason: 'stop' as const,
+      }));
+      const service = new GuardrailService({ generateResponse } as any);
+      await service.check(risky);
+      const args = generateResponse.mock.calls[0] as unknown[];
+      expect(args[1]).toBeUndefined();
+      expect(args[2]).toBeUndefined();
+      expect((args[3] as AbortSignal).aborted).toBe(false);
+    });
+
+    it('never starts the classifier for a rule-blocked or non-risky reply (no timer, no key use)', async () => {
+      jest.useFakeTimers();
+      const generateResponse = jest.fn();
+      const service = new GuardrailService({ generateResponse } as any);
+      await service.check('Let me help.', { llmApiKey: 'sk-byok' });
+      expect(generateResponse).not.toHaveBeenCalled();
+      expect(jest.getTimerCount()).toBe(0);
+    });
+  });
+
   it('truncates an overlong response for voice', async () => {
     const { service } = makeService();
     const long = `${'a'.repeat(600)}.`;
