@@ -8,7 +8,7 @@ Master is green, but one suite is flaky (B1).
 | Check | Result |
 |---|---|
 | Typecheck (`tsc`) | clean |
-| Unit tests | 375/375 pass, 58 suites. **Flaky:** `voice-agent.service.spec.ts` failed to load the LiveKit native binding in 1 of 9 full runs (B1) |
+| Unit tests | 400/400 on the B2 branch (375 on master) |
 | E2E | 10/10 (8 smoke + 2 scripted conversation) |
 | Coverage (unit) | lines 47% · statements 45.7% · branches 40.5% · functions 41.95% |
 | Latency (scripted, injected 180 ms) | p50 189 ms · p95 191 ms: the pipeline adds ~9 ms |
@@ -20,20 +20,29 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 ## Last run
 
-2026-12-29 10h: B6 guardrail classifier timeout, see [REPORTS/2026-12-29-10.md](REPORTS/2026-12-29-10.md). Before that, 2026-12-28 18h: B17 (merged, #81). Before that, 10h: B5 (merged, #80). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
+2026-12-29, owner-requested launch blockers (interactive session, no REPORTS file): PRs #83 to #87. Before that, 2026-12-29 10h: B6 guardrail classifier timeout (merged, #82), see [REPORTS/2026-12-29-10.md](REPORTS/2026-12-29-10.md). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
 
 ## In progress
 
-PR auto/20261229-10-cycle adds B6 (awaiting review). PR #77 (B2) open (waiting since 2026-12-23). B3, B4 merged.
+Waiting for the owner to merge:
 
-PR auto/20261221-10-rebaseline-linux re-records the baseline on Linux (awaiting merge). Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00
-Asia/Kolkata every 2 hours, owner merges PRs. The first cloud run re-records the latency
-baseline on Linux (the current one is from Windows).
+- auto/20261229-stale-calls: B2, calls left `in_progress` after a crash (replaces #77)
+- #83: security updates
+- #84: rate limits per visitor (after #83)
+- #85: homepage claims, privacy and terms, recording notice, 18+ off by default
+- #86: cap on phone-number purchases
+- #87: password reset by email (after #85)
+- auto/20261229-deploy-guide: deploy guide and backup script
+
+The GitHub ruleset "thanos" covers all branches, so a pushed branch can't be updated: fixes to an open PR need a
+new branch and PR until the owner limits the rule to master.
+
+Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00 Asia/Kolkata every 2 hours, owner merges PRs.
 
 ## Known issues
 
 Full list with evidence: [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Open and relevant to the loop:
-B1 flaky pipeline suite (broken), R4 stale call records, Q3 prompt edit drops language, R6
+Q3 prompt edit drops language, R6
 keyless fallback, X3 tool secrets persisted, L5 guardrail classifier timeout (needs decision).
 
 ## Escalated / needs owner

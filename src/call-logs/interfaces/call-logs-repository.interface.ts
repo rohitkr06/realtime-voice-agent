@@ -77,6 +77,19 @@ export interface CallLogsRepository {
     },
   ): Promise<void>;
   /**
+   * Boot-time crash recovery: close `in_progress` calls created before
+   * `createdBefore` as `error` (endedBy `error`), recording `reason` in the call's
+   * errors. Only `in_progress` rows are touched, and `excludeCallIds` (calls the
+   * current process is running) are skipped. Ended at the last recorded activity
+   * (`updatedAt`), since the real end of a crashed call is unknowable.
+   * Returns how many records were closed.
+   */
+  finalizeStaleInProgress(opts: {
+    createdBefore: number;
+    excludeCallIds: string[];
+    reason: string;
+  }): Promise<number>;
+  /**
    * Events across many calls, for cross-call aggregation. Unlike the per-call
    * event reader this never loads full call records.
    */
