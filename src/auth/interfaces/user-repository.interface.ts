@@ -23,4 +23,13 @@ export interface UserRepository {
   ): Promise<UserRecord | null>;
   /** Increments tokenVersion; returns the new value, or null for no such user. */
   bumpTokenVersion(userId: string): Promise<number | null>;
+  /**
+   * Sets the password and increments tokenVersion, only if it still equals
+   * `tokenVersion`. Returns the new version, or null if it had moved on.
+   */
+  resetPassword(
+    userId: string,
+    tokenVersion: number,
+    passwordHash: string,
+  ): Promise<number | null>;
 }

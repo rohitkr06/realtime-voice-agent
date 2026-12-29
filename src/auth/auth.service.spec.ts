@@ -1,3 +1,4 @@
+import type { ConfigService } from '@nestjs/config';
 import type { JwtService } from '@nestjs/jwt';
 
 // @nestjs/jwt is ESM-only and unit jest doesn't transpile it; only the
@@ -25,7 +26,7 @@ describe('AuthService token revocation', () => {
     ),
     bumpTokenVersion: jest.fn(() => Promise.resolve(++user.tokenVersion)),
   } as unknown as UserRepository;
-  const auth = new AuthService(repo, {} as JwtService);
+  const auth = new AuthService(repo, {} as JwtService, {} as ConfigService);
 
   it('accepts a current token, then rejects it after logout', async () => {
     await expect(auth.isTokenCurrent('u1', 0)).resolves.toBe(true);
