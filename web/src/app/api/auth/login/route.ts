@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { getBackendUrl } from '@/lib/env';
-import { SESSION_COOKIE } from '@/lib/api/backend';
+import { clientIpHeaders, SESSION_COOKIE } from '@/lib/api/backend';
 
 // Matches the API's JWT lifetime (auth.module.ts).
 const SEVEN_DAYS_SECONDS = 60 * 60 * 24 * 7;
@@ -13,7 +13,7 @@ export async function POST(request: Request) {
   try {
     upstream = await fetch(`${getBackendUrl()}/auth/login`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await clientIpHeaders()) },
       body: JSON.stringify(body),
       cache: 'no-store',
     });

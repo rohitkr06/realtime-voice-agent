@@ -131,4 +131,4 @@ These are not configurable today. Change them in code:
 - Guardrail spoken-length cap: 500 characters.
 - Streaming idle timeout: 15 s without data aborts an LLM/TTS body (`STREAM_IDLE_TIMEOUT_MS` in `read-body-chunks.ts`).
 - `end_call` waits at most 15 s for the farewell to finish playing.
-- Throttling: 120 req/min per IP globally, signup 5/hour, login 10/min, custom-tool preview 20/min.
+- Throttling, per visitor (`X-Forwarded-For` is trusted only from private-network peers): 120 req/min, signup 5/hour, login 10/min, custom-tool preview 20/min.
