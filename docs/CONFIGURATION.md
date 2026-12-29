@@ -67,6 +67,8 @@ part of `jest` or the CI gate; it is meant for a daily scheduled run.
 | `BARGE_IN_START_HOLDOFF_MS` | `400` | Can't interrupt within this long after the agent starts speaking. |
 | `BARGE_IN_BACKOFF_MS` | `700` | Agent stays silent this long after being interrupted. |
 | `NOISE_GATE_ENABLED` | `true` | Adaptive RMS gate before STT. |
+| `CONTACT_EMAIL` | - | Compose only: the address on the privacy and terms pages (`NEXT_PUBLIC_CONTACT_EMAIL` in the web build). |
+| `MATURE_CONTENT_ENABLED` | `false` | Off = the per-agent 18+ setting is ignored and hidden. The dashboard needs `NEXT_PUBLIC_MATURE_CONTENT_ENABLED` to match (compose sets it). |
 | `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. |
 | `MAX_HISTORY_MESSAGES` | `40` | Sliding window on the LLM context, not counting the system prompt. Applied in `PromptBuilderService`, and always starts on a user message. `0` disables it. |
 | `MAX_SESSIONS_PER_OWNER` | `10` | Concurrent calls per account (in-process counter). |

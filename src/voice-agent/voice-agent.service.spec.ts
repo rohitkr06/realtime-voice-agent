@@ -243,8 +243,17 @@ function harness(
     },
     /** Let every due timer and pending promise run for `ms` of fake time. */
     advance: (ms: number) => jest.advanceTimersByTimeAsync(ms),
-    async start(agentConfig: AgentConfig = { greeting: '' }) {
-      await service.startSession('room-1', 'call-1', 'owner-1', agentConfig);
+    async start(
+      agentConfig: AgentConfig = { greeting: '' },
+      metadata?: Record<string, string>,
+    ) {
+      await service.startSession(
+        'room-1',
+        'call-1',
+        'owner-1',
+        agentConfig,
+        metadata,
+      );
     },
     listenerReady: () => listenerReady!(),
     /** The options the STT stream was opened with. */
@@ -302,6 +311,43 @@ describe('VoiceAgentService call pipeline', () => {
       expect.any(Number),
     );
   });
+
+  it.each<[string, AgentConfig, string | undefined, string]>([
+    [
+      'before the greeting',
+      { greeting: 'Hello!' },
+      'pstn',
+      'This call is recorded. Hello!',
+    ],
+    [
+      'even with no greeting',
+      { greeting: '' },
+      'pstn',
+      'This call is recorded.',
+    ],
+    [
+      'in Hindi for a Hindi agent',
+      { greeting: 'नमस्ते!', language: 'hi' },
+      'pstn',
+      'यह कॉल रिकॉर्ड की जा रही है। नमस्ते!',
+    ],
+    [
+      'not when recording is off',
+      { greeting: 'Hello!', recordingEnabled: false },
+      'pstn',
+      'Hello!',
+    ],
+    ['not in the browser', { greeting: 'Hello!' }, undefined, 'Hello!'],
+  ])(
+    'tells a recorded phone caller: %s',
+    async (_name, config, channel, said) => {
+      const h = harness();
+      await h.start(config, channel ? { channel } : undefined);
+      h.listenerReady();
+      await h.advance(3000);
+      expect(h.spoken.join(' ')).toBe(said);
+    },
+  );
 
   it('closes a multi-sentence reply as ONE caption line, after it finishes playing', async () => {
     const h = harness();

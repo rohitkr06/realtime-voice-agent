@@ -18,3 +18,6 @@ export function getBackendUrl(): string {
 
 /** Public: app display name. */
 export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME ?? 'Yumi';
+
+/** Public: shown on the privacy and terms pages. Empty = no address shown. */
+export const CONTACT_EMAIL = process.env.NEXT_PUBLIC_CONTACT_EMAIL ?? '';

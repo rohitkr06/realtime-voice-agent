@@ -300,6 +300,8 @@ over-block innocent mentions ("my kids") on mature agents. Before real users: ve
 custom policy), a model whose provider terms allow adult content, no free OpenRouter endpoints
 (they may log prompts), and strict retention on these calls' recordings and transcripts. Only the
 agent owner can enable it; per-call overrides and ad-hoc sessions can't.
+*2026-12-29:* off server-wide unless `MATURE_CONTENT_ENABLED=true`, so a public deployment doesn't
+offer it. The limits above still apply wherever it is switched on.
 
 ## Safety and prompt quality
 
