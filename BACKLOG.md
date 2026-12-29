@@ -29,7 +29,7 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** unit test on the sweep (old call closed, recent call kept, other statuses kept);
   repository method tested against the in-memory implementation.
 
-### B3 · A live prompt edit drops the language instruction [Q3] · todo
+### B3 · A live prompt edit drops the language instruction [Q3] · FIXED 2026-12-23
 `updateSystemPrompt` replaces the prompt that `startSession` had appended "Always reply in
 <language>" to.
 - **AC:** after `PATCH /session/:room/prompt`, the next turn's system prompt still carries the
@@ -37,20 +37,20 @@ importing `voice-agent.service.ts` imports `livekit-rtc.service.ts`, which loads
 - **Test plan:** scenario in `voice-agent.service.spec.ts` (start in Hindi, edit prompt, check the
   next turn's input).
 
-### B4 · A fallback chain can land on a provider with no key and speak silence [R6] · todo
+### B4 · A fallback chain can land on a provider with no key and speak silence [R6] · FIXED 2026-12-25
 - **AC:** the TTS fallback chain (and the LLM fallback) skips providers with no key available to
   this call (platform or BYOK). If none is left, it fails the same way as today's "no provider".
 - **Test plan:** `tts-fallback.spec.ts` cases (keyless provider skipped; all keyless → error);
   `llm.service.spec.ts` same for the LLM fallback.
 
-### B5 · Custom-tool secrets persisted unmasked on `conversations` [X3] · todo
+### B5 · Custom-tool secrets persisted unmasked on `conversations` [X3] · FIXED 2026-12-28 (PR from auto/20261228-10-toolconfigs-secrets)
 - **AC:** first confirm whether anything reads `toolConfigs` back from persisted state (a live
   call keeps state in memory). If nothing does, stop persisting it; if something does, persist it
   with header values masked and re-resolve them from `agent_tools` on load. Both repositories.
 - **Test plan:** repository/unit test that a saved state contains no header secret; e2e
   conversation still passes with a custom tool configured.
 
-### B17 · Daily real-provider smoke check · todo
+### B17 · Daily real-provider smoke check · built 2026-12-28 (PR from auto/20261228-18-next; needs keys in the cloud env to make real calls)
 Fakes can't catch a provider changing its API or a key running out. Owner approved the minimum
 real calls (D-010).
 - **AC:** `scripts/provider-smoke.mjs` makes one short request per configured provider (STT: a
@@ -62,7 +62,7 @@ real calls (D-010).
 - **Test plan:** a unit test for the result classifier (ok / no key / out of credit / other
   error) with canned responses; one manual run without keys shows every provider skipped.
 
-### B6 · Guardrail LLM classifier has no timeout [L5] · todo
+### B6 · Guardrail LLM classifier has no timeout [L5] · FIXED 2026-12-29
 - **AC:** the classifier call has its own timeout (proposed 1500 ms) and uses the call's BYOK key
   when present. On timeout it fails closed: the refusal line is spoken (owner decision, D-010).
 - **Test plan:** `guardrail.service.spec.ts`: slow classifier → timeout path; BYOK key passed.

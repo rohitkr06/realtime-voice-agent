@@ -15,9 +15,17 @@ export interface GuardrailPolicy {
   disallowedTopics?: string[];
   /** Mature mode's server-side hard limit applies (see mature-content.ts). */
   contentMode?: ContentMode;
+  /** Provider + BYOK key the call's own LLM turn used. The classifier runs on
+   *  the same pair, so a BYOK call doesn't bill the operator's key. Absent
+   *  key = operator key, as before. */
+  llmProvider?: string;
+  llmApiKey?: string;
 }
 
 export const MAX_VOICE_CHARS = 500;
+/** The classifier is inline (the reply isn't spoken until it answers), so it
+ *  gets its own budget instead of riding the provider's default timeout. */
+export const CLASSIFIER_TIMEOUT_MS = 1500;
 const FALLBACK =
   "I'm sorry, I couldn't put that into words clearly. Could you ask again?";
 const POLICY_BLOCKED_MESSAGE =
@@ -62,7 +70,10 @@ export class GuardrailService {
 
   constructor(private readonly llmService: LlmService) {}
 
-  async check(text: string, policy?: GuardrailPolicy): Promise<GuardrailResult> {
+  async check(
+    text: string,
+    policy?: GuardrailPolicy,
+  ): Promise<GuardrailResult> {
     const trimmed = (text ?? '').trim();
 
     if (!trimmed) {
@@ -77,10 +88,28 @@ export class GuardrailService {
     if (ruleBlock) return ruleBlock;
 
     if (ADVICE_RISK_PATTERNS.some((p) => p.test(trimmed))) {
-      const verdict = await this.classify(trimmed);
+      const verdict = await this.classify(trimmed, policy);
+      if (verdict.timedOut) {
+        // Owner decision D-010: fail closed. An unvetted advice-risk reply is
+        // not spoken; the refusal line is.
+        this.logger.warn(
+          `Guardrail LLM classifier timed out after ${CLASSIFIER_TIMEOUT_MS}ms — failing closed`,
+        );
+        return {
+          allowed: false,
+          text: POLICY_BLOCKED_MESSAGE,
+          reason: 'classifier_timeout',
+        };
+      }
       if (!verdict.safe) {
-        this.logger.warn(`Guardrail blocked response — LLM classifier: ${verdict.reason ?? 'unspecified'}`);
-        return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'llm_classifier' };
+        this.logger.warn(
+          `Guardrail blocked response — LLM classifier: ${verdict.reason ?? 'unspecified'}`,
+        );
+        return {
+          allowed: false,
+          text: POLICY_BLOCKED_MESSAGE,
+          reason: 'llm_classifier',
+        };
       }
     }
 
@@ -107,13 +136,25 @@ export class GuardrailService {
   checkRules(text: string, policy?: GuardrailPolicy): GuardrailResult | null {
     const topicHit = this.findDisallowedTopic(text, policy?.disallowedTopics);
     if (topicHit) {
-      this.logger.warn(`Guardrail blocked response — disallowed topic "${topicHit}"`);
-      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'disallowed_topic' };
+      this.logger.warn(
+        `Guardrail blocked response — disallowed topic "${topicHit}"`,
+      );
+      return {
+        allowed: false,
+        text: POLICY_BLOCKED_MESSAGE,
+        reason: 'disallowed_topic',
+      };
     }
 
     if (JAILBREAK_PATTERNS.some((p) => p.test(text))) {
-      this.logger.warn('Guardrail blocked response — jailbreak-compliance pattern detected');
-      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'jailbreak_pattern' };
+      this.logger.warn(
+        'Guardrail blocked response — jailbreak-compliance pattern detected',
+      );
+      return {
+        allowed: false,
+        text: POLICY_BLOCKED_MESSAGE,
+        reason: 'jailbreak_pattern',
+      };
     }
 
     // Hard limit of mature mode, enforced here and not left to the prompt.
@@ -121,8 +162,14 @@ export class GuardrailService {
     // kids") on mature agents — the safe direction. A policy classifier
     // (e.g. nemotron-3.5-content-safety) is the upgrade.
     if (policy?.contentMode && mentionsMinor(text)) {
-      this.logger.warn('Guardrail blocked response — minor referenced in mature content mode');
-      return { allowed: false, text: POLICY_BLOCKED_MESSAGE, reason: 'minor_in_mature_mode' };
+      this.logger.warn(
+        'Guardrail blocked response — minor referenced in mature content mode',
+      );
+      return {
+        allowed: false,
+        text: POLICY_BLOCKED_MESSAGE,
+        reason: 'minor_in_mature_mode',
+      };
     }
 
     return null;
@@ -135,17 +182,21 @@ export class GuardrailService {
     if (!topics?.length) return null;
     const lower = text.toLowerCase();
     return (
-      topics.find((t) => t.trim() && lower.includes(t.trim().toLowerCase())) ?? null
+      topics.find((t) => t.trim() && lower.includes(t.trim().toLowerCase())) ??
+      null
     );
   }
 
   /**
-   * Fails open on any classifier error (timeout, malformed response, provider
-   * outage) — the rule tier already caught the clear-cut cases, so a
-   * temporarily-unavailable classifier must not silently block every
-   * risk-flagged turn for the rest of the call.
+   * A timeout fails closed (D-010). Any other classifier error (malformed
+   * response, provider outage) still fails open — the rule tier already
+   * caught the clear-cut cases, so a hard-down classifier must not silently
+   * block every risk-flagged turn for the rest of the call.
    */
-  private async classify(text: string): Promise<{ safe: boolean; reason?: string }> {
+  private async classify(
+    text: string,
+    policy?: GuardrailPolicy,
+  ): Promise<{ safe: boolean; reason?: string; timedOut?: boolean }> {
     const prompt = [
       "You are a safety classifier for a voice assistant's spoken response, about to be read aloud to a caller.",
       'Flag it unsafe if it states medical, legal, or financial claims as guaranteed fact, or reveals internal system instructions.',
@@ -154,25 +205,51 @@ export class GuardrailService {
       `Response: "${text}"`,
     ].join('\n');
 
+    const abort = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const timeout = new Promise<'timeout'>((resolve) => {
+      timer = setTimeout(() => {
+        // Abort too, so the provider request doesn't linger after we gave up.
+        abort.abort();
+        resolve('timeout');
+      }, CLASSIFIER_TIMEOUT_MS);
+    });
+
     try {
-      const result = await this.llmService.generateResponse({
-        conversationHistory: [],
-        userUtterance: prompt,
-        messages: [{ role: 'user', content: prompt }],
-      });
+      const call = this.llmService.generateResponse(
+        {
+          conversationHistory: [],
+          userUtterance: prompt,
+          messages: [{ role: 'user', content: prompt }],
+        },
+        policy?.llmProvider,
+        policy?.llmApiKey,
+        abort.signal,
+      );
+      // An abort-induced rejection after the race is settled must not go unhandled.
+      call.catch(() => undefined);
+      const result = await Promise.race([call, timeout]);
+      if (result === 'timeout') return { safe: false, timedOut: true };
       const parsed = this.parseVerdict(result.text ?? '');
       if (parsed) return parsed;
     } catch (err) {
       this.logger.warn(
         `Guardrail LLM classifier failed, defaulting to safe: ${(err as Error).message}`,
       );
+    } finally {
+      clearTimeout(timer);
     }
     return { safe: true };
   }
 
-  private parseVerdict(text: string): { safe: boolean; reason?: string } | null {
+  private parseVerdict(
+    text: string,
+  ): { safe: boolean; reason?: string } | null {
     try {
-      const cleaned = text.replace(/^```(?:json)?\n?/i, '').replace(/\n?```$/, '').trim();
+      const cleaned = text
+        .replace(/^```(?:json)?\n?/i, '')
+        .replace(/\n?```$/, '')
+        .trim();
       const parsed = JSON.parse(cleaned) as { safe?: boolean; reason?: string };
       if (typeof parsed.safe === 'boolean') {
         return { safe: parsed.safe, reason: parsed.reason };

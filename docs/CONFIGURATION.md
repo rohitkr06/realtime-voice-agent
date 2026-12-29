@@ -49,6 +49,15 @@ while `@Module` decorators are being defined.
 | `DEFAULT_TTS_PROVIDER` | `openai` | `openai` \| `cartesia` \| `elevenlabs` \| `pyai` \| `rumik` \| `sarvam`. Also the second link in the TTS fallback chain. |
 | `DEEPGRAM_API_KEY`, `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `PYAI_API_KEY`, `RUMIK_API_KEY`, `SARVAM_API_KEY` | — | Missing key → simulated or silent output (see PROVIDERS.md). The Rumik key needs the `tts` scope (playground.rumik.ai/api-keys). |
 
+### Provider smoke check
+
+`node scripts/provider-smoke.mjs` makes one tiny real request (about a second of generated
+silence for Deepgram, a few output tokens for the LLMs, one short sentence for ElevenLabs and
+Cartesia) per provider whose key is in the environment. Providers without a key print
+`skipped: no key` and make no call. Exit code 0 = all ok or skipped, 1 = a provider failed,
+2 = a provider is out of credit (`OUT OF CREDIT: <provider>`). It never prints keys. It is not
+part of `jest` or the CI gate; it is meant for a daily scheduled run.
+
 ### Conversation behaviour
 
 | Variable | Default | Notes |

@@ -13,6 +13,7 @@
  */
 import { ConfigService } from '@nestjs/config';
 import { VoiceAgentService } from './voice-agent.service';
+import { replyLanguageInstruction } from '../tts/voice-catalog';
 import { TurnDetectionService } from './turn-detection.service';
 import { SessionConcurrencyService } from './session-concurrency.service';
 import { AudioGateService } from './audio-gate.service';
@@ -644,6 +645,26 @@ describe('VoiceAgentService call pipeline', () => {
     });
   });
 
+  it('keeps the language instruction in the next turn after a live prompt edit, without stacking it on a second edit', async () => {
+    const h = harness();
+    await h.start({ greeting: '', language: 'hi', systemPrompt: 'Be brief.' });
+    const instruction = replyLanguageInstruction('hi');
+    const count = (text: string) => text.split(instruction).length - 1;
+
+    await h.service.updateSystemPrompt('room-1', 'Be friendly.', 'owner-1');
+    h.say('hello');
+    await h.advance(1000);
+    expect(h.turns[0].systemPrompt).toContain('Be friendly.');
+    expect(count(h.turns[0].systemPrompt as string)).toBe(1);
+
+    await h.service.updateSystemPrompt('room-1', 'Be formal.', 'owner-1');
+    h.say('and again');
+    await h.advance(1000);
+    expect(h.turns[1].systemPrompt).toContain('Be formal.');
+    expect(h.turns[1].systemPrompt).not.toContain('Be friendly.');
+    expect(count(h.turns[1].systemPrompt as string)).toBe(1);
+  });
+
   it('speaks a price as one sentence when its decimal point streams in as its own token', async () => {
     const h = harness();
     await h.start();
@@ -965,5 +986,56 @@ describe('VoiceAgentService silence handling', () => {
     await off.advance(5 * 60_000);
     expect(off.spoken).toEqual([]);
     expect(ended(off)).toBe(false);
+  });
+});
+
+describe('VoiceAgentService TTS fallback keys (R6)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: 1_000_000 });
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  /** openai TTS is down; every backup that is tried answers with audio. */
+  function openAiDown(h: ReturnType<typeof harness>) {
+    h.tts.getAvailableProviders = () => ['openai', 'cartesia', 'sarvam'];
+    const tried: string[] = [];
+    h.tts.synthesizeSpeech.mockImplementation(
+      async (
+        req: { text: string },
+        provider: string,
+        _key: string,
+        _signal: AbortSignal | undefined,
+        onChunk?: (b: Buffer) => void,
+      ) => {
+        tried.push(provider);
+        if (provider === 'openai') throw new Error('503');
+        const audio = Buffer.alloc(ONE_SECOND_OF_AUDIO);
+        onChunk?.(audio);
+        return { audio, format: 'pcm', sampleRate: 24000, durationMs: 1000 };
+      },
+    );
+    return tried;
+  }
+
+  it('skips a backup TTS provider that has no key, and uses the next one that has', async () => {
+    const h = harness({ 'sarvam.apiKey': 'sv' });
+    const tried = openAiDown(h);
+    await h.start({ greeting: 'Hello there.' });
+    h.listenerReady();
+    await h.advance(3000);
+    // cartesia has no operator key and no BYOK key: never tried (it would speak silence).
+    expect(tried).toEqual(['openai', 'sarvam']);
+  });
+
+  it('does not fall back at all when no backup has a key', async () => {
+    const h = harness();
+    const tried = openAiDown(h);
+    await h.start({ greeting: 'Hello there.' });
+    h.listenerReady();
+    await h.advance(3000);
+    expect(tried).toEqual(['openai']);
   });
 });

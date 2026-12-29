@@ -15,9 +15,7 @@ import {
 } from './schemas/conversation.schema';
 
 @Injectable()
-export class MongoConversationStateRepository
-  implements ConversationStateRepository
-{
+export class MongoConversationStateRepository implements ConversationStateRepository {
   constructor(
     @InjectModel(ConversationEntity.name)
     private readonly conversationModel: Model<ConversationDocument>,
@@ -36,7 +34,9 @@ export class MongoConversationStateRepository
       await this.conversationModel
         .updateOne({ callId: params.callId }, { $set: merged })
         .exec();
-      return this.toState({ ...existing, ...merged });
+      // toolConfigs is never stored (see ConversationEntity); hand the caller's
+      // copy back on the returned state.
+      return this.toState({ ...existing, ...merged }, params.toolConfigs);
     }
 
     const now = Date.now();
@@ -52,7 +52,6 @@ export class MongoConversationStateRepository
       currentStep: 'listening' as OrchestrationStep,
       retryCount: 0,
       enabledTools: params.enabledTools,
-      toolConfigs: params.toolConfigs,
       systemPrompt: params.systemPrompt,
       llmProvider: params.llmProvider,
       disallowedTopics: params.disallowedTopics,
@@ -61,7 +60,7 @@ export class MongoConversationStateRepository
     };
 
     await this.conversationModel.create(doc);
-    return this.toState(doc);
+    return this.toState(doc, params.toolConfigs);
   }
 
   async findByCallId(callId: string): Promise<ConversationState | null> {
@@ -70,10 +69,7 @@ export class MongoConversationStateRepository
     // ends, so filtering archived out would hide every finished call's
     // transcript. `getOrCreate` still excludes archived so a new call never
     // resumes an ended one — that separation is intentional.
-    const doc = await this.conversationModel
-      .findOne({ callId })
-      .lean()
-      .exec();
+    const doc = await this.conversationModel.findOne({ callId }).lean().exec();
     return doc ? this.toState(doc) : null;
   }
 
@@ -91,7 +87,6 @@ export class MongoConversationStateRepository
             retryCount: state.retryCount,
             dynamicVariables: state.dynamicVariables,
             enabledTools: state.enabledTools,
-            toolConfigs: state.toolConfigs,
             systemPrompt: state.systemPrompt,
             llmProvider: state.llmProvider,
             disallowedTopics: state.disallowedTopics,
@@ -150,7 +145,10 @@ export class MongoConversationStateRepository
   async pruneArchivedMessages(archivedBeforeMs: number): Promise<number> {
     const result = await this.conversationModel
       .updateMany(
-        { archivedAt: { $lt: archivedBeforeMs }, llmMessages: { $not: { $size: 0 } } },
+        {
+          archivedAt: { $lt: archivedBeforeMs },
+          llmMessages: { $not: { $size: 0 } },
+        },
         { $set: { llmMessages: [], updatedAt: Date.now() } },
       )
       .exec();
@@ -170,9 +168,6 @@ export class MongoConversationStateRepository
     if (params.enabledTools !== undefined) {
       patch.enabledTools = params.enabledTools;
     }
-    if (params.toolConfigs !== undefined) {
-      patch.toolConfigs = params.toolConfigs;
-    }
     if (params.systemPrompt) patch.systemPrompt = params.systemPrompt;
     if (params.llmProvider) patch.llmProvider = params.llmProvider;
     if (params.disallowedTopics !== undefined) {
@@ -188,27 +183,31 @@ export class MongoConversationStateRepository
     return patch;
   }
 
-  private toState(doc: {
-    callId: string;
-    roomName: string;
-    agentId?: string;
-    participantId?: string;
-    dynamicVariables?: Record<string, string>;
-    transcriptHistory?: ConversationState['transcriptHistory'];
-    llmMessages?: ConversationState['llmMessages'];
-    toolCallHistory?: ConversationState['toolCallHistory'];
-    lastUserUtterance?: string;
-    lastAgentResponse?: string;
-    currentStep: string;
-    retryCount: number;
-    enabledTools?: string[];
-    toolConfigs?: Record<string, Record<string, unknown>>;
-    systemPrompt?: string;
-    llmProvider?: string;
-    disallowedTopics?: string[];
-    startedAt: number;
-    updatedAt: number;
-  }): ConversationState {
+  // toolConfigs is a separate argument, never read off the doc: older docs may
+  // still carry unmasked headers from before they stopped being persisted.
+  private toState(
+    doc: {
+      callId: string;
+      roomName: string;
+      agentId?: string;
+      participantId?: string;
+      dynamicVariables?: Record<string, string>;
+      transcriptHistory?: ConversationState['transcriptHistory'];
+      llmMessages?: ConversationState['llmMessages'];
+      toolCallHistory?: ConversationState['toolCallHistory'];
+      lastUserUtterance?: string;
+      lastAgentResponse?: string;
+      currentStep: string;
+      retryCount: number;
+      enabledTools?: string[];
+      systemPrompt?: string;
+      llmProvider?: string;
+      disallowedTopics?: string[];
+      startedAt: number;
+      updatedAt: number;
+    },
+    toolConfigs?: Record<string, Record<string, unknown>>,
+  ): ConversationState {
     return {
       callId: doc.callId,
       roomName: doc.roomName,
@@ -223,7 +222,7 @@ export class MongoConversationStateRepository
       currentStep: doc.currentStep as OrchestrationStep,
       retryCount: doc.retryCount,
       enabledTools: doc.enabledTools,
-      toolConfigs: doc.toolConfigs,
+      toolConfigs,
       systemPrompt: doc.systemPrompt,
       llmProvider: doc.llmProvider,
       disallowedTopics: doc.disallowedTopics,

@@ -20,11 +20,20 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 ## Last run
 
-2026-12-23 10h: B2 stale-call sweep, PR open, see [REPORTS/2026-12-23-10.md](REPORTS/2026-12-23-10.md). Before that: 2026-12-21 Linux baseline + B1 stub (both merged). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
+2026-12-29, owner-requested launch blockers (interactive session, no REPORTS file): PRs #83 to #87. Before that, 2026-12-29 10h: B6 guardrail classifier timeout (merged, #82), see [REPORTS/2026-12-29-10.md](REPORTS/2026-12-29-10.md). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
 
 ## In progress
 
-PR auto/20261223-10-stale-calls (B2) awaiting merge. Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00 Asia/Kolkata every 2 hours, owner merges PRs.
+Waiting for the owner to merge:
+
+- #77: B2, calls left `in_progress` after a crash
+- #83: security updates
+- #84: rate limits per visitor (after #83)
+- #85: homepage claims, privacy and terms, recording notice, 18+ off by default
+- #86: cap on phone-number purchases
+- #87: password reset by email (after #85)
+
+Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00 Asia/Kolkata every 2 hours, owner merges PRs.
 
 ## Known issues
 

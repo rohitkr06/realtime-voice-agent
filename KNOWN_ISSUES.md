@@ -68,10 +68,11 @@ resolved by `llmModelFor` at call start (unknown ids → the provider default). 
 `gpt-4.1-nano` and `claude-haiku-4-5` were fixed per provider, so agents couldn't trade latency
 for quality.
 
-**L5 · Guardrail LLM classifier runs inline** — P2 [OPEN]
+**L5 · Guardrail LLM classifier runs inline** — P2 [FIXED 2026-12-29]
 When a reply matches a risk regex, a full, non-streaming LLM call runs before the reply is spoken
 ([guardrail.service.ts:84-90](src/orchestration/guardrail.service.ts#L84-L90)). It has no timeout
 of its own and uses the operator's key, not BYOK.
+*Fixed 2026-12-29 (B6):* the classifier now has its own 1500 ms budget (`CLASSIFIER_TIMEOUT_MS`, `Promise.race` + `AbortController`, timer cleared in `finally`) and runs on the call's provider and BYOK key (`GuardrailPolicy.llmProvider`/`llmApiKey`, passed by the orchestrator). A timeout fails closed (D-010): the reply is not spoken, the refusal line is, reason `classifier_timeout`. Non-timeout classifier errors still fail open. The call is still inline; moving it off the hot path remains a ROADMAP cost lever.
 
 ## Turn-taking and conversation quality
 
@@ -204,12 +205,13 @@ and publishes a console notice. Added alongside the OpenRouter provider, because
 TTS has a fallback chain ([tts-fallback.ts](src/voice-agent/tts-fallback.ts)). An LLM outage
 speaks the fallback sentence every turn. An STT outage ends the call after 5 reconnects.
 
-**R6 · A missing provider key produces fake output instead of an error** — P2 [OPEN]
+**R6 · A missing provider key produces fake output instead of an error** — P2 [FIXED 2026-12-25 for fallback chains]
 Adapters return a canned transcript, a canned reply or silent audio when they have no key
 ([deepgram-stt.provider.ts:20-25](src/stt/providers/deepgram-stt.provider.ts#L20-L25),
 [openai-llm.provider.ts:55-64](src/llm/providers/openai-llm.provider.ts#L55-L64)).
 `assertProvidersConfigured` blocks the obvious case, but the fallback chain can still land on a
 keyless provider and speak silence.
+*Fixed 2026-12-25 (B4):* `canFallBackTo` now refuses any provider with neither a BYOK nor an operator key, so the TTS chain skips it (the LLM fallback already checked). The adapters' keyless canned output itself remains, but is no longer reachable through a fallback.
 
 ## Scalability
 
@@ -260,9 +262,16 @@ which revokes every token the user holds (the guard compares, with a 30 s per-pr
 **Open:** no refresh tokens; no password change exists yet (it should call `AuthService.logout`).
 BYOK ciphertext has no AAD binding it to a user (docs/AUDIT.md P2-3, P2-4).
 
-**X3 · Conversation state stores custom-tool secrets unmasked** — P2 [OPEN]
-`toolConfigs` is persisted on `conversations`
-([mongo-conversation-state.repository.ts:94](src/persistence/mongo/mongo-conversation-state.repository.ts#L94)).
+**X3 · Conversation state stores custom-tool secrets unmasked** — P2 [FIXED 2026-12-28]
+**Fix:** `toolConfigs` is no longer a field of `ConversationEntity` and the Mongo repository neither
+writes it (create / merge / save) nor reads it from stored docs
+([mongo-conversation-state.repository.ts](src/persistence/mongo/mongo-conversation-state.repository.ts)).
+Nothing needed it back: `voice-agent.service` passes `agentConfig.toolConfigs` every turn and
+`ConversationStateService.getOrCreate` sets it on the live state (now also on the first load, where
+the repository returns a state without it). The in-memory repository still holds it in memory.
+*Existing data:* `conversations` docs written before this fix may still carry `toolConfigs`; they are
+ignored on read but not scrubbed. `db.conversations.updateMany({}, {$unset: {toolConfigs: ""}})`
+removes them. Original issue: `toolConfigs` was persisted on `conversations`.
 
 **X4 · Legacy `POST /voice-agent/start` accepts any room name and a raw config** — P2 [FIXED 2026-09-23]
 **Fix:** `VoiceAgentController` (both `POST /voice-agent/start` and `GET /voice-agent/session/:room`)
@@ -326,10 +335,14 @@ once its audio starts. It runs through the same per-call chain as turns, so it l
 caller's first turn. The Claude provider anchors a history that opens on an assistant message with a
 neutral user turn.
 
-**Q3 · A live prompt edit drops the language instruction** — P2 [OPEN]
+**Q3 · A live prompt edit drops the language instruction** — P2 [FIXED 2026-12-23]
 `startSession` appends "Always reply in <language>" to the prompt
 ([voice-agent.service.ts:272-275](src/voice-agent/voice-agent.service.ts#L272-L275)).
 `updateSystemPrompt` replaces the whole prompt ([:610](src/voice-agent/voice-agent.service.ts#L610)).
+**Fix:** both paths now go through `withReplyLanguage` ([prompt-language.ts](src/voice-agent/prompt-language.ts)),
+which appends the instruction idempotently, so a live edit keeps it and editing twice (or
+round-tripping the effective prompt) never stacks it. Pinned by a scenario in
+`voice-agent.service.spec.ts`.
 
 **Q4 · Post-call analysis is only a summary plus 3-way sentiment** — P2 [PARTLY FIXED 2026-10-03]
 **Fix (custom extraction):** agents define up to 10 `analysisFields` (text, yes/no, number or

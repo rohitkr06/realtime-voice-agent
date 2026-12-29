@@ -1,5 +1,6 @@
 import { ConversationStateService } from './conversation-state.service';
 import { ConversationState } from './interfaces/orchestration.types';
+import { InMemoryConversationStateRepository } from './repositories/in-memory-conversation-state.repository';
 import { ConversationStateRepository } from './interfaces/conversation-state-repository.interface';
 
 function setup() {
@@ -63,6 +64,58 @@ describe('ConversationStateService', () => {
     expect(repository.getOrCreate).toHaveBeenCalledTimes(1);
     expect(second.llmMessages).toEqual([{ role: 'user', content: 'hi' }]);
     expect(second.dynamicVariables).toEqual({ a: '1', b: '2' });
+  });
+
+  it('gives a state loaded without toolConfigs the ones from params', async () => {
+    // Persistent repositories don't store toolConfigs (secrets).
+    const { service } = setup();
+    const toolConfigs = { crm: { headers: { Authorization: 'Bearer x' } } };
+    const first = await service.getOrCreate({
+      callId: 'c',
+      roomName: 'r',
+      toolConfigs,
+    });
+    expect(first.toolConfigs).toEqual(toolConfigs);
+
+    const next = { crm: { headers: { Authorization: 'Bearer y' } } };
+    const second = await service.getOrCreate({
+      callId: 'c',
+      roomName: 'r',
+      toolConfigs: next,
+    });
+    expect(second.toolConfigs).toEqual(next);
+  });
+
+  it('leaves toolConfigs undefined when the caller passes none', async () => {
+    const { service } = setup();
+    const first = await service.getOrCreate({ callId: 'c', roomName: 'r' });
+    expect(first.toolConfigs).toBeUndefined();
+
+    const toolConfigs = { crm: { headers: { Authorization: 'Bearer x' } } };
+    await service.getOrCreate({ callId: 'c', roomName: 'r', toolConfigs });
+    // A later turn without toolConfigs must not wipe the live copy.
+    const third = await service.getOrCreate({ callId: 'c', roomName: 'r' });
+    expect(third.toolConfigs).toEqual(toolConfigs);
+  });
+
+  it('keeps toolConfigs on the live state with the in-memory repository', async () => {
+    const service = new ConversationStateService(
+      new InMemoryConversationStateRepository(),
+    );
+    const toolConfigs = { crm: { headers: { Authorization: 'Bearer x' } } };
+    const first = await service.getOrCreate({
+      callId: 'c',
+      roomName: 'r',
+      toolConfigs,
+    });
+    expect(first.toolConfigs).toEqual(toolConfigs);
+    void service.save(first);
+    const again = await service.getOrCreate({
+      callId: 'c',
+      roomName: 'r',
+      toolConfigs,
+    });
+    expect(again.toolConfigs).toEqual(toolConfigs);
   });
 
   it('returns from save before the write, and writes in order', async () => {
