@@ -303,6 +303,11 @@ agent owner can enable it; per-call overrides and ad-hoc sessions can't.
 *2026-12-29:* off server-wide unless `MATURE_CONTENT_ENABLED=true`, so a public deployment doesn't
 offer it. The limits above still apply wherever it is switched on.
 
+**X8 · Any user could buy phone numbers on the operator's Twilio account** — P1 [PARTLY FIXED 2026-12-29]
+Purchases are now capped per account by `TWILIO_MAX_NUMBERS_PER_ACCOUNT`, default 0. Still open:
+assigning a number to an agent only checks that it isn't in use, not that the user was given it. So
+someone who knows an unassigned number on the account can claim it. Assign numbers promptly.
+
 ## Safety and prompt quality
 
 **Q1 · Every agent's system prompt tells the LLM to call `get_user_details`** — P1 [FIXED 2026-09-23]

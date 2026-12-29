@@ -1,5 +1,7 @@
 import {
   BadRequestException,
+  ConflictException,
+  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
@@ -41,6 +43,8 @@ export class TwilioService {
   private readonly logger = new Logger(TwilioService.name);
   private _client: ReturnType<typeof Twilio> | null = null;
   private _sipClient: SipClient | null = null;
+  /** Accounts with a purchase in flight, so two at once can't both pass the limit. */
+  private readonly purchasing = new Set<string>();
 
   constructor(private readonly configService: ConfigService) {}
 
@@ -220,7 +224,35 @@ export class TwilioService {
     if (!/^\+[1-9]\d{6,14}$/.test(phoneNumber)) {
       throw new BadRequestException('phoneNumber must be E.164 format');
     }
+    if (this.purchasing.has(ownerId)) {
+      throw new ConflictException('Another number is still being bought.');
+    }
+    this.purchasing.add(ownerId);
+    try {
+      await this.assertMayPurchase(ownerId);
+      return await this.buyAndAttach(phoneNumber, ownerId);
+    } finally {
+      this.purchasing.delete(ownerId);
+    }
+  }
 
+  /** Every number is billed monthly to the operator's Twilio account. */
+  private async assertMayPurchase(ownerId: string): Promise<void> {
+    const limit =
+      this.configService.get<number>('twilio.maxNumbersPerAccount') ?? 0;
+    // Not `owned >= limit`: a malformed setting is NaN, which must refuse.
+    if (limit > 0 && (await this.listOwned(ownerId)).length < limit) return;
+    throw new ForbiddenException(
+      limit > 0
+        ? `Your account can have ${limit} phone number${limit === 1 ? '' : 's'}. Release one to buy another.`
+        : 'Buying phone numbers is turned off. Contact the site owner to get one.',
+    );
+  }
+
+  private async buyAndAttach(
+    phoneNumber: string,
+    ownerId: string,
+  ): Promise<{ sid: string; phoneNumber: string }> {
     const purchased = await this.client.incomingPhoneNumbers.create({
       phoneNumber,
       // The ownership record — see ownerTag(). Set at creation so a number is

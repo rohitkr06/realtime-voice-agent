@@ -387,7 +387,7 @@ export function BuyNumberModal({ onClose, onPurchased }: BuyNumberModalProps) {
               </div>
 
               <p className="text-caption leading-body" style={{ color: 'var(--fg-body)' }}>
-                This will purchase the number on your Twilio account and attach it to your SIP trunk.
+                This buys the number and connects it, so an agent can answer its calls.
               </p>
 
               {purchaseError && <FormAlert message={purchaseError} />}
