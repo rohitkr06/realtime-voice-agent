@@ -387,10 +387,10 @@ change.** *Still at 0%:* `livekit-rtc.service.ts`, `agents.service.ts`, auth.
 
 **D2 · Lint backlog**: about 640 ESLint problems. CI runs lint in report-only mode (`|| true`) — P2 [OPEN].
 
-**D3 · No container or deploy artifacts** — P1 [PARTLY FIXED 2026-09-23]. A backend `Dockerfile`
-(node:22-slim, non-root, HEALTHCHECK, exec-form CMD so SIGTERM drains calls) is in place, and CI
-builds it on every PR. It was **not built locally** (no Docker daemon was available). Still missing:
-a web image (needs `output: 'standalone'`), a compose file, deploy manifests.
+**D3 · No container or deploy artifacts** — P1 [FIXED 2026-12-29]
+Both images, a compose file with automatic HTTPS, a guide ([docs/DEPLOY.md](docs/DEPLOY.md)) and a
+backup script ([deploy/backup.sh](deploy/backup.sh)). *Not done yet:* a real deployment. No Docker
+daemon was available, so the script was only run against a stand-in for `docker`.
 
 **D4 · Dead configuration**: `LIVEKIT_WEBHOOK_SECRET`, `LIVEKIT_SIP_ENABLED`,
 `LIVEKIT_SIP_DISPATCH_RULE_ID` and `LIVEKIT_SIP_PHONE_NUMBER_MAP` are read but never affect behaviour

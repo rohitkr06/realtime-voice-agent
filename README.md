@@ -93,23 +93,10 @@ assign the number to an agent in the dashboard. The full flow is in
 
 ## Deployment
 
-The backend has a [Dockerfile](Dockerfile), which CI builds on every PR. The web app has no image
-yet (see [ROADMAP.md](ROADMAP.md)).
+Follow [docs/DEPLOY.md](docs/DEPLOY.md): one server, Docker Compose, automatic HTTPS, and backups.
 
-1. Build and run the backend: `docker build -t voice-agent-api .` and run it with your `.env` and
-   `PERSISTENCE_PROVIDER=mongodb`. Or run it without Docker:
-   `npm ci && npm run build && NODE_ENV=production node dist/main`.
-2. `cd web && npm ci && npm run build && npm start`, with `BACKEND_URL` pointing at the backend.
-3. Run **exactly one backend instance.** Live sessions, the concurrency counter and rate limits all
-   live in process memory. A second replica would receive LiveKit webhooks for calls it doesn't own.
-4. Give the process a persistent disk: recordings are written to `./recordings` (`/app/recordings`
-   in the image, so mount a volume there).
-5. Put TLS in front of both services. The LiveKit webhook must be reachable over HTTPS.
-   Point load-balancer probes at `GET /health` (liveness) and `GET /health/ready`.
-   On SIGTERM, live calls are ended cleanly and their records finalized. They are *not* kept
-   alive, so deploys drop in-progress calls.
-6. Before upgrading an existing database, run `npm run migrate:agent-scoping -- --dry-run`, then run
-   it without the flag.
+Run **exactly one backend instance**: live sessions, the concurrency counter and rate limits live in
+process memory. Deploys end any call in progress. Before upgrading an existing database, run `npm run migrate:agent-scoping -- --dry-run`, then run it without the flag.
 
 ## Development
 

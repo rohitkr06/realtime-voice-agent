@@ -18,6 +18,9 @@ dist/
 # Test
 coverage/
 
+# deploy/backup.sh output
+backups/
+
 # Local call recordings written by RecordingService in dev
 recordings/
 
