@@ -13,6 +13,7 @@ import { NestFactory } from '@nestjs/core';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { AppModule } from './app.module';
 import { isMongoPersistence } from './persistence/persistence.config';
+import { trustPrivateProxies } from './common/utils/trust-proxy';
 
 /**
  * Memory persistence has no accounts, so AppModule does not load AuthModule —
@@ -59,6 +60,7 @@ async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     rawBody: true,
   });
+  trustPrivateProxies(app);
 
   app.useGlobalPipes(
     new ValidationPipe({

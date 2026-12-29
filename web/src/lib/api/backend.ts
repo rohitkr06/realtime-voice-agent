@@ -1,4 +1,4 @@
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { getBackendUrl } from '@/lib/env';
 
 export const SESSION_COOKIE = 'session';
@@ -20,6 +20,16 @@ export async function relay(call: () => Promise<Response>): Promise<Response> {
   }
 }
 
+/**
+ * The visitor's address, for the API's per-IP rate limits: without it every
+ * visitor looks like this server and they all share one limit. Caddy sets the
+ * header itself and drops whatever the client sent.
+ */
+export async function clientIpHeaders(): Promise<Record<string, string>> {
+  const forwardedFor = (await headers()).get('x-forwarded-for');
+  return forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {};
+}
+
 export async function proxyToBackend(
   path: string,
   init?: RequestInit,
@@ -31,6 +41,7 @@ export async function proxyToBackend(
     cache: 'no-store',
     headers: {
       'Content-Type': 'application/json',
+      ...(await clientIpHeaders()),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(init?.headers ?? {}),
     },

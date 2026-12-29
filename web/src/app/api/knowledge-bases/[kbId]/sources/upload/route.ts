@@ -1,5 +1,5 @@
 import { cookies } from 'next/headers';
-import { relay, SESSION_COOKIE } from '@/lib/api/backend';
+import { clientIpHeaders, relay,SESSION_COOKIE } from '@/lib/api/backend';
 import { getBackendUrl } from '@/lib/env';
 
 type Params = { params: Promise<{ kbId: string }> };
@@ -12,12 +12,13 @@ export async function POST(request: Request, { params }: Params) {
   const { kbId } = await params;
   const form = await request.formData();
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
+  const clientIp = await clientIpHeaders();
   return relay(() =>
     fetch(`${getBackendUrl()}/knowledge-bases/${encodeURIComponent(kbId)}/sources/upload`, {
       method: 'POST',
       body: form,
       cache: 'no-store',
-      headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      headers: { ...clientIp, ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     }),
   );
 }
