@@ -34,6 +34,7 @@ while `@Module` decorators are being defined.
 | `LIVEKIT_SIP_PHONE_NUMBER_MAP` | `{}` | **Dead.** Routing is by the agent's `phoneNumber` in the DB. Numbers with no agent are dropped. |
 | `TWILIO_ACCOUNT_SID` / `TWILIO_AUTH_TOKEN` | — | Number search, purchase and release, plus `setup:telephony`. |
 | `TWILIO_TRUNK_SID` | — | Elastic SIP trunk that purchased numbers get attached to. |
+| `TWILIO_MAX_NUMBERS_PER_ACCOUNT` | `0` | Numbers each user may buy. **They are billed to your Twilio account.** 0 = nobody can buy. |
 
 ### Providers (operator keys; tenants can override with BYOK)
 

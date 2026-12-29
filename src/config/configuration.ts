@@ -43,6 +43,11 @@ export default () => ({
     accountSid: process.env.TWILIO_ACCOUNT_SID ?? '',
     authToken: process.env.TWILIO_AUTH_TOKEN ?? '',
     trunkSid: process.env.TWILIO_TRUNK_SID ?? '',
+    /** Numbers are billed to the operator, so users can't buy any by default. */
+    maxNumbersPerAccount: Number.parseInt(
+      process.env.TWILIO_MAX_NUMBERS_PER_ACCOUNT ?? '0',
+      10,
+    ),
   },
   anthropic: {
     apiKey: process.env.ANTHROPIC_API_KEY ?? '',
