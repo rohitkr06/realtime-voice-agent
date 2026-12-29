@@ -41,14 +41,12 @@
 /* The prototype is content-box (browser default); globals.css makes the app
    border-box. Every max-width + padding container depends on this. */
 .aria, .aria *, .aria *::before, .aria *::after { box-sizing: content-box; }
-.aria .node, .aria .toolbar { box-sizing: border-box; }
 
 .aria a { color: var(--text); text-decoration: none; }
 .aria a:hover { color: var(--amber); }
 .aria a.muted, .aria a.muted:hover { color: var(--nav); }
 
 @keyframes aria-wave { 0%, 100% { transform: scaleY(.25); } 50% { transform: scaleY(1); } }
-@keyframes aria-flow { to { stroke-dashoffset: -24; } }
 @keyframes aria-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 @keyframes aria-rise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 
@@ -56,8 +54,6 @@
 
 .aria a.btn-primary { background: var(--amber); color: #0a0b0d; padding: 14px 22px; border-radius: 10px; font-weight: 600; font-size: 15px; }
 .aria a.btn-primary:hover { background: var(--amber-hover); color: #0a0b0d; }
-.aria a.btn-outline { display: flex; align-items: center; gap: 10px; border: 1px solid rgba(255,255,255,0.14); padding: 14px 22px; border-radius: 10px; font-weight: 500; font-size: 15px; }
-.aria a.btn-outline:hover { border-color: rgba(255,255,255,0.35); }
 .aria .play { width: 0; height: 0; border-left: 8px solid var(--text); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
 .aria .ctas { display: flex; gap: 12px; flex-wrap: wrap; }
 
@@ -120,12 +116,7 @@
 .aria .line.tool { grid-template-columns: 72px 1fr; }
 .aria .who { font-family: var(--mono); font-size: 11px; letter-spacing: 0.1em; }
 .aria .said { font-size: 15px; line-height: 1.5; }
-.aria .ms { font-family: var(--mono); font-size: 11px; color: var(--faint); }
 .aria .tool-chip { font-family: var(--mono); font-size: 12.5px; color: var(--cyan); background: oklch(0.82 0.15 190 / 0.08); border: 1px solid oklch(0.82 0.15 190 / 0.2); padding: 6px 10px; border-radius: 6px; justify-self: start; }
-.aria .con-foot { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 11px; color: var(--muted); }
-.aria .con-foot div { padding: 12px 18px; display: flex; justify-content: space-between; border-right: 1px solid rgba(255,255,255,0.07); }
-.aria .con-foot div:last-child { border-right: 0; }
-.aria .con-foot b { font-weight: 400; color: var(--text); }
 
 /* ─── Sections ────────────────────────────────────────────────────────── */
 
@@ -150,23 +141,6 @@
 .aria .ship-ok { display: flex; align-items: center; gap: 8px; color: var(--green); }
 .aria .ship-ok i { width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
 
-/* 02 Workflow builder */
-.aria .builder { border-top: 1px solid rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.06); background: #0d0e11; }
-.aria .builder-head { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 40px; align-items: end; margin-bottom: 48px; }
-.aria .builder-head .sec-head { margin-bottom: 0; max-width: none; }
-.aria .builder-lead { margin: 0; color: var(--muted); font-size: 17px; line-height: 1.6; max-width: 480px; text-wrap: pretty; }
-.aria .canvas-panel { border: 1px solid rgba(255,255,255,0.09); border-radius: 16px; background: #0a0b0d; overflow-x: auto; overflow-y: hidden; }
-.aria .toolbar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.07); font-family: var(--mono); font-size: 12px; color: var(--muted); width: 1000px; min-width: 100%; white-space: nowrap; }
-.aria .tb-sim { margin-left: auto; padding: 4px 10px; border: 1px solid rgba(255,255,255,0.1); border-radius: 6px; }
-.aria .tb-deploy { padding: 4px 10px; border-radius: 6px; background: var(--amber); color: #0a0b0d; }
-.aria .canvas { position: relative; width: 1000px; height: 400px; margin: 0 auto; background-image: radial-gradient(rgba(255,255,255,0.08) 1px, transparent 1px); background-size: 20px 20px; }
-.aria .canvas svg { position: absolute; inset: 0; }
-.aria .canvas path { animation: aria-flow 1.2s linear infinite; }
-.aria .node { position: absolute; padding: 12px 14px; border-radius: 10px; background: #15171b; border: 1px solid rgba(255,255,255,0.1); }
-.aria .node.active { border-color: oklch(0.82 0.15 70 / 0.6); box-shadow: 0 0 0 4px oklch(0.82 0.15 70 / 0.08); }
-.aria .node-kind { font-family: var(--mono); font-size: 10.5px; color: var(--muted); letter-spacing: 0.08em; }
-.aria .node-title { font-size: 14px; font-weight: 500; margin-top: 4px; }
-.aria .node-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
 
 /* 03 Use cases */
 .aria .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 16px; }
@@ -175,26 +149,12 @@
 .aria .uc h3 { font-size: 20px; }
 .aria .uc-tag { margin-top: auto; font-family: var(--mono); font-size: 12px; color: var(--text-2); border-top: 1px solid rgba(255,255,255,0.07); padding-top: 14px; }
 
-/* Metrics */
-.aria .band { border-top: 1px solid rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.06); }
-.aria .metrics { max-width: 1240px; margin: 0 auto; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); }
-.aria .metric { padding: 56px 28px; display: flex; flex-direction: column; gap: 10px; border-right: 1px solid rgba(255,255,255,0.06); }
-.aria .metric-v { font-size: clamp(44px, 5vw, 64px); font-weight: 600; letter-spacing: -0.045em; line-height: 1; }
-.aria .metric-u { font-size: 0.45em; color: var(--muted); letter-spacing: -0.01em; margin-left: 4px; }
-.aria .metric-l { font-family: var(--mono); font-size: 12px; letter-spacing: 0.1em; color: var(--muted); text-transform: uppercase; }
 
 /* 04 Pricing */
-.aria .pricing-head { display: flex; flex-wrap: wrap; gap: 24px; align-items: end; justify-content: space-between; margin-bottom: 48px; }
-.aria .pricing-head .sec-head { margin-bottom: 0; max-width: 600px; }
-.aria .pricing-head h2 { text-wrap: wrap; }
-.aria .seg { display: flex; padding: 4px; border: 1px solid rgba(255,255,255,0.1); border-radius: 10px; gap: 4px; }
-.aria .seg button { border: 0; background: transparent; color: var(--muted); font: 500 13px/normal var(--font-geist), sans-serif; padding: 8px 14px; border-radius: 7px; cursor: pointer; }
-.aria .seg button[aria-pressed='true'] { background: var(--text); color: #0a0b0d; }
 .aria .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
 .aria .plan { display: flex; flex-direction: column; gap: 22px; padding: 32px; border-radius: 16px; background: #0e0f12; border: 1px solid rgba(255,255,255,0.08); }
 .aria .plan.featured { background: #14161a; border-color: oklch(0.82 0.15 70 / 0.55); box-shadow: 0 30px 80px -40px oklch(0.82 0.15 70 / 0.35); }
 .aria .plan-top { display: flex; justify-content: space-between; align-items: center; font-size: 17px; font-weight: 600; }
-.aria .plan-badge { font-family: var(--mono); font-size: 11px; font-weight: 400; letter-spacing: 0.1em; color: #0a0b0d; background: var(--amber); padding: 4px 8px; border-radius: 5px; }
 .aria .price { display: flex; align-items: baseline; gap: 6px; color: var(--muted); font-size: 14px; }
 .aria .price b { font-size: 48px; font-weight: 600; letter-spacing: -0.04em; color: var(--text); }
 .aria .plan-desc { margin: 0; color: var(--muted); font-size: 14px; line-height: 1.55; }
@@ -218,11 +178,19 @@
 .aria .foot-links { margin-left: auto; display: flex; gap: 24px; }
 .aria .foot-links a, .aria .foot-links a:hover { color: var(--muted); }
 
+/* Privacy and terms */
+.aria .legal { max-width: 680px; margin: 0 auto; padding: 48px 28px 96px; color: var(--text-2); font-size: 16px; line-height: 1.65; }
+.aria .legal h1 { font-size: 40px; margin: 48px 0 8px; color: var(--text); }
+.aria .legal h2 { font-size: 20px; letter-spacing: -0.01em; line-height: 1.3; margin: 36px 0 10px; color: var(--text); }
+.aria .legal p { margin: 0 0 12px; }
+.aria .legal ul { margin: 0 0 12px; padding-left: 20px; }
+.aria .legal li { margin-bottom: 6px; }
+.aria .legal p a { text-decoration: underline; }
+
 /* Colour utilities last so they win over the component defaults above. */
 .aria .c-amber { color: var(--amber); }
 .aria .c-cyan { color: var(--cyan); }
 .aria .c-green { color: var(--green); }
-.aria .c-red { color: var(--red); }
 .aria .c-muted { color: var(--muted); }
 .aria .c-faint { color: var(--faint); }
 .aria .c-text2 { color: var(--text-2); }

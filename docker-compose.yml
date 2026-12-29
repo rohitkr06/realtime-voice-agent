@@ -23,6 +23,8 @@ services:
       context: ./web
       args:
         NEXT_PUBLIC_APP_NAME: ${APP_NAME:-Yumi}
+        NEXT_PUBLIC_CONTACT_EMAIL: ${CONTACT_EMAIL:-}
+        NEXT_PUBLIC_MATURE_CONTENT_ENABLED: ${MATURE_CONTENT_ENABLED:-false}
     environment:
       BACKEND_URL: http://api:3000
     depends_on:

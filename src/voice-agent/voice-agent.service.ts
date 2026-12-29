@@ -64,6 +64,7 @@ import { OrchestratorService } from '../orchestration/orchestrator.service';
 import { GuardrailService, MAX_VOICE_CHARS } from '../orchestration/guardrail.service';
 import type { TurnReconciliation } from '../orchestration/reconcile-turn';
 import { callerSaysUnderage, type ContentMode } from '../orchestration/mature-content';
+import { recordingNotice } from './recording-notice';
 import { ConversationStateService } from '../orchestration/conversation-state.service';
 import { AgentToolResolverService } from '../agents/agent-tool-resolver.service';
 import { TurnDetectionService } from './turn-detection.service';
@@ -157,6 +158,8 @@ interface ActiveSessionContext {
   pendingReconcile: TurnReconciliation | null;
   /** The caller said they are under 18: mature mode is off for the rest of the call. */
   matureLocked: boolean;
+  /** A recorded phone call: the caller is told before the greeting. */
+  announceRecording: boolean;
   /** Utterance the in-flight turn is answering. */
   inFlightUtterance: string | null;
   /**
@@ -597,6 +600,8 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
       speculativeGenerationId: null,
       pendingReconcile: null,
       matureLocked: false,
+      announceRecording:
+        metadata?.channel === 'pstn' && config.recordingEnabled !== false,
       inFlightUtterance: null,
       carryOverUtterance: null,
       pendingEndSpeechTimer: null,
@@ -1887,11 +1892,15 @@ export class VoiceAgentService implements BeforeApplicationShutdown {
 
     const { agentConfig } = context.session;
     // Unresolved `{{name}}` is dropped, not kept: TTS would read the braces aloud.
-    const greeting = renderTemplate(
+    const authored = renderTemplate(
       agentConfig.greeting ?? DEFAULT_GREETING,
       agentConfig.dynamicVariables ?? {},
       'drop',
     );
+    // An agent with no greeting still has to tell a recorded phone caller.
+    const greeting = context.announceRecording
+      ? `${recordingNotice(agentConfig.language)} ${authored}`.trim()
+      : authored;
 
     if (greeting === '') return;
     await this.speakAgentLine(roomName, greeting, { greeting: true });

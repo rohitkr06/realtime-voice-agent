@@ -14,6 +14,9 @@ import {
 } from '../useAgentConfig';
 import { BuyNumberModal } from './BuyNumberModal';
 
+/** Mirrors the API's MATURE_CONTENT_ENABLED; without it the setting does nothing. */
+const MATURE_CONTENT_ENABLED = process.env.NEXT_PUBLIC_MATURE_CONTENT_ENABLED === 'true';
+
 const MAX_ANALYSIS_FIELDS = 10;
 const E164 = /^\+[1-9]\d{6,14}$/;
 /** Server defaults for the silence timers (src/voice-agent idle handling). */
@@ -298,11 +301,14 @@ export function AdvancedTab({
             </SettingRow>
             <ToggleRow
               label="Record calls"
-              description="Saves audio for playback on each call's page. Transcripts and analysis are kept either way."
+              description="Saves audio for playback on each call's page. Phone callers are told first. Transcripts and analysis are kept either way."
               checked={draft.recordingEnabled}
               onChange={(v) => setField('recordingEnabled', v)}
             />
-            <MatureRow checked={draft.matureContent} onChange={(v) => setField('matureContent', v)} />
+            {/* The API ignores this setting unless the server allows it, so don't offer it. */}
+            {MATURE_CONTENT_ENABLED && (
+              <MatureRow checked={draft.matureContent} onChange={(v) => setField('matureContent', v)} />
+            )}
           </AdvSection>
 
           {/* ── Post-call analysis ── */}

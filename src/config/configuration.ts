@@ -141,6 +141,13 @@ export default () => ({
   noiseGate: {
     enabled: process.env.NOISE_GATE_ENABLED !== 'false',
   },
+  safety: {
+    /**
+     * Whether agents may use "Mature content (18+)" at all. Off by default:
+     * nothing verifies a caller's age (KNOWN_ISSUES X7).
+     */
+    matureContentEnabled: process.env.MATURE_CONTENT_ENABLED === 'true',
+  },
   /**
    * Hard limits on a single call. Without these a stuck or malicious call runs
    * forever, and every turn grows the LLM context — both bill the operator's

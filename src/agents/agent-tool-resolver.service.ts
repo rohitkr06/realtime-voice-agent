@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { AgentConfig } from '../common/types/voice-agent.types';
 import { AgentsService } from './agents.service';
 import { ResolvedAgentSessionConfig } from './interfaces/agent.types';
@@ -9,7 +10,10 @@ import { ResolvedAgentSessionConfig } from './interfaces/agent.types';
  */
 @Injectable()
 export class AgentToolResolverService {
-  constructor(private readonly agentsService: AgentsService) {}
+  constructor(
+    private readonly agentsService: AgentsService,
+    private readonly configService: ConfigService,
+  ) {}
 
   async resolve(
     partial: AgentConfig | undefined,
@@ -58,7 +62,11 @@ export class AgentToolResolverService {
       interruptionSensitivity:
         partial.interruptionSensitivity ?? resolved.interruptionSensitivity,
       // Owner's setting only: a per-call override must never switch it on.
-      matureContent: resolved.matureContent === true,
+      // The server-wide switch wins over it: callers' ages aren't verified
+      // (KNOWN_ISSUES X7), so a public deployment leaves it off.
+      matureContent:
+        this.configService.get<boolean>('safety.matureContentEnabled') ===
+          true && resolved.matureContent === true,
       // Server-side only, like matureContent: never taken from the request.
       llmTemperature: resolved.llmTemperature,
       sttKeywords: resolved.sttKeywords,

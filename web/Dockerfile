@@ -8,6 +8,10 @@ RUN npm ci
 COPY . .
 ARG NEXT_PUBLIC_APP_NAME=Yumi
 ENV NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME
+ARG NEXT_PUBLIC_CONTACT_EMAIL=
+ENV NEXT_PUBLIC_CONTACT_EMAIL=$NEXT_PUBLIC_CONTACT_EMAIL
+ARG NEXT_PUBLIC_MATURE_CONTENT_ENABLED=false
+ENV NEXT_PUBLIC_MATURE_CONTENT_ENABLED=$NEXT_PUBLIC_MATURE_CONTENT_ENABLED
 # public/ isn't tracked; the runtime stage copies it either way.
 # devDependencies stay: `next start` loads next.config.ts, which needs
 # `typescript` at runtime (pruned, Next tries to install it and crash-loops).

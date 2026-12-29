@@ -148,9 +148,8 @@ export default function LoginPage() {
 
           <footer className="lg-foot">
             <span>© 2026 {APP_NAME}</span>
-            <a href="#">Privacy</a>
-            <a href="#">Terms</a>
-            <a href="#">Status</a>
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
           </footer>
         </div>
 
@@ -162,7 +161,7 @@ export default function LoginPage() {
               <div className="con-head">
                 <span className="live">
                   <i />
-                  LIVE
+                  EXAMPLE
                 </span>
                 <span>receptionist · v14</span>
                 <span className="timer">00:22</span>
@@ -201,7 +200,7 @@ export default function LoginPage() {
               ))}
             </div>
 
-            <p className="lg-cap">Swap any provider underneath your agent without touching the flow.</p>
+            <p className="lg-cap">Swap any provider underneath your agent without rewriting its prompt.</p>
           </div>
         </aside>
       </div>

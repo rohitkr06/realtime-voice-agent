@@ -66,6 +66,17 @@ export default function SignupPage() {
           <Button type="submit" variant="primary" loading={loading} className="mt-2 w-full">
             Sign up
           </Button>
+          <p className="text-center text-[12px]" style={{ color: 'var(--color-text-muted)' }}>
+            By signing up you agree to the{' '}
+            <Link href="/terms" className="underline">
+              terms
+            </Link>{' '}
+            and{' '}
+            <Link href="/privacy" className="underline">
+              privacy policy
+            </Link>
+            .
+          </p>
         </form>
         <p className="mt-5 text-center text-[13px]" style={{ color: 'var(--color-text-muted)' }}>
           Already have an account?{' '}
