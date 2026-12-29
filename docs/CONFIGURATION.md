@@ -67,7 +67,7 @@ part of `jest` or the CI gate; it is meant for a daily scheduled run.
 | `BARGE_IN_START_HOLDOFF_MS` | `400` | Can't interrupt within this long after the agent starts speaking. |
 | `BARGE_IN_BACKOFF_MS` | `700` | Agent stays silent this long after being interrupted. |
 | `NOISE_GATE_ENABLED` | `true` | Adaptive RMS gate before STT. |
-| `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. Also the bound for the boot-time sweep: `in_progress` call records older than this + 5 min are closed as `error` (no sweep when `0`). |
+| `MAX_CALL_DURATION_MS` | `3600000` | Hard call cap. `0` disables it. |
 | `MAX_HISTORY_MESSAGES` | `40` | Sliding window on the LLM context, not counting the system prompt. Applied in `PromptBuilderService`, and always starts on a user message. `0` disables it. |
 | `MAX_SESSIONS_PER_OWNER` | `10` | Concurrent calls per account (in-process counter). |
 
@@ -126,6 +126,8 @@ These are not configurable today. Change them in code:
   [responsiveness.ts](../src/voice-agent/responsiveness.ts). Normal = Deepgram endpointing 200 ms
   (100 ms for code-switching), 250 ms confirm, 1.5 s hold on an unfinished sentence, speculative
   reply on. Snappy shortens these; Patient lengthens them and turns speculation off.
+- At startup, calls still marked `in_progress` after `MAX_CALL_DURATION_MS` + 5 min are closed as `error`. No
+  sweep when the cap is `0`.
 - LiveKit agent audio queue: 30 s. Output sample rate 24 kHz, STT input 16 kHz.
 - Room `emptyTimeout` 300 s, `maxParticipants` 20.
 - Guardrail spoken-length cap: 500 characters.

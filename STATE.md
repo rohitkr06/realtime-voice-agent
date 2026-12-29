@@ -26,12 +26,16 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 Waiting for the owner to merge:
 
-- #77: B2, calls left `in_progress` after a crash
+- auto/20261229-stale-calls: B2, calls left `in_progress` after a crash (replaces #77)
 - #83: security updates
 - #84: rate limits per visitor (after #83)
 - #85: homepage claims, privacy and terms, recording notice, 18+ off by default
 - #86: cap on phone-number purchases
 - #87: password reset by email (after #85)
+- auto/20261229-deploy-guide: deploy guide and backup script
+
+The GitHub ruleset "thanos" covers all branches, so a pushed branch can't be updated: fixes to an open PR need a
+new branch and PR until the owner limits the rule to master.
 
 Owner approved the loop on 2026-12-20: cloud scheduled task, weekdays 10:00–20:00 Asia/Kolkata every 2 hours, owner merges PRs.
 
