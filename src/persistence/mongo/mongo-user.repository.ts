@@ -69,6 +69,30 @@ export class MongoUserRepository implements UserRepository {
     return doc ? (doc.tokenVersion ?? 0) : null;
   }
 
+  async resetPassword(
+    userId: string,
+    tokenVersion: number,
+    passwordHash: string,
+  ): Promise<number | null> {
+    if (!Types.ObjectId.isValid(userId)) return null;
+    const doc = await this.userModel
+      .findOneAndUpdate(
+        {
+          _id: userId,
+          // Users created before revocation existed have no tokenVersion: 0.
+          tokenVersion: tokenVersion === 0 ? { $in: [0, null] } : tokenVersion,
+        },
+        {
+          $inc: { tokenVersion: 1 },
+          $set: { passwordHash, updatedAt: Date.now() },
+        },
+        { new: true },
+      )
+      .lean()
+      .exec();
+    return doc ? (doc.tokenVersion ?? 0) : null;
+  }
+
   private toUser(doc: {
     _id: Types.ObjectId;
     email: string;

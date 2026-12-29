@@ -113,6 +113,12 @@ export default () => ({
   auth: {
     jwtSecret: process.env.JWT_SECRET ?? '',
   },
+  /** Password reset emails, through Resend. All three, or reset is off. */
+  email: {
+    resendApiKey: process.env.RESEND_API_KEY ?? '',
+    from: process.env.EMAIL_FROM ?? '',
+    appUrl: process.env.APP_URL ?? '',
+  },
   encryption: {
     key: process.env.ENCRYPTION_KEY ?? '',
   },

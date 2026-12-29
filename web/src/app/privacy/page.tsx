@@ -37,6 +37,7 @@ export default function PrivacyPage() {
         <li>Voices: Cartesia, ElevenLabs, OpenAI, PyAI, Rumik or Sarvam.</li>
         <li>Web search, if the agent uses it: Tavily or Brave.</li>
         <li>Storage: MongoDB Atlas and our hosting provider.</li>
+        <li>Password reset emails: Resend.</li>
       </ul>
       <p>
         An agent&apos;s owner can also connect their own tools and webhooks, which receive details

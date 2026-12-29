@@ -31,6 +31,6 @@ export const config = {
   // Icons and the manifest are public too: browsers fetch them for the
   // logged-out homepage and login page, and a redirect there means no favicon.
   matcher: [
-    '/((?!login|signup|privacy|terms|api|_next/static|_next/image|favicon.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|icons/).*)',
+    '/((?!login|signup|forgot-password|reset-password|privacy|terms|api|_next/static|_next/image|favicon.ico|icon\\.svg|apple-icon\\.png|manifest\\.webmanifest|icons/).*)',
   ],
 };

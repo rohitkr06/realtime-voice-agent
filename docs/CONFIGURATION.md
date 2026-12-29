@@ -19,6 +19,7 @@ while `@Module` decorators are being defined.
 | `MONGODB_URI` | — | Required when `PERSISTENCE_PROVIDER=mongodb`. |
 | `MONGODB_DB_NAME` | `livekit_voice_agent` | |
 | `JWT_SECRET` | — | Required in Mongo mode. Signs 7-day tokens. At least 32 characters with `NODE_ENV=production` (`openssl rand -hex 32`), or the API refuses to start. |
+| `RESEND_API_KEY`, `EMAIL_FROM`, `APP_URL` | - | Password reset emails: a [Resend](https://resend.com) key, a sender on a domain verified there (`Yumi <hello@example.com>`), and the dashboard's public address (`https://example.com`). Without all three, "Forgot password" tells users to contact you. |
 | `ENCRYPTION_KEY` | — | Required in Mongo mode. 32 bytes (64 hex chars or base64). Encrypts BYOK keys. |
 
 ### LiveKit and telephony

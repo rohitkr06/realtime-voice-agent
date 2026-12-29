@@ -1,13 +1,19 @@
 import {
+  BadRequestException,
   ConflictException,
   Inject,
   Injectable,
+  Logger,
+  ServiceUnavailableException,
   UnauthorizedException,
 } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
+import { createHmac } from 'crypto';
 import * as bcrypt from 'bcryptjs';
 import { USER_REPOSITORY } from './interfaces/user-repository.interface';
 import type { UserRepository } from './interfaces/user-repository.interface';
+import { emailSettings, sendResetEmail } from './reset-email';
 
 export interface AuthResult {
   token: string;
@@ -17,8 +23,11 @@ export interface AuthResult {
 /** How long the guard trusts a cached tokenVersion before re-reading the user. */
 const TOKEN_VERSION_TTL_MS = 30_000;
 
+const EXPIRED_LINK = 'This link no longer works. Ask for a new one.';
+
 @Injectable()
 export class AuthService {
+  private readonly logger = new Logger(AuthService.name);
   /**
    * userId → current tokenVersion, so every authenticated request isn't also a
    * user read. logout() writes through, so a revocation is immediate here.
@@ -30,6 +39,7 @@ export class AuthService {
   constructor(
     @Inject(USER_REPOSITORY) private readonly userRepository: UserRepository,
     private readonly jwtService: JwtService,
+    private readonly configService: ConfigService,
   ) {}
 
   async signup(email: string, password: string): Promise<AuthResult> {
@@ -61,6 +71,58 @@ export class AuthService {
   async logout(userId: string): Promise<void> {
     const version = await this.userRepository.bumpTokenVersion(userId);
     if (version !== null) this.tokenVersions.set(userId, { version, at: Date.now() });
+  }
+
+  /**
+   * Emails a reset link. Says nothing about whether the account exists: the
+   * send isn't awaited, so neither the answer nor its timing gives it away.
+   */
+  async requestPasswordReset(email: string): Promise<void> {
+    const settings = emailSettings(this.configService);
+    if (!settings) {
+      throw new ServiceUnavailableException(
+        "Password reset by email isn't set up. Contact the site owner.",
+      );
+    }
+    const user = await this.userRepository.findByEmail(email);
+    if (!user) return;
+    const token = this.jwtService.sign(
+      { sub: user.userId, tv: user.tokenVersion },
+      { secret: this.resetSecret(), expiresIn: '1h' },
+    );
+    sendResetEmail(settings, user.email, token).catch((err: Error) =>
+      this.logger.error(
+        `Password reset email failed for user ${user.userId}: ${err.message}`,
+      ),
+    );
+  }
+
+  /** Also ends every session. The version check makes the link single-use. */
+  async resetPassword(token: string, password: string): Promise<void> {
+    let payload: { sub: string; tv: number };
+    try {
+      payload = this.jwtService.verify(token, { secret: this.resetSecret() });
+    } catch {
+      throw new BadRequestException(EXPIRED_LINK);
+    }
+    const passwordHash = await bcrypt.hash(password, 10);
+    const version = await this.userRepository.resetPassword(
+      payload.sub,
+      payload.tv,
+      passwordHash,
+    );
+    if (version === null) throw new BadRequestException(EXPIRED_LINK);
+    this.tokenVersions.set(payload.sub, { version, at: Date.now() });
+  }
+
+  /** Its own key, so a session token can't reset and a reset link can't log in. */
+  private resetSecret(): string {
+    return createHmac(
+      'sha256',
+      this.configService.get<string>('auth.jwtSecret') ?? '',
+    )
+      .update('password-reset')
+      .digest('hex');
   }
 
   /** False when the user is gone or the token predates a logout. */

@@ -5,8 +5,12 @@ async function post(path: string, body: unknown): Promise<void> {
     body: JSON.stringify(body),
   });
   if (!res.ok) {
-    const err = (await res.json().catch(() => null)) as { error?: string } | null;
-    throw new Error(err?.error ?? 'Request failed');
+    const err = (await res.json().catch(() => null)) as {
+      error?: string;
+      message?: string;
+    } | null;
+    // The API's own message is the specific one; `error` is then just "Bad Request".
+    throw new Error(err?.message ?? err?.error ?? 'Request failed');
   }
 }
 
@@ -16,6 +20,14 @@ export function signup(email: string, password: string): Promise<void> {
 
 export function login(email: string, password: string): Promise<void> {
   return post('/api/auth/login', { email, password });
+}
+
+export function forgotPassword(email: string): Promise<void> {
+  return post('/api/auth/forgot-password', { email });
+}
+
+export function resetPassword(token: string, password: string): Promise<void> {
+  return post('/api/auth/reset-password', { token, password });
 }
 
 /** The signed-in user, or null (memory mode has no accounts, so /auth/me 404s). */

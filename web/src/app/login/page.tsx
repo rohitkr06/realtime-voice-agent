@@ -83,8 +83,7 @@ function LoginForm() {
         <div className="lg-field">
           <div className="lg-label">
             <label htmlFor="password">Password</label>
-            {/* No reset flow exists yet. */}
-            <a href="#">Forgot password?</a>
+            <Link href="/forgot-password">Forgot password?</Link>
           </div>
           <span className="lg-pw">
             <input
