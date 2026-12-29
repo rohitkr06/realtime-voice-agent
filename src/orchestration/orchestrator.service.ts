@@ -96,7 +96,9 @@ export class OrchestratorService {
     hooks?: OrchestrationTurnHooks,
     signal?: AbortSignal,
   ): Promise<OrchestrationTurnResult> {
-    return this.serialized(input.callId, () => this.runTurn(input, hooks, signal));
+    return this.serialized(input.callId, () =>
+      this.runTurn(input, hooks, signal),
+    );
   }
 
   /**
@@ -114,13 +116,21 @@ export class OrchestratorService {
     return this.serialized(params.callId, async () => {
       const state = await this.conversationState.getOrCreate(params);
       state.llmMessages.push({ role: 'assistant', content: text });
-      state.transcriptHistory.push({ role: 'assistant', text, timestamp, turnIndex: 0 });
+      state.transcriptHistory.push({
+        role: 'assistant',
+        text,
+        timestamp,
+        turnIndex: 0,
+      });
       await this.conversationState.save(state);
     });
   }
 
   /** Run `work` after everything already queued for this call has settled. */
-  private async serialized<T>(callId: string, work: () => Promise<T>): Promise<T> {
+  private async serialized<T>(
+    callId: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
     const previous = this.turnChains.get(callId) ?? Promise.resolve();
     const run = previous.catch(() => undefined).then(work);
     this.turnChains.set(callId, run);
@@ -184,7 +194,11 @@ export class OrchestratorService {
     // an LLM call on it. The caller discards the result by generation id.
     if (signal?.aborted) {
       if (fix) await this.conversationState.save(state);
-      return { speakableText: '', toolCallsExecuted: [], finishReason: 'error' };
+      return {
+        speakableText: '',
+        toolCallsExecuted: [],
+        finishReason: 'error',
+      };
     }
 
     // Not saved yet: nothing reads the persisted step mid-turn, and a DB
@@ -231,7 +245,8 @@ export class OrchestratorService {
       if (input.turnId !== undefined) {
         this.committedTurns.set(input.callId, input.turnId);
       }
-      const userTurnIndex = state.transcriptHistory.filter((e) => e.role === 'user').length + 1;
+      const userTurnIndex =
+        state.transcriptHistory.filter((e) => e.role === 'user').length + 1;
       state.transcriptHistory.push({
         role: 'user',
         text: input.userUtterance,
@@ -407,6 +422,8 @@ export class OrchestratorService {
       const guarded = await this.guardrailService.check(planned.speakableText, {
         disallowedTopics: state.disallowedTopics,
         contentMode: input.contentMode,
+        llmProvider: input.llmProvider ?? state.llmProvider,
+        llmApiKey: input.llmApiKey,
       });
 
       this.logger.log(
@@ -435,13 +452,18 @@ export class OrchestratorService {
       });
       // The greeting (turnIndex 0) is not a turn.
       const agentTurnIndex =
-        state.transcriptHistory.filter((e) => e.role === 'assistant' && e.turnIndex !== 0).length + 1;
+        state.transcriptHistory.filter(
+          (e) => e.role === 'assistant' && e.turnIndex !== 0,
+        ).length + 1;
       state.transcriptHistory.push({
         role: 'assistant',
         text: guarded.text,
         timestamp: Date.now(),
         turnIndex: agentTurnIndex,
-        toolCallNames: toolResults.length > 0 ? toolResults.map((r) => r.toolName) : undefined,
+        toolCallNames:
+          toolResults.length > 0
+            ? toolResults.map((r) => r.toolName)
+            : undefined,
       });
       state.lastAgentResponse = guarded.text;
       state.currentStep = 'speaking';
@@ -463,7 +485,8 @@ export class OrchestratorService {
           (r) =>
             r.success &&
             r.toolName === 'end_call' &&
-            (r.output as { action?: string } | undefined)?.action === 'end_call',
+            (r.output as { action?: string } | undefined)?.action ===
+              'end_call',
         ),
         llmUsage: sawUsage
           ? { model: usageModel, promptTokens, completionTokens }
@@ -478,11 +501,13 @@ export class OrchestratorService {
         this.logger.log(`[${input.callId}] Turn cancelled: ${message}`);
         state.currentStep = 'listening';
         await this.conversationState.save(state);
-        return { speakableText: '', toolCallsExecuted: [], finishReason: 'error' };
+        return {
+          speakableText: '',
+          toolCallsExecuted: [],
+          finishReason: 'error',
+        };
       }
-      this.logger.error(
-        `[${input.callId}] Orchestration failed: ${message}`,
-      );
+      this.logger.error(`[${input.callId}] Orchestration failed: ${message}`);
       state.retryCount += 1;
       state.currentStep = 'listening';
       await this.conversationState.save(state);
@@ -546,7 +571,12 @@ export class OrchestratorService {
           this.logger.warn(
             `[${input.callId}] Tool validation failed for ${call.name}: ${validationError}`,
           );
-          hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'error', error: validationError });
+          hooks?.onToolEvent?.({
+            id: liveId,
+            name: call.name,
+            status: 'error',
+            error: validationError,
+          });
           const failed: ToolExecutionResult = {
             success: false,
             toolName: call.name,
@@ -562,9 +592,19 @@ export class OrchestratorService {
           return failed;
         }
 
-        hooks?.onToolEvent?.({ id: liveId, name: call.name, status: 'running', args });
+        hooks?.onToolEvent?.({
+          id: liveId,
+          name: call.name,
+          status: 'running',
+          args,
+        });
         const startedAt = Date.now();
-        const result = await this.toolExecution.execute(call.name, args, context, signal);
+        const result = await this.toolExecution.execute(
+          call.name,
+          args,
+          context,
+          signal,
+        );
         const latencyMs = Date.now() - startedAt;
         hooks?.onToolEvent?.({
           id: liveId,
@@ -592,5 +632,4 @@ export class OrchestratorService {
     // of two round trips per tool round.
     return results;
   }
-
 }

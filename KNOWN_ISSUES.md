@@ -68,10 +68,11 @@ resolved by `llmModelFor` at call start (unknown ids → the provider default). 
 `gpt-4.1-nano` and `claude-haiku-4-5` were fixed per provider, so agents couldn't trade latency
 for quality.
 
-**L5 · Guardrail LLM classifier runs inline** — P2 [OPEN]
+**L5 · Guardrail LLM classifier runs inline** — P2 [FIXED 2026-12-29]
 When a reply matches a risk regex, a full, non-streaming LLM call runs before the reply is spoken
 ([guardrail.service.ts:84-90](src/orchestration/guardrail.service.ts#L84-L90)). It has no timeout
 of its own and uses the operator's key, not BYOK.
+*Fixed 2026-12-29 (B6):* the classifier now has its own 1500 ms budget (`CLASSIFIER_TIMEOUT_MS`, `Promise.race` + `AbortController`, timer cleared in `finally`) and runs on the call's provider and BYOK key (`GuardrailPolicy.llmProvider`/`llmApiKey`, passed by the orchestrator). A timeout fails closed (D-010): the reply is not spoken, the refusal line is, reason `classifier_timeout`. Non-timeout classifier errors still fail open. The call is still inline; moving it off the hot path remains a ROADMAP cost lever.
 
 ## Turn-taking and conversation quality
 

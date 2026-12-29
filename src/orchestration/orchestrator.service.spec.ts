@@ -211,7 +211,13 @@ describe('OrchestratorService conversation-state save count', () => {
  * predecessor saves really would lose that predecessor's messages.
  */
 describe('OrchestratorService turn serialization and reconciliation', () => {
-  function makeHarness(llm: (signal?: AbortSignal) => Promise<unknown>) {
+  function makeHarness(
+    llm: (signal?: AbortSignal) => Promise<unknown>,
+    check: (text: string, policy?: unknown) => Promise<unknown> = async (text) => ({
+      allowed: true,
+      text,
+    }),
+  ) {
     let stored: ConversationState = {
       callId: 'call-1',
       roomName: 'room-1',
@@ -246,7 +252,7 @@ describe('OrchestratorService turn serialization and reconciliation', () => {
       { validateToolCall: () => undefined } as any,
       { execute: async () => ({ success: true, toolName: 'x' }) } as any,
       { plan: (p: { llmText: string }) => ({ speakableText: p.llmText, source: 'llm' }) } as any,
-      { check: async (text: string) => ({ allowed: true, text }) } as any,
+      { check } as any,
       { log: () => undefined } as any,
     );
     return { service, llmCalls, stored: () => stored };
@@ -359,5 +365,22 @@ describe('OrchestratorService turn serialization and reconciliation', () => {
       'third',
       'Full reply.',
     ]);
+  });
+
+  it('hands the call provider and BYOK key to the guardrail, and speaks its refusal on a classifier timeout', async () => {
+    const seen: unknown[] = [];
+    const { service, stored } = makeHarness(
+      async () => ({ text: 'You are legally entitled to a refund.', finishReason: 'stop' }),
+      async (_text, policy) => {
+        seen.push(policy);
+        return { allowed: false, text: 'REFUSAL', reason: 'classifier_timeout' };
+      },
+    );
+    const result = await service.handleUserTurn(
+      input('refund?', 1, { llmProvider: 'openai', llmApiKey: 'sk-byok' }),
+    );
+    expect(seen[0]).toMatchObject({ llmProvider: 'openai', llmApiKey: 'sk-byok' });
+    expect(result.speakableText).toBe('REFUSAL');
+    expect(stored().llmMessages.at(-1)?.content).toBe('REFUSAL');
   });
 });

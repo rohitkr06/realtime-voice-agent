@@ -62,7 +62,7 @@ real calls (D-010).
 - **Test plan:** a unit test for the result classifier (ok / no key / out of credit / other
   error) with canned responses; one manual run without keys shows every provider skipped.
 
-### B6 · Guardrail LLM classifier has no timeout [L5] · todo
+### B6 · Guardrail LLM classifier has no timeout [L5] · FIXED 2026-12-29
 - **AC:** the classifier call has its own timeout (proposed 1500 ms) and uses the call's BYOK key
   when present. On timeout it fails closed: the refusal line is spoken (owner decision, D-010).
 - **Test plan:** `guardrail.service.spec.ts`: slow classifier → timeout path; BYOK key passed.
