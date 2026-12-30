@@ -1,6 +1,6 @@
 # State
 
-**Updated:** 2026-12-20 (loop configured) · **Status:** 🟡 loop approved, first cloud run pending.
+**Updated:** 2026-12-29 20h · **Status:** 🟡 loop approved, first cloud run pending.
 Master is green, but one suite is flaky (B1).
 
 ## Health on `master` (3653d18)
@@ -25,6 +25,8 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 ## In progress
 
 Waiting for the owner to merge:
+
+- auto/20261229-20-agents-tenant-tests: B7, tenant-scoping tests for agents.service
 
 - auto/20261229-stale-calls: B2, calls left `in_progress` after a crash (replaces #77)
 - #83: security updates

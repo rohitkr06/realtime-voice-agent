@@ -69,7 +69,7 @@ real calls (D-010).
 
 ## Next
 
-### B7 · Tests for tenant scoping in `agents.service.ts` [D1] · todo
+### B7 · Tests for tenant scoping in `agents.service.ts` [D1] · done 2026-12-29 (PR from auto/20261229-20-agents-tenant-tests; coverage 82% lines)
 Currently near 0% covered; it is the gate for every cross-tenant read and write.
 - **AC:** unit tests prove another owner's agent gives 404 (never 403) on get/update/delete/
   resolveForSession/phone lookup. Coverage of the file > 70%.
@@ -111,6 +111,12 @@ Barge-in stays off by default (D-010) until these exist. Then ask the owner agai
 - **AC:** scenarios in `voice-agent.service.spec.ts` with `BARGE_IN_ENABLED` on: background
   noise interims and the agent's own echo transcribed back must not interrupt; a real caller
   sentence must. No default changes.
+
+### B19 · `getEnabledToolConfig` returns null (not 404) for another owner · todo
+Found by B7 (Improver proposal). No leak: the repository is owner-scoped. Check the caller, then
+make it 404 like the other methods, or document why not. Also note in ARCHITECTURE.md that
+`findByPhoneNumber` is deliberately global (inbound routing) and must never be reachable from
+tenant-facing endpoints.
 
 ## Decided, not scheduled
 
