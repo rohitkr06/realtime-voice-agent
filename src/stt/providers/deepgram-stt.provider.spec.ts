@@ -1,4 +1,8 @@
-import { DeepgramSttProvider, speechEndedAt } from './deepgram-stt.provider';
+import {
+  AudioReplayBuffer,
+  DeepgramSttProvider,
+  speechEndedAt,
+} from './deepgram-stt.provider';
 import WebSocketModule from 'ws';
 import type { SttEvent } from '../../common/types/stt.types';
 
@@ -217,5 +221,116 @@ describe('speechEndedAt', () => {
   it('clamps implausible lags', () => {
     expect(speechEndedAt(10_000, 1, 2)).toBe(10_000); // negative lag → 0
     expect(speechEndedAt(10_000, 60, 1)).toBe(5_000); // capped at 5 s
+  });
+});
+
+describe('AudioReplayBuffer', () => {
+  it('drops the oldest audio past the byte cap', () => {
+    const buf = new AudioReplayBuffer(10);
+    buf.push(Buffer.alloc(4, 1));
+    buf.push(Buffer.alloc(4, 2));
+    buf.push(Buffer.alloc(4, 3));
+    expect(buf.size).toBe(10);
+    const out = buf.drain();
+    expect(Buffer.concat(out)).toEqual(
+      Buffer.from([1, 1, 2, 2, 2, 2, 3, 3, 3, 3]),
+    );
+    expect(buf.size).toBe(0);
+  });
+
+  it('keeps a single oversized chunk bounded, on a sample boundary', () => {
+    const buf = new AudioReplayBuffer(10);
+    buf.push(Buffer.alloc(18, 7));
+    expect(buf.size).toBe(10);
+    expect(buf.drain()[0].length % 2).toBe(0);
+  });
+});
+
+describe('DeepgramSttProvider reconnect replay', () => {
+  const configService = { get: () => 'dg-test-key' } as any;
+  // 16 kHz s16le = 32000 B/s, so the 2 s cap is 64000 bytes.
+  const options = {
+    callId: 'call-1',
+    participantId: 'p-1',
+    sampleRate: 16000,
+  } as any;
+  const socket = () => FakeWebSocket.instances.at(-1)!;
+  const audioSent = (s: any) => s.sent.filter((d: unknown) => Buffer.isBuffer(d));
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    FakeWebSocket.instances = [];
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  function start() {
+    const handle = new DeepgramSttProvider(configService).transcribeStream(options);
+    handle.onEvent(() => undefined);
+    return handle;
+  }
+
+  it('sends frames straight through when connected (nothing buffered)', () => {
+    const handle = start();
+    socket().simulateOpen();
+    handle.writeAudio(Buffer.from([1]));
+    handle.writeAudio(Buffer.from([2]));
+    expect(audioSent(socket())).toEqual([Buffer.from([1]), Buffer.from([2])]);
+  });
+
+  it('replays frames written during a drop first, in order, after reconnect', () => {
+    const handle = start();
+    const first = socket();
+    first.simulateOpen();
+    handle.writeAudio(Buffer.from([1]));
+
+    first.readyState = 3;
+    first.emit('close', 1006, Buffer.from(''));
+    handle.writeAudio(Buffer.from([2]));
+    handle.writeAudio(Buffer.from([3]));
+
+    jest.advanceTimersByTime(1000);
+    const second = socket();
+    expect(second).not.toBe(first);
+    second.simulateOpen();
+    handle.writeAudio(Buffer.from([4]));
+
+    expect(audioSent(first)).toEqual([Buffer.from([1])]);
+    expect(audioSent(second)).toEqual([
+      Buffer.from([2]),
+      Buffer.from([3]),
+      Buffer.from([4]),
+    ]);
+  });
+
+  it('bounds memory during a long outage, dropping the oldest', () => {
+    const handle = start();
+    const first = socket();
+    first.simulateOpen();
+    first.readyState = 3;
+    first.emit('close', 1006, Buffer.from(''));
+
+    // 5 s of 20 ms frames (640 B) — far beyond the 2 s cap.
+    for (let i = 0; i < 250; i++) handle.writeAudio(Buffer.alloc(640, i % 256));
+
+    jest.advanceTimersByTime(1000);
+    socket().simulateOpen();
+    const replayed = audioSent(socket()) as Buffer[];
+    const total = replayed.reduce((n, b) => n + b.length, 0);
+    expect(total).toBeLessThanOrEqual(64000);
+    expect(total).toBeGreaterThan(60000);
+    // Newest frame survives; oldest is gone.
+    expect(replayed.at(-1)![0]).toBe(249 % 256);
+    expect(replayed[0][0]).not.toBe(0);
+  });
+
+  it('discards buffered audio once the stream is ended', async () => {
+    const handle = start();
+    handle.writeAudio(Buffer.from([9])); // socket still connecting
+    await handle.end();
+    handle.writeAudio(Buffer.from([10]));
+    expect(audioSent(socket())).toEqual([]);
   });
 });
