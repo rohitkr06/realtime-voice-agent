@@ -104,12 +104,12 @@ describe('DeepgramSttProvider stream-health events', () => {
     socket().emit('close', 1006, Buffer.from(''));
 
     expect(statuses()).toHaveLength(1);
-    expect(statuses()[0]!.status).toBe('reconnecting');
+    expect(statuses()[0].status).toBe('reconnecting');
     // The IP:port cause is the part an operator can act on.
-    expect(statuses()[0]!.message).toContain(
+    expect(statuses()[0].message).toContain(
       'connect ETIMEDOUT 208.184.56.201:443',
     );
-    expect(statuses()[0]!.message).toContain('attempt 1');
+    expect(statuses()[0].message).toContain('attempt 1');
   });
 
   it('falls back to the close code when the socket reported no error', () => {
@@ -117,7 +117,7 @@ describe('DeepgramSttProvider stream-health events', () => {
     socket().simulateOpen();
     socket().emit('close', 1011, Buffer.from(''));
 
-    expect(statuses()[0]!.message).toContain('code 1011');
+    expect(statuses()[0].message).toContain('code 1011');
   });
 
   it('announces recovery once the retry succeeds', () => {
@@ -133,7 +133,7 @@ describe('DeepgramSttProvider stream-health events', () => {
       'reconnecting',
       'reconnected',
     ]);
-    expect(statuses()[1]!.message).toContain('1 attempt');
+    expect(statuses()[1].message).toContain('1 attempt');
   });
 
   it('gives up after five attempts and reports the cause as fatal', () => {
@@ -151,8 +151,8 @@ describe('DeepgramSttProvider stream-health events', () => {
     }
 
     expect(fatal).toHaveLength(1);
-    expect(fatal[0]!.message).toContain('gave up after 5 attempts');
-    expect(fatal[0]!.message).toContain('connect ETIMEDOUT 208.184.56.201:443');
+    expect(fatal[0].message).toContain('gave up after 5 attempts');
+    expect(fatal[0].message).toContain('connect ETIMEDOUT 208.184.56.201:443');
   });
 
   it('dates speech_end to when the caller stopped, not when Deepgram said so', () => {
@@ -280,15 +280,24 @@ describe('AudioReplayBuffer edge cases', () => {
 });
 
 describe('DeepgramSttProvider reconnect replay', () => {
-  const configService = { get: () => 'dg-test-key' } as any;
+  const configService = {
+    get: () => 'dg-test-key',
+  } as unknown as ConstructorParameters<typeof DeepgramSttProvider>[0];
   // 16 kHz s16le = 32000 B/s, so the 2 s cap is 64000 bytes.
   const options = {
     callId: 'call-1',
     participantId: 'p-1',
     sampleRate: 16000,
-  } as any;
-  const socket = () => FakeWebSocket.instances.at(-1)!;
-  const audioSent = (s: any) => s.sent.filter((d: unknown) => Buffer.isBuffer(d));
+  } as unknown as Parameters<DeepgramSttProvider['transcribeStream']>[0];
+  interface Sock {
+    readyState: number;
+    sent: unknown[];
+    emit(event: string, ...args: unknown[]): void;
+    simulateOpen(): void;
+  }
+  const socket = () => FakeWebSocket.instances.at(-1) as Sock;
+  const audioSent = (s: Sock): Buffer[] =>
+    s.sent.filter((d): d is Buffer => Buffer.isBuffer(d));
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -300,7 +309,9 @@ describe('DeepgramSttProvider reconnect replay', () => {
   });
 
   function start() {
-    const handle = new DeepgramSttProvider(configService).transcribeStream(options);
+    const handle = new DeepgramSttProvider(configService).transcribeStream(
+      options,
+    );
     handle.onEvent(() => undefined);
     return handle;
   }
@@ -350,7 +361,7 @@ describe('DeepgramSttProvider reconnect replay', () => {
 
     jest.advanceTimersByTime(1000);
     socket().simulateOpen();
-    const replayed = audioSent(socket()) as Buffer[];
+    const replayed = audioSent(socket());
     const total = replayed.reduce((n, b) => n + b.length, 0);
     expect(total).toBeLessThanOrEqual(64000);
     expect(total).toBeGreaterThan(60000);
@@ -366,7 +377,7 @@ describe('DeepgramSttProvider reconnect replay', () => {
     handle.writeAudio(Buffer.from([10]));
     expect(audioSent(socket())).toEqual([]);
   });
-  const drop = (s: any) => {
+  const drop = (s: Sock) => {
     s.readyState = 3;
     s.emit('close', 1006, Buffer.from(''));
   };
