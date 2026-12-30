@@ -54,8 +54,8 @@ Effort: S < ½ day, M 1–3 days, L > 1 week.
   OpenRouter TTS (`/audio/speech`, OpenAI-compatible, 24 kHz PCM, paid). OpenRouter STT is batch
   only, so it can't do live calls.
 - **LLM fallback** (secondary model on 5xx, timeout or first-token timeout) and **STT fallback** (reopen the stream on a second provider) (R5).
-- ~~**Idle handling** (T6).~~ ✅ 2026-10-03: per-agent reminder and hang-up after silence. *Still
-  open:* STT reconnect ring buffer (T7).
+- ~~**Idle handling** (T6).~~ ✅ 2026-10-03: per-agent reminder and hang-up after silence. STT reconnect
+  ring buffer ✅ 2026-12-30 (T7).
 - **Backchannel suppression:** treat "uh-huh / yeah / okay" during agent speech as non-interrupting (partly present in `barge-in.util.ts`).
 
 ## Phase 4: scale

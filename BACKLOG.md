@@ -74,7 +74,7 @@ Currently near 0% covered; it is the gate for every cross-tenant read and write.
 - **AC:** unit tests prove another owner's agent gives 404 (never 403) on get/update/delete/
   resolveForSession/phone lookup. Coverage of the file > 70%.
 
-### B8 · STT reconnect loses the audio spoken during the reconnect [T7] · todo
+### B8 · STT reconnect loses the audio spoken during the reconnect [T7] · done 2026-12-30 (PR from auto/20261230-10-cycle; pyai provider not covered)
 - **AC:** a small ring buffer (≈2 s) of caller audio is replayed after Deepgram reconnects.
   Memory bounded. Marked with a `ponytail:` ceiling if it stays in-process.
 - **Test plan:** `deepgram-stt.provider.spec.ts`: drop the socket mid-stream, assert buffered

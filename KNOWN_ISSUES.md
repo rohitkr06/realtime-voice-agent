@@ -153,9 +153,13 @@ agent:
 Original issue: no reprompt and no hang-up, so a silent phone line held a concurrency slot (and
 billed) until the 60-minute cap.
 
-**T7 · Audio spoken during an STT reconnect is lost** — P2 [OPEN]
-[deepgram-stt.provider.ts:237-244](src/stt/providers/deepgram-stt.provider.ts#L237-L244) (marked
-`ponytail:`). A small ring buffer, replayed on reconnect, would fix it.
+**T7 · Audio spoken during an STT reconnect is lost** — P2 [FIXED 2026-12-30]
+`writeAudio` dropped every frame while the Deepgram socket wasn't OPEN. **Fix:** frames written
+while it's down (or still connecting) go into `AudioReplayBuffer`, a ~2 s byte-capped FIFO
+(`STT_REPLAY_BUFFER_MS`, sized from the sample rate, oldest dropped past the cap). The `open`
+handler replays it in order before any new frame; connected behaviour is unchanged. The cap is
+`ponytail:`-marked (replay goes out in one burst). *Not changed:* `pyai-stt.provider.ts` has its
+own reconnect loop and still drops audio during it.
 
 **T8 · Missing call-control features**: call transfer, DTMF, voicemail/IVR detection,
 backchanneling, outbound calls, multi-agent handoff. See [docs/AUDIT.md](docs/AUDIT.md) §3. — P2 [OPEN]

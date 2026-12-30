@@ -62,6 +62,54 @@ export function speechEndedAt(
   return nowMs - lagMs;
 }
 
+/** Caller audio held while the socket is down; older audio is dropped. */
+export const STT_REPLAY_BUFFER_MS = 2000;
+
+/**
+ * Bounded FIFO of PCM chunks for audio written while the socket isn't OPEN,
+ * replayed in order once it is. Capped by bytes (not chunk count) so the bound
+ * holds whatever frame size the caller uses; past the cap the oldest audio is
+ * dropped, since a long outage is better served by recent speech than stale.
+ * Exported for tests.
+ */
+export class AudioReplayBuffer {
+  private chunks: Buffer[] = [];
+  private bytes = 0;
+
+  constructor(private readonly maxBytes: number) {}
+
+  get size(): number {
+    return this.bytes;
+  }
+
+  push(chunk: Buffer): void {
+    if (this.maxBytes <= 0 || chunk.length === 0) return;
+    this.chunks.push(chunk);
+    this.bytes += chunk.length;
+    while (this.bytes > this.maxBytes) {
+      const excess = this.bytes - this.maxBytes;
+      const first = this.chunks[0];
+      if (first.length <= excess) {
+        this.chunks.shift();
+        this.bytes -= first.length;
+      } else {
+        // Trim inside the chunk, on a 16-bit sample boundary.
+        const cut = excess + (excess % 2);
+        this.chunks[0] = first.subarray(cut);
+        this.bytes -= cut;
+      }
+    }
+  }
+
+  /** Hands back everything buffered, oldest first, and empties the buffer. */
+  drain(): Buffer[] {
+    const out = this.chunks;
+    this.chunks = [];
+    this.bytes = 0;
+    return out;
+  }
+}
+
 @Injectable()
 export class DeepgramSttProvider implements SttProvider {
   readonly name = 'deepgram';
@@ -102,6 +150,12 @@ export class DeepgramSttProvider implements SttProvider {
      */
     let bytesSentThisSocket = 0;
     const bytesPerSecond = (options.sampleRate ?? 16000) * 2;
+    // ponytail: ~2 s of audio is replayed after a reconnect; anything older
+    // is dropped. Raise STT_REPLAY_BUFFER_MS if outages routinely run longer
+    // (replay is sent in one burst, so Deepgram sees it faster than real time).
+    const replay = new AudioReplayBuffer(
+      Math.floor((bytesPerSecond * STT_REPLAY_BUFFER_MS) / 1000),
+    );
 
     const emit = (event: SttEvent) => {
       this.logger.debug(
@@ -157,6 +211,11 @@ export class DeepgramSttProvider implements SttProvider {
           });
         }
         reconnectAttempts = 0;
+        // Oldest first, before any new frame, so Deepgram hears it in order.
+        for (const buffered of replay.drain()) {
+          ws?.send(buffered);
+          bytesSentThisSocket += buffered.length;
+        }
         startKeepAlive();
       });
 
@@ -298,18 +357,17 @@ export class DeepgramSttProvider implements SttProvider {
       },
 
       writeAudio: (chunk: Buffer) => {
-        // ponytail: audio written while ws is reconnecting (not yet OPEN) is
-        // silently dropped, not buffered. A short reconnect gap mid-call
-        // loses whatever the caller said during it. Add a small ring buffer
-        // flushed on reconnect if this proves to be a real problem.
         if (ws?.readyState === WebSocket.OPEN) {
           ws.send(chunk);
           bytesSentThisSocket += chunk.length;
+        } else if (!closedByUs) {
+          replay.push(chunk);
         }
       },
 
       end: async () => {
         closedByUs = true;
+        replay.drain();
         clearKeepAlive();
         clearReconnect();
         if (ws?.readyState === WebSocket.OPEN) {
