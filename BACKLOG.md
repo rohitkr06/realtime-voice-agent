@@ -80,7 +80,7 @@ Currently near 0% covered; it is the gate for every cross-tenant read and write.
 - **Test plan:** `deepgram-stt.provider.spec.ts`: drop the socket mid-stream, assert buffered
   frames are sent first after reconnect.
 
-### B9 · `livekit-rtc.service.ts` invariants untested [D1] · todo
+### B9 · `livekit-rtc.service.ts` invariants untested [D1] · done 2026-12-30 (PR from auto/20261230-20-livekit-tests; 11 tests)
 - **AC:** tests (native module stubbed) for `clearQueue` truncating the recording, and for the
   queue/playback-end accounting `enqueuePcm` reports.
 
