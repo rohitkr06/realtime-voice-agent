@@ -246,6 +246,39 @@ describe('AudioReplayBuffer', () => {
   });
 });
 
+describe('AudioReplayBuffer edge cases', () => {
+  it('ignores empty frames', () => {
+    const buf = new AudioReplayBuffer(10);
+    buf.push(Buffer.alloc(0));
+    expect(buf.size).toBe(0);
+    expect(buf.drain()).toEqual([]);
+  });
+
+  it('never exceeds the cap with odd-length frames', () => {
+    const buf = new AudioReplayBuffer(10);
+    for (let i = 0; i < 20; i++) buf.push(Buffer.alloc(3, i));
+    expect(buf.size).toBeLessThanOrEqual(10);
+    const out = buf.drain();
+    expect(out.reduce((n, b) => n + b.length, 0)).toBeLessThanOrEqual(10);
+    expect(out.at(-1)![0]).toBe(19);
+  });
+
+  it('size matches drained bytes and drain empties the buffer', () => {
+    const buf = new AudioReplayBuffer(8);
+    buf.push(Buffer.alloc(5, 1));
+    buf.push(Buffer.alloc(5, 2));
+    const size = buf.size;
+    expect(Buffer.concat(buf.drain()).length).toBe(size);
+    expect(buf.drain()).toEqual([]);
+  });
+
+  it('a zero cap buffers nothing', () => {
+    const buf = new AudioReplayBuffer(0);
+    buf.push(Buffer.from([1, 2]));
+    expect(buf.size).toBe(0);
+  });
+});
+
 describe('DeepgramSttProvider reconnect replay', () => {
   const configService = { get: () => 'dg-test-key' } as any;
   // 16 kHz s16le = 32000 B/s, so the 2 s cap is 64000 bytes.
@@ -331,6 +364,111 @@ describe('DeepgramSttProvider reconnect replay', () => {
     handle.writeAudio(Buffer.from([9])); // socket still connecting
     await handle.end();
     handle.writeAudio(Buffer.from([10]));
+    expect(audioSent(socket())).toEqual([]);
+  });
+  const drop = (s: any) => {
+    s.readyState = 3;
+    s.emit('close', 1006, Buffer.from(''));
+  };
+
+  it('replays audio written while the first socket was still connecting', () => {
+    const handle = start();
+    handle.writeAudio(Buffer.from([1]));
+    handle.writeAudio(Buffer.from([2]));
+    socket().simulateOpen();
+    handle.writeAudio(Buffer.from([3]));
+    expect(audioSent(socket())).toEqual([
+      Buffer.from([1]),
+      Buffer.from([2]),
+      Buffer.from([3]),
+    ]);
+  });
+
+  it('keeps buffering across a failed reconnect (drop during connecting)', () => {
+    const handle = start();
+    const first = socket();
+    first.simulateOpen();
+    drop(first);
+    handle.writeAudio(Buffer.from([1]));
+
+    jest.advanceTimersByTime(1000);
+    const second = socket();
+    expect(second).not.toBe(first);
+    handle.writeAudio(Buffer.from([2])); // second still CONNECTING
+    drop(second); // never opened
+
+    jest.advanceTimersByTime(2000);
+    const third = socket();
+    expect(third).not.toBe(second);
+    handle.writeAudio(Buffer.from([3]));
+    third.simulateOpen();
+
+    expect(audioSent(second)).toEqual([]);
+    expect(audioSent(third)).toEqual([
+      Buffer.from([1]),
+      Buffer.from([2]),
+      Buffer.from([3]),
+    ]);
+  });
+
+  it('does not replay the same audio twice across repeated drops', () => {
+    const handle = start();
+    const first = socket();
+    first.simulateOpen();
+    drop(first);
+    handle.writeAudio(Buffer.from([1]));
+    jest.advanceTimersByTime(1000);
+    const second = socket();
+    second.simulateOpen();
+    drop(second);
+    handle.writeAudio(Buffer.from([2]));
+    jest.advanceTimersByTime(1000);
+    const third = socket();
+    third.simulateOpen();
+
+    expect(audioSent(second)).toEqual([Buffer.from([1])]);
+    expect(audioSent(third)).toEqual([Buffer.from([2])]);
+  });
+
+  it('ignores empty frames during a drop', () => {
+    const handle = start();
+    socket().simulateOpen();
+    drop(socket());
+    handle.writeAudio(Buffer.alloc(0));
+    handle.writeAudio(Buffer.from([5, 6, 7]));
+    jest.advanceTimersByTime(1000);
+    socket().simulateOpen();
+    expect(audioSent(socket())).toEqual([Buffer.from([5, 6, 7])]);
+  });
+
+  it('replay then immediate close: later audio is buffered once, not lost or doubled', () => {
+    const handle = start();
+    const first = socket();
+    first.simulateOpen();
+    drop(first);
+    handle.writeAudio(Buffer.from([1]));
+    jest.advanceTimersByTime(1000);
+    const second = socket();
+    second.simulateOpen();
+    drop(second); // closes right after replay
+    handle.writeAudio(Buffer.from([2]));
+    jest.advanceTimersByTime(2000);
+    const third = socket();
+    third.simulateOpen();
+    expect(audioSent(second)).toEqual([Buffer.from([1])]);
+    expect(audioSent(third)).toEqual([Buffer.from([2])]);
+  });
+
+  it('end() during an outage cancels reconnect and buffers nothing further', async () => {
+    const handle = start();
+    socket().simulateOpen();
+    drop(socket());
+    handle.writeAudio(Buffer.from([1]));
+    await handle.end();
+    handle.writeAudio(Buffer.from([2]));
+    const count = FakeWebSocket.instances.length;
+    jest.advanceTimersByTime(10_000);
+    expect(FakeWebSocket.instances.length).toBe(count);
     expect(audioSent(socket())).toEqual([]);
   });
 });
