@@ -67,6 +67,16 @@ describe('LivekitService webhook routing', () => {
     expect(voiceAgent.stopSession).toHaveBeenCalledWith('nope', 'timeout');
   });
 
+  it('treats a missing room name as "unknown" and logs nothing', async () => {
+    const { repo, voiceAgent, deliver } = build();
+    const append = jest.spyOn(repo, 'appendLogEntry');
+
+    await deliver({ event: 'room_finished' });
+
+    expect(append).not.toHaveBeenCalled();
+    expect(voiceAgent.stopSession).toHaveBeenCalledWith('unknown', 'timeout');
+  });
+
   it('routes a browser participant_left to the voice agent', async () => {
     const { callLogs, voiceAgent, deliver } = build();
     await callLogs.initCall('c1', 'room-1', 'owner-1');
@@ -99,5 +109,15 @@ describe('InMemoryCallLogsRepository.findHeaderByRoomName', () => {
     expect(h?.callId).toBe('c1');
     expect(h).not.toHaveProperty('logs');
     expect(await repo.findHeaderByRoomName('missing')).toBeNull();
+  });
+
+  it('returns the newest call when two calls share a room', async () => {
+    const repo = new InMemoryCallLogsRepository();
+    const callLogs = new CallLogsService(repo);
+    await callLogs.initCall('old', 'room-1', 'owner-1');
+    await callLogs.initCall('new', 'room-1', 'owner-1');
+
+    expect((await repo.findHeaderByRoomName('room-1'))?.callId).toBe('new');
+    expect((await repo.findByRoomName('room-1'))?.callId).toBe('new');
   });
 });
