@@ -39,6 +39,12 @@ export class InMemoryCallLogsRepository implements CallLogsRepository {
     return this.findByCallId(callId);
   }
 
+  findHeaderByRoomName(roomName: string): Promise<CallSummary | null> {
+    const callId = this.byRoomName.get(roomName);
+    const record = callId ? this.byCallId.get(callId) : undefined;
+    return Promise.resolve(record ? toSummary(record) : null);
+  }
+
   async appendLogEntry(
     callId: string,
     entry: CallLogEntry,

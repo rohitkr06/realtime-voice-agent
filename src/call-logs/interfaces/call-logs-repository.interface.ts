@@ -43,6 +43,11 @@ export interface CallLogsRepository {
   create(record: CallRecord): Promise<CallRecord>;
   findByCallId(callId: string): Promise<CallRecord | null>;
   findByRoomName(roomName: string): Promise<CallRecord | null>;
+  /**
+   * Header-only lookup by room (newest call wins): the `calls` row without
+   * loading call_events. For hot paths like LiveKit webhooks that only need ids.
+   */
+  findHeaderByRoomName(roomName: string): Promise<CallSummary | null>;
   appendLogEntry(
     callId: string,
     entry: CallLogEntry,
