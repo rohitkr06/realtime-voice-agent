@@ -200,18 +200,19 @@ describe('AgentsService tenant scoping', () => {
       expect(await repo.listTools(id, ALICE)).toHaveLength(1);
     });
 
-    it('getEnabledToolConfig returns null (no existence leak) for another owner', async () => {
-      // As coded this method does not call get(): it relies on the repository
-      // being owner-scoped, so a foreign owner sees "not enabled" (null)
-      // rather than a 404. Nothing of Alice's is returned.
-      expect(
-        await service.getEnabledToolConfig(id, BOB, 'end_call'),
-      ).toBeNull();
+    it('getEnabledToolConfig gives 404 for another owner or a missing agent, null for a not-enabled tool', async () => {
+      await expectNotFound(service.getEnabledToolConfig(id, BOB, 'end_call'));
+      await expectNotFound(
+        service.getEnabledToolConfig('no-such-agent', ALICE, 'end_call'),
+      );
       expect(
         await service.getEnabledToolConfig(id, ALICE, 'end_call'),
       ).toMatchObject({
         isCustom: false,
       });
+      expect(
+        await service.getEnabledToolConfig(id, ALICE, 'not_assigned'),
+      ).toBeNull();
     });
   });
 
@@ -284,6 +285,29 @@ describe('AgentsService tenant scoping', () => {
       );
       expect(runtime?.isCustom).toBe(true);
       expect(JSON.stringify(runtime?.config)).toContain('super-secret-token');
+    });
+
+    it('getEnabledToolConfig returns null for a disabled tool and 404s a foreign owner on a custom tool', async () => {
+      const agent = await aliceAgent();
+      await service.upsertTools(agent.agentId, ALICE, [
+        {
+          toolName: 'lookup_order',
+          enabled: true,
+          config: {
+            kind: 'custom_http',
+            description: 'Look up an order',
+            method: 'GET',
+            url: 'https://example.com/orders',
+          },
+        },
+        { toolName: 'end_call', enabled: false, config: {} },
+      ]);
+      expect(
+        await service.getEnabledToolConfig(agent.agentId, ALICE, 'end_call'),
+      ).toBeNull();
+      await expectNotFound(
+        service.getEnabledToolConfig(agent.agentId, BOB, 'lookup_order'),
+      );
     });
 
     it('deleteTool removes an assignment for the owner', async () => {

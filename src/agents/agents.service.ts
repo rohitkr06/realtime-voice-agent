@@ -427,13 +427,17 @@ export class AgentsService {
 
   /**
    * Unmasked runtime config for a single enabled tool (built-in or custom),
-   * used by the "test assigned tool" endpoint. Returns null when not enabled.
+   * used by the "test assigned tool" endpoint. Returns null when the tool is
+   * not enabled; throws 404 when the agent is not the caller's (or missing),
+   * like every other method here. Calls get() first so the answer for a
+   * foreign agent never depends on which tools it has.
    */
   async getEnabledToolConfig(
     agentId: string,
     ownerId: string,
     toolName: string,
   ): Promise<{ config: Record<string, unknown>; isCustom: boolean } | null> {
+    await this.get(agentId, ownerId);
     const enabled = await this.agentRepository.findEnabledTools(
       agentId,
       ownerId,

@@ -112,7 +112,7 @@ Barge-in stays off by default (D-010) until these exist. Then ask the owner agai
   noise interims and the agent's own echo transcribed back must not interrupt; a real caller
   sentence must. No default changes.
 
-### B19 · `getEnabledToolConfig` returns null (not 404) for another owner · todo
+### B19 · `getEnabledToolConfig` returns null (not 404) for another owner · done 2027-01-01 (PR from auto/20270101-14-tool-config-404)
 Found by B7 (Improver proposal). No leak: the repository is owner-scoped. Check the caller, then
 make it 404 like the other methods, or document why not. Also note in ARCHITECTURE.md that
 `findByPhoneNumber` is deliberately global (inbound routing) and must never be reachable from
