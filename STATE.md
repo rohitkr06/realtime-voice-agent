@@ -20,7 +20,7 @@ Baseline: [REPORTS/baseline.json](REPORTS/baseline.json). Gate: `node scripts/me
 
 ## Last run
 
-2026-12-30 20h: B9 livekit-rtc.service playback invariant tests, see [REPORTS/2026-12-30-20.md](REPORTS/2026-12-30-20.md). Before that, 2026-12-30 10h: B8 STT reconnect replay buffer, see [REPORTS/2026-12-30-10.md](REPORTS/2026-12-30-10.md). Before that: 2026-12-29, owner-requested launch blockers (interactive session, no REPORTS file): PRs #83 to #87. Before that, 2026-12-29 10h: B6 guardrail classifier timeout (merged, #82), see [REPORTS/2026-12-29-10.md](REPORTS/2026-12-29-10.md). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
+2027-01-01 14h: B19 getEnabledToolConfig 404 for foreign/missing agent, see [REPORTS/2027-01-01-14.md](REPORTS/2027-01-01-14.md). Before that: 2026-12-30 20h: B9 livekit-rtc.service playback invariant tests, see [REPORTS/2026-12-30-20.md](REPORTS/2026-12-30-20.md). Before that, 2026-12-30 10h: B8 STT reconnect replay buffer, see [REPORTS/2026-12-30-10.md](REPORTS/2026-12-30-10.md). Before that: 2026-12-29, owner-requested launch blockers (interactive session, no REPORTS file): PRs #83 to #87. Before that, 2026-12-29 10h: B6 guardrail classifier timeout (merged, #82), see [REPORTS/2026-12-29-10.md](REPORTS/2026-12-29-10.md). Setup: [REPORTS/2026-12-19-setup.md](REPORTS/2026-12-19-setup.md).
 
 ## In progress
 
@@ -37,6 +37,8 @@ Waiting for the owner to merge:
 - #91: B8 STT reconnect audio replay buffer (merged)
 - auto/20261230-20-livekit-tests: B9 livekit-rtc.service invariants tests
 - #92: Free Railway demo guide
+- #94: B11 webhook reads only call header
+- auto/20270101-14-tool-config-404: B19 tenant 404 on tool test
 
 The GitHub ruleset "thanos" covers all branches, so a pushed branch can't be updated: fixes to an open PR need a
 new branch and PR until the owner limits the rule to master.

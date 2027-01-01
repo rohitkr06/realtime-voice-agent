@@ -287,6 +287,29 @@ describe('AgentsService tenant scoping', () => {
       expect(JSON.stringify(runtime?.config)).toContain('super-secret-token');
     });
 
+    it('getEnabledToolConfig returns null for a disabled tool and 404s a foreign owner on a custom tool', async () => {
+      const agent = await aliceAgent();
+      await service.upsertTools(agent.agentId, ALICE, [
+        {
+          toolName: 'lookup_order',
+          enabled: true,
+          config: {
+            kind: 'custom_http',
+            description: 'Look up an order',
+            method: 'GET',
+            url: 'https://example.com/orders',
+          },
+        },
+        { toolName: 'end_call', enabled: false, config: {} },
+      ]);
+      expect(
+        await service.getEnabledToolConfig(agent.agentId, ALICE, 'end_call'),
+      ).toBeNull();
+      await expectNotFound(
+        service.getEnabledToolConfig(agent.agentId, BOB, 'lookup_order'),
+      );
+    });
+
     it('deleteTool removes an assignment for the owner', async () => {
       const agent = await aliceAgent();
       await service.upsertTools(agent.agentId, ALICE, [
