@@ -90,7 +90,7 @@ formatting-only commits (prettier), never mixed with behaviour changes.
 - **AC per cycle:** one directory formatted, lint errors down, no behaviour change (all tests
   green, diff is whitespace-only per `git diff -w`).
 
-### B11 · Residual: every LiveKit webhook loads the full call + events [L1 residual] · todo
+### B11 · Residual: every LiveKit webhook loads the full call + events [L1 residual] · done 2026-01-01 (PR from auto/20270101-10-webhook-header)
 - **AC:** `routeWebhookEvent` reads only the call's header fields (no event rows). Test on the
   repository call used.
 
