@@ -101,7 +101,7 @@ that never joins (KNOWN_ISSUES #R3).
 2. LiveKit sends `participant_joined` to `POST /livekit/webhook`. The route is `@Public()`: the
    request is authenticated by `WebhookReceiver` verifying LiveKit's signature over the raw body.
 3. `LivekitService` sees the `sip.callID` attribute, looks up the agent assigned to
-   `sip.trunkPhoneNumber` (`AgentsService.findByPhoneNumber`), and calls
+   `sip.trunkPhoneNumber` (`AgentsService.findByPhoneNumber`: deliberately not owner-scoped, it is inbound routing; never expose it to a tenant-facing endpoint), and calls
    `VoiceAgentService.startSession` with that agent's `ownerId`. **If no agent is assigned to the
    number, the call is dropped** (logged, never answered).
 4. From here it's the same pipeline as a browser call. The LiveKit SIP bridge subscribes to the

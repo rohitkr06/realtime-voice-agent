@@ -200,18 +200,19 @@ describe('AgentsService tenant scoping', () => {
       expect(await repo.listTools(id, ALICE)).toHaveLength(1);
     });
 
-    it('getEnabledToolConfig returns null (no existence leak) for another owner', async () => {
-      // As coded this method does not call get(): it relies on the repository
-      // being owner-scoped, so a foreign owner sees "not enabled" (null)
-      // rather than a 404. Nothing of Alice's is returned.
-      expect(
-        await service.getEnabledToolConfig(id, BOB, 'end_call'),
-      ).toBeNull();
+    it('getEnabledToolConfig gives 404 for another owner or a missing agent, null for a not-enabled tool', async () => {
+      await expectNotFound(service.getEnabledToolConfig(id, BOB, 'end_call'));
+      await expectNotFound(
+        service.getEnabledToolConfig('no-such-agent', ALICE, 'end_call'),
+      );
       expect(
         await service.getEnabledToolConfig(id, ALICE, 'end_call'),
       ).toMatchObject({
         isCustom: false,
       });
+      expect(
+        await service.getEnabledToolConfig(id, ALICE, 'not_assigned'),
+      ).toBeNull();
     });
   });
 
