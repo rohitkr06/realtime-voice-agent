@@ -23,10 +23,14 @@ export async function relay(call: () => Promise<Response>): Promise<Response> {
 /**
  * The visitor's address, for the API's per-IP rate limits: without it every
  * visitor looks like this server and they all share one limit. Caddy sets the
- * header itself and drops whatever the client sent.
+ * header itself and drops whatever the client sent. Railway's proxy promises
+ * that only for X-Real-IP, which Caddy passes through unchecked, so that one is
+ * read only when running there.
  */
 export async function clientIpHeaders(): Promise<Record<string, string>> {
-  const forwardedFor = (await headers()).get('x-forwarded-for');
+  const forwardedFor = (await headers()).get(
+    process.env.RAILWAY_ENVIRONMENT_NAME ? 'x-real-ip' : 'x-forwarded-for',
+  );
   return forwardedFor ? { 'X-Forwarded-For': forwardedFor } : {};
 }
 

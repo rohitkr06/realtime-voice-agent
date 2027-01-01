@@ -51,6 +51,16 @@ jobs:
       - name: Docker image builds
         run: docker build -t voice-agent-api .
 
+      # The free demo host gives each service 512 MB (docs/DEPLOY_RAILWAY.md).
+      # Memory mode, so it needs no database or keys.
+      - name: Docker image starts within 512 MB
+        run: |
+          docker run -d --name api --memory=512m --memory-swap=512m -p 3000:3000 \
+            -e ALLOW_UNAUTHENTICATED_MEMORY_MODE=true voice-agent-api
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://localhost:3000/health \
+            || { docker logs api; exit 1; }
+          docker stats --no-stream api
+
   frontend:
     name: Frontend (type-check, lint, build)
     runs-on: ubuntu-latest
@@ -80,3 +90,12 @@ jobs:
           # next build evaluates server env at collect-time; a placeholder is
           # enough to prove the bundle compiles.
           BACKEND_URL: http://localhost:3000
+
+      - name: Docker image builds and starts within 512 MB
+        run: |
+          docker build -t voice-agent-web .
+          docker run -d --name web --memory=512m --memory-swap=512m -p 3001:3001 \
+            -e BACKEND_URL=http://localhost:3000 voice-agent-web
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors -o /dev/null http://localhost:3001/login \
+            || { docker logs web; exit 1; }
+          docker stats --no-stream web

@@ -94,6 +94,7 @@ assign the number to an agent in the dashboard. The full flow is in
 ## Deployment
 
 Follow [docs/DEPLOY.md](docs/DEPLOY.md): one server, Docker Compose, automatic HTTPS, and backups.
+For a free demo, see [docs/DEPLOY_RAILWAY.md](docs/DEPLOY_RAILWAY.md).
 
 Run **exactly one backend instance**: live sessions, the concurrency counter and rate limits live in
 process memory. Deploys end any call in progress. Before upgrading an existing database, run `npm run migrate:agent-scoping -- --dry-run`, then run it without the flag.
