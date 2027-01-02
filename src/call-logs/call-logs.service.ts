@@ -128,6 +128,13 @@ export class CallLogsService implements OnApplicationBootstrap {
     return this.repository.findByRoomName(roomName);
   }
 
+  /** Header-only (no event rows) lookup for system-originated callers such as
+   * the signature-verified LiveKit webhook. Not owner-scoped: never expose it
+   * through a user-reachable endpoint. */
+  async getHeaderByRoomName(roomName: string): Promise<CallSummary | null> {
+    return this.repository.findHeaderByRoomName(roomName);
+  }
+
   async appendLog(
     callId: string,
     step: CallLogStep,

@@ -75,6 +75,15 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     return this.findByCallId(call.callId);
   }
 
+  async findHeaderByRoomName(roomName: string): Promise<CallSummary | null> {
+    const call = await this.callModel
+      .findOne({ roomName })
+      .sort({ updatedAt: -1 })
+      .lean()
+      .exec();
+    return call ? this.toSummary(call) : null;
+  }
+
   async appendLogEntry(
     callId: string,
     entry: CallLogEntry,
@@ -261,29 +270,7 @@ export class MongoCallLogsRepository implements CallLogsRepository {
       .lean()
       .exec();
 
-    return docs.map((doc) => ({
-      callId: doc.callId,
-      roomName: doc.roomName,
-      participantId: doc.participantId,
-      agentId: doc.agentId,
-      agentSnapshot: doc.agentSnapshot,
-      metadata: doc.metadata as Record<string, string | number | boolean> | undefined,
-      status: (doc.status ?? 'in_progress') as CallStatus,
-      endedBy: doc.endedBy as CallEndedBy | undefined,
-      endedAt: doc.endedAt,
-      durationMs: doc.durationMs,
-      turnCount: doc.turnCount ?? 0,
-      analysis: doc.analysis as CallAnalysis | undefined,
-      cost: doc.cost as CallCost | undefined,
-      recordingUrl: doc.recordingUrl,
-      createdAt: doc.createdAt,
-      updatedAt: doc.updatedAt,
-      latencyMetrics: (doc.latencyMetrics as LatencyMetrics) ?? {},
-      errors: doc.callErrors ?? [],
-      flagged: doc.flagged,
-      flaggedAt: doc.flaggedAt,
-      note: doc.note,
-    }));
+    return docs.map((doc) => this.toSummary(doc));
   }
 
   async listEventsForCalls(
@@ -363,6 +350,32 @@ export class MongoCallLogsRepository implements CallLogsRepository {
     ).then((records) =>
       records.filter((record): record is CallRecord => record !== null),
     );
+  }
+
+  private toSummary(doc: CallEntity): CallSummary {
+    return {
+      callId: doc.callId,
+      roomName: doc.roomName,
+      participantId: doc.participantId,
+      agentId: doc.agentId,
+      agentSnapshot: doc.agentSnapshot,
+      metadata: doc.metadata as Record<string, string | number | boolean> | undefined,
+      status: (doc.status ?? 'in_progress') as CallStatus,
+      endedBy: doc.endedBy as CallEndedBy | undefined,
+      endedAt: doc.endedAt,
+      durationMs: doc.durationMs,
+      turnCount: doc.turnCount ?? 0,
+      analysis: doc.analysis as CallAnalysis | undefined,
+      cost: doc.cost as CallCost | undefined,
+      recordingUrl: doc.recordingUrl,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+      latencyMetrics: doc.latencyMetrics ?? {},
+      errors: doc.callErrors ?? [],
+      flagged: doc.flagged,
+      flaggedAt: doc.flaggedAt,
+      note: doc.note,
+    };
   }
 
   private toCallRecord(

@@ -264,7 +264,7 @@ export class LivekitService {
     participantId: string | undefined,
   ): Promise<void> {
     const eventType = event.event;
-    const callRecord = await this.callLogsService.getByRoomName(roomName);
+    const callRecord = await this.callLogsService.getHeaderByRoomName(roomName);
 
     if (callRecord) {
       await this.callLogsService.appendLog(callRecord.callId, 'webhook', {
